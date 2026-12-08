@@ -1,0 +1,129 @@
+name: sig-digital-trust
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  database:
+    image: postgres:15-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/bootstrap.py}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../config/10-certify.sql:/docker-entrypoint-initdb.d/10-certify.sql:ro
+      - ../config/20-verify.sql:/docker-entrypoint-initdb.d/20-verify.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d inji_verify"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+  certify:
+    image: injistack/inji-certify-with-plugins:0.14.0
+    user: root
+    environment:
+      container_user: mosip
+      active_profile_env: default,sig-dev
+      SPRING_CONFIG_NAME: certify
+      SPRING_CONFIG_LOCATION: /home/mosip/config/
+      enable_certify_artifactory: "false"
+      download_hsm_client: "false"
+      SIG_ISSUER_URL: ${SIG_ISSUER_URL:?Run scripts/bootstrap.py}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/bootstrap.py}
+      CERTIFY_KEYSTORE_PASSWORD: ${CERTIFY_KEYSTORE_PASSWORD:?Run scripts/bootstrap.py}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
+    volumes:
+      - ../config:/home/mosip/config:ro
+      - certify-keys:/home/mosip/CERTIFY_PKCS12
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8090/v1/certify/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    depends_on:
+      database:
+        condition: service_healthy
+    logging: *logging
+
+  verify-service:
+    image: injistack/inji-verify-service:0.18.2
+    user: root
+    environment:
+      active_profile_env: default
+      DATABASE_HOST: database
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: inji_verify
+      DATABASE_SCHEMA: verify
+      DATABASE_USERNAME: postgres
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/bootstrap.py}
+      INJI_VP_SUBMISSION_BASE_URL: ${SIG_VERIFY_URL}/v1/verify
+      INJI_DID_VERIFY_URI: did:web:localhost%3A9443:v1:verify
+      INJI_DID_VERIFY_PUBLIC_KEY_URI: did:web:localhost%3A9443:v1:verify#key-0
+      INJI_VERIFY_REDIRECT_URI: ${SIG_VERIFY_URL}
+      INJI_KEYSTORE_FILE_PATH: file:/run/sig/verify.p12
+      INJI_KEYSTORE_FILE_PASS: ${VERIFY_KEYSTORE_PASSWORD:?Run scripts/bootstrap.py}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
+    volumes:
+      - ../../.local/keys/verify.p12:/run/sig/verify.p12:ro
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/v1/verify/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+    depends_on:
+      database:
+        condition: service_healthy
+    logging: *logging
+
+  verify-ui:
+    image: injistack/inji-verify-ui:0.18.2
+    environment:
+      DEFAULT_TITLE: SIG Development Verifier
+      DEFAULT_LANG: en
+      INTERNET_CONNECTIVITY_CHECK_ENDPOINT: /healthz
+      INTERNET_CONNECTIVITY_CHECK_TIMEOUT: "10000"
+      OVP_QR_HEADER: "INJI_OVP://payload="
+      VERIFIABLE_CLAIMS_CONFIG_URL: /assets/config.json
+      VP_SUBMISSION_SUPPORTED: "false"
+      CLIENT_ID: inji-verify-ui
+      CLIENT_ID_DID: did:web:localhost%3A9443:v1:verify
+      DISPLAY_TIMEOUT: "60000"
+    volumes:
+      - ../config/verify-ui.json:/usr/share/nginx/html/assets/config.json:ro
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO /dev/null http://127.0.0.1:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      - verify-service
+    logging: *logging
+
+  gateway:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:9443:443"
+    volumes:
+      - ../nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../../.local/tls:/etc/nginx/tls:ro
+    depends_on:
+      - certify
+      - verify-service
+      - verify-ui
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+volumes:
+  postgres-data:
+  certify-keys:

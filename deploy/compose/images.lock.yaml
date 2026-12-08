@@ -1,0 +1,13 @@
+# Registry digests resolved during the initial development setup.
+# Keep this alongside compose.yaml; scripts/compose.sh loads it automatically.
+services:
+  database:
+    image: postgres:15-bookworm@sha256:0cb925629e7eb35c77276f3165440d1670c35c2ddbe92b346c579299b75a520f
+  certify:
+    image: injistack/inji-certify-with-plugins:0.14.0@sha256:f6686f55f5202815ff691a11bbaa7d1ce5bab4e5b8feaeeda0e33d6bba6bd00b
+  verify-service:
+    image: injistack/inji-verify-service:0.18.2@sha256:2ed468e7e1f1ce317a41476dd131f4ce8f081b0f055a080c95e99a92cc192bdd
+  verify-ui:
+    image: injistack/inji-verify-ui:0.18.2@sha256:14de0b09c9a31338712afa03c023ffc7b9fa0333d14ddd80c9bd3c376f159205
+  gateway:
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3

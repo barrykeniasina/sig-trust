@@ -1,0 +1,23 @@
+{
+  "status": "candidate combination; interoperability pending",
+  "repositories": [
+    {
+      "name": "inji-certify",
+      "url": "https://github.com/inji/inji-certify.git",
+      "tag": "v0.14.0",
+      "commit": "e54539a89616f64dc90e8f6797db9e66d826d97d"
+    },
+    {
+      "name": "inji-verify",
+      "url": "https://github.com/inji/inji-verify.git",
+      "tag": "v0.18.2",
+      "commit": "f3f7c757b41bc5d35e2914f57e33f3b47cb18364"
+    },
+    {
+      "name": "inji-wallet",
+      "url": "https://github.com/inji/inji-wallet.git",
+      "tag": "v0.22.1",
+      "commit": "2b37c058a9ae10216e099dce78fbda57069d41ef"
+    }
+  ]
+}
