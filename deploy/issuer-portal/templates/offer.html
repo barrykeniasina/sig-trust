@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Offer · SIG Trust Issuer{% endblock %}
+{% block content %}
+<section class="card offer">
+  <div>
+    <h1>Credential offer for {{ employee.fullName }}</h1>
+    <p class="mono">{{ employee.id }}</p>
+    <ol>
+      <li>Open <strong>SIG Trust Wallet</strong> and tap <strong>+</strong> → <strong>Scan &amp; Download Card</strong>.</li>
+      <li>Scan this QR code.</li>
+      <li>Confirm the issuer is <strong>SIG Trust Issuer (Development)</strong>.</li>
+      <li>Enter the transaction code. A wrong code cancels the offer.</li>
+    </ol>
+    <div class="txcode">
+      <span>Transaction code</span>
+      <strong id="tx" class="mono hidden-code" data-code="{{ tx_code }}">••••••</strong>
+      <button type="button" id="reveal" class="link">Show</button>
+    </div>
+    <p class="countdown" id="countdown" data-expires="{{ expires_at }}">Valid for {{ expires_in // 60 }} minutes</p>
+    <p><a class="button" href="{{ url_for('index') }}">Done</a></p>
+  </div>
+  <figure class="qr" id="qr">
+    <img src="{{ qr_svg }}" alt="Credential offer QR code" width="320" height="320">
+    <figcaption>Single use · do not photograph or share</figcaption>
+  </figure>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='offer.js') }}"></script>{% endblock %}

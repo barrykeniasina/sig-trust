@@ -1,0 +1,25 @@
+# Dedicated Cloudflare Tunnel for SIG Digital Trust (separate from the OpenCRVS demo
+# tunnel in ~/.cloudflared). Run with scripts/tunnel.sh; credentials stay in
+# .local/cloudflared/tunnel.json. Paths are filtered here and again by nginx.
+ingress:
+  - hostname: trust-issuer.support-si.quest
+    path: ^/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json)|v1/certify/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json|jwks\.json)|credential-offer-data/[0-9a-fA-F-]{36}|oauth/token|issuance/credential)|branding/(sig-trust-logo|card-background)\.png)$
+    service: http://127.0.0.1:9080
+  - hostname: trust-issuer.support-si.quest
+    service: http_status:404
+
+  - hostname: trust-verify.support-si.quest
+    path: ^/(v1/(certify/.*|verify/(swagger-ui|v3/api-docs|actuator|vp-result/|v2/vp-results/).*)|attendance.*)$
+    service: http_status:404
+  - hostname: trust-verify.support-si.quest
+    service: http://127.0.0.1:9081
+
+  # Demo: attendance portal and kiosk. Protect with a Cloudflare Access application
+  # (its own app; do not share one with other hostnames).
+  - hostname: trust-attendance.support-si.quest
+    path: ^/(attendance(/.*)?|healthz)?$
+    service: http://127.0.0.1:9082
+  - hostname: trust-attendance.support-si.quest
+    service: http_status:404
+
+  - service: http_status:404

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate local-only development secrets and keys once, without replacing them."""
+import base64
 import os
 from pathlib import Path
 import secrets
@@ -18,6 +19,23 @@ if not env_path.exists():
     env_path.write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
 values = dict(line.split('=', 1) for line in env_path.read_text().splitlines()
               if line and not line.startswith('#'))
+# Secrets added after the first release are appended without touching existing ones.
+generators = {
+    'ISSUER_PORTAL_PASSWORD': lambda: secrets.token_urlsafe(18),
+    'ISSUER_PORTAL_SECRET': lambda: secrets.token_urlsafe(32),
+    # Phase 2 attendance. SQL Server requires upper, lower, digit and symbol characters.
+    'ATTENDANCE_DB_PASSWORD': lambda: 'Sa1#' + secrets.token_hex(20),
+    'ATTENDANCE_APP_KEY': lambda: 'base64:' + base64.b64encode(secrets.token_bytes(32)).decode(),
+    'ATTENDANCE_ADMIN_PASSWORD': lambda: secrets.token_urlsafe(18),
+    'ATTENDANCE_DEMO_PASSWORD': lambda: secrets.token_urlsafe(12),
+    'ATTENDANCE_DEV_TERMINAL_TOKEN': lambda: secrets.token_urlsafe(32),
+}
+missing = [key for key in generators if key not in values]
+if missing:
+    with env_path.open('a') as handle:
+        for key in missing:
+            values[key] = generators[key]()
+            handle.write(f'{key}={values[key]}\n')
 for key in ('POSTGRES_PASSWORD', 'CERTIFY_KEYSTORE_PASSWORD', 'VERIFY_KEYSTORE_PASSWORD'):
     if not values.get(key) or values[key] == 'generated-by-bootstrap':
         raise SystemExit(f'{key} must be generated, not copied from .env.example')

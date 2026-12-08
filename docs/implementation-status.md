@@ -27,11 +27,13 @@ Verified on 8 December 2026:
   pointing it explicitly at the persistent volume.
 - [x] Source commits and running image digests are recorded.
 - [x] Compose validation and script syntax checks pass; bootstrap is repeatable.
-- [ ] Cloudflare access, actual wallet issuance/presentation and lifecycle tests.
+- [x] Cloudflare access (8 December 2026): dedicated tunnel, `trust-issuer.` and
+  `trust-verify.support-si.quest`, path allowlists, public DIDs; `check-stack.py --public`
+  and `test-issuance.py` pass over the public hostnames.
+- [ ] Actual Inji Wallet issuance/presentation on Android/iOS and lifecycle tests.
 
-Local service readiness is complete. Phase 1A phone readiness remains open.
-
-Phone-access readiness remains separate from localhost service readiness.
+Local service readiness and public phone reachability are complete. The connector
+runs manually (`scripts/tunnel.sh start`) and must be restarted after WSL restarts.
 
 ## Phase 1B — employee issuance
 
@@ -58,8 +60,8 @@ synthetic software holder):
 - [x] Issuer signature verified against the embedded certificate; tampering detected;
   numeric `iat`/`nbf`/`exp`; disclosures match signed digests; names with quotes,
   backslashes and non-ASCII characters round-trip.
-- [ ] Inji Wallet (Android/iOS) receives the offer. Needs phone access first:
-  `localhost` is not reachable from a phone and the certificate is not trusted.
+- [ ] Inji Wallet (Android/iOS) receives the offer. Phone access is now available;
+  this needs a manual test on real devices (see README).
 - [ ] Protected issuance management (`/pre-authorized-data` and
   `/credential-configurations` are unauthenticated upstream; loopback only).
 - [ ] Approved OIDC sign-in; issuance approval and audit by a separate operator.
@@ -96,6 +98,29 @@ attendance session and maps it to the upstream verifier request. Retrieve result
 through the supported authenticated integration, recheck employee eligibility and
 consume the session atomically with event insertion. Add role permissions, shifts,
 leave, corrections, timesheets, reporting and manual fallback.
+
+Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.py`,
+39 checks with a synthetic software wallet; see the README):
+
+- [x] Containers: `attendance-db` (SQL Server 2022 Developer), `attendance-api`
+  (Laravel 12, PHP 8.4 FPM), `attendance-web` (React); loopback gateway only.
+- [x] Terminal-bound 60 s sessions; kiosk device tokens (hashed); QR carries no
+  employee data; result retrieved from Inji Verify on the internal network.
+- [x] Independent presentation policy: pinned issuer key (issuer DID), holder binding
+  (KB-JWT), nonce, audience, expiry, disclosure digests, then active employment.
+  Replay, wrong audience, forged issuer, inactive officer and wallet decline are refused.
+- [x] Atomic, exactly-once session consumption; duplicate-punch window; per-officer lock.
+- [x] Officer, supervisor (department), HR, admin and auditor roles; corrections with
+  separate approval and void/add records; manual entries; leave and duty; reports and
+  CSV export; terminals, sites and accounts; redacted audit trail.
+- [ ] Real-device test with SIG Trust Wallet (Inji Wallet SD-JWT presentation).
+- [ ] Timesheet approval, public holidays, overnight shifts, shift assignment UI.
+- [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
+- [ ] Revocation/status (depends on the Phase 1C format decision).
+
+Deviation from plan section 9: Inji Verify cannot push results, so the API pulls
+`/vp-result` instead of receiving `POST /internal/v1/verification-results`.
+That endpoint is now refused on the public verifier hostname.
 
 ## Phases 3–5
 

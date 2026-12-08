@@ -3,3 +3,5 @@
 /.local/
 __pycache__/
 *.log
+/.build/
+/dist/

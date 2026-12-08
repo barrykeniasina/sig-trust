@@ -23,13 +23,27 @@ CLAIM_COLUMNS = {
     'department': 'department',
 }
 
-_context = ssl.create_default_context(cafile=str(ROOT / '.local/tls/server.crt'))
+_local_context = ssl.create_default_context(cafile=str(ROOT / '.local/tls/server.crt'))
+_public_context = ssl.create_default_context()
+
+
+def env():
+    """Non-secret identifiers from .env, with local-only defaults."""
+    values = dict(line.split('=', 1) for line in (ROOT / '.env').read_text().splitlines()
+                  if '=' in line and not line.startswith('#'))
+    return {
+        'SIG_ISSUER_URL': values.get('SIG_ISSUER_URL', BASE),
+        'SIG_VERIFY_URL': values.get('SIG_VERIFY_URL', BASE),
+        'SIG_ISSUER_DID': values.get('SIG_ISSUER_DID', 'did:web:localhost%3A9443'),
+        'SIG_VERIFY_DID': values.get('SIG_VERIFY_DID', 'did:web:localhost%3A9443:v1:verify'),
+    }
 
 
 def request(method, path, body=None, form=None, token=None):
     """Return (HTTP status, decoded JSON or text) without raising on HTTP errors."""
     url = path if path.startswith('https://') else BASE + path
-    headers = {'Accept': 'application/json'}
+    context = _local_context if url.startswith(BASE) else _public_context
+    headers = {'Accept': 'application/json', 'User-Agent': 'sig-dev-checks/1.0'}
     data = None
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
@@ -41,7 +55,7 @@ def request(method, path, body=None, form=None, token=None):
         headers['Authorization'] = f'Bearer {token}'
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, context=_context, timeout=30) as response:
+        with urllib.request.urlopen(req, context=context, timeout=30) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
@@ -49,6 +63,16 @@ def request(method, path, body=None, form=None, token=None):
         return status, json.loads(raw)
     except ValueError:
         return status, raw.decode(errors='replace')
+
+
+def request_origin(port, host, path):
+    """GET a loopback tunnel origin (plain HTTP) as the given public hostname."""
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', headers={'Host': host, 'User-Agent': 'sig-dev-checks/1.0'})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
 
 
 def has_errors(status, payload):
@@ -67,7 +91,10 @@ def b64url_decode(text: str) -> bytes:
 
 
 def load_definition():
-    return json.loads(CREDENTIAL_DEFINITION.read_text())
+    text = CREDENTIAL_DEFINITION.read_text()
+    for key, value in env().items():
+        text = text.replace('${' + key + '}', value)
+    return json.loads(text)
 
 
 def load_registry():

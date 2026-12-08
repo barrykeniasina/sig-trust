@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.ts","./src/auth.ts","./src/main.tsx","./src/types.ts","./src/components/DaysTable.tsx","./src/components/Notice.tsx","./src/pages/Admin.tsx","./src/pages/Audit.tsx","./src/pages/Corrections.tsx","./src/pages/Kiosk.tsx","./src/pages/Leave.tsx","./src/pages/Login.tsx","./src/pages/MyAttendance.tsx","./src/pages/Reports.tsx"],"version":"5.6.3"}

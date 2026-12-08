@@ -1,0 +1,73 @@
+/*
+ * SIG Trust theme for the upstream Inji Verify UI (v0.18.2), applied without a fork.
+ * The UI runs with DEFAULT_THEME=car_theme (green icons); this stylesheet, injected by
+ * the gateway, recolours that theme in Solomon Islands colours and swaps the logo.
+ * Selectors depend on the pinned UI build: recheck after upgrading the image.
+ */
+:root {
+  --sig-navy: #0b2a5e;
+  --sig-blue: #005cb9;
+  --sig-yellow: #fcd116;
+  --sig-green: #188434;
+  --sig-gradient: linear-gradient(90deg, #0b2a5e 0%, #005cb9 45%, #188434 100%);
+  --sig-light-gradient: linear-gradient(84deg, rgba(0, 92, 185, 0.07) 30%, rgba(24, 132, 52, 0.09) 100%);
+}
+
+body.car_theme {
+  --iv-primary-color: var(--sig-blue);
+  --iv-logo-start-color: var(--sig-yellow);
+  --iv-header-background-color: #f2f7fc;
+  --iv-page-background-color: #f8fafc;
+  --iv-horizontal-line: var(--sig-yellow);
+  --iv-active-tab-background: var(--sig-blue);
+  --iv-arrow-background: #eef5fc;
+  --iv-gradient-scanning-line: linear-gradient(90deg, var(--sig-blue) 0%, var(--sig-green) 100%);
+}
+
+/* Theme gradients (compiled Tailwind classes in the upstream build) */
+body .bg-car_theme-gradient,
+body .hover\:bg-car_theme-gradient:hover {
+  background-image: var(--sig-gradient) !important;
+}
+body .bg-car_theme-lighter-gradient {
+  background-image: var(--sig-light-gradient) !important;
+}
+
+/* Theme icons: recolour the green icon gradients to blue -> green */
+body.car_theme stop[stop-color="#52AE32" i] { stop-color: var(--sig-blue); }
+body.car_theme stop[stop-color="#006535" i] { stop-color: var(--sig-green); }
+
+/* Navbar: replace the upstream logo with the SIG Trust shield and name */
+nav a[href="/"] > svg { display: none; }
+nav a[href="/"]:has(> svg) {
+  gap: 10px;
+  text-decoration: none;
+}
+nav a[href="/"]:has(> svg)::before {
+  content: "";
+  width: 34px;
+  height: 42px;
+  background: url("/branding/sig-trust-logo.png") center / contain no-repeat;
+}
+nav a[href="/"]:has(> svg)::after {
+  content: "SIG Trust Verify";
+  font-weight: 800;
+  font-size: 1.15rem;
+  letter-spacing: 0.01em;
+  background: var(--sig-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+
+/* Thin flag-colour rule under the navbar */
+nav::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 4px;
+  background: linear-gradient(90deg, var(--sig-blue) 0 46%, var(--sig-yellow) 46% 54%, var(--sig-green) 54% 100%);
+}

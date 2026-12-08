@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SIG Trust Issuer{% endblock %}</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}">
+      <img src="/branding/sig-trust-logo.png" alt="" width="34" height="42">
+      <span><strong>SIG Trust</strong> Issuer</span>
+    </a>
+    <span class="env">Development · synthetic data only</span>
+    {% if session.user %}
+    <form method="post" action="{{ url_for('logout') }}" class="logout">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <span>{{ session.user }}</span> <button class="link">Sign out</button>
+    </form>
+    {% endif %}
+  </header>
+  <div class="flagrule"></div>
+  <main>
+    {% for message in get_flashed_messages() %}<p class="notice">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>SIG ICT Services · Employee credential pilot · Built on MOSIP Inji Certify</footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

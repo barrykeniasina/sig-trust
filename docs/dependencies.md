@@ -53,6 +53,10 @@ iOS builds require a macOS/Xcode environment, even though backend services run i
   container's own port. Pre-auth expiry uses the property names the code reads
   (`pre-auth.*`), not the upstream example's `pre-auth-code.*`. Added the
   `credentialOfferCache` that the upstream cache list omits.
+- SIG Trust theme: Verify UI `car_theme` recoloured by a gateway-injected stylesheet
+  (`sub_filter`); logo/favicons served by the gateway. Issuer `display` accepts flat
+  values only (a nested logo map prevents Certify starting); card logo and
+  background are set in the credential configuration instead.
 - Gateway serves `/.well-known/oauth-authorization-server` at the root, where the
   issuer metadata's `authorization_servers` value directs wallets.
 

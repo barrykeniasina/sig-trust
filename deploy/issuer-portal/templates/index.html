@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>Issue an employee credential</h1>
+  <p class="muted">Eligibility comes from the HR registry. Only active employees can receive an
+  offer. Each offer is single use, expires quickly and needs the transaction code shown with it.</p>
+  <table>
+    <thead><tr><th>Employee ID</th><th>Name</th><th>Department</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for e in employees %}
+      <tr>
+        <td class="mono">{{ e.id }}</td>
+        <td>{{ e.fullName }}</td>
+        <td>{{ e.division }} · {{ e.department }}</td>
+        <td><span class="badge {{ 'ok' if e.eligible else 'no' }}">{{ e.reason }}</span></td>
+        <td class="actions">
+          {% if e.eligible %}
+          <form method="post" action="{{ url_for('create_offer') }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input type="hidden" name="employee_id" value="{{ e.id }}">
+            <select name="expires_in" aria-label="Offer lifetime">
+              {% for s in expiry_choices %}<option value="{{ s }}">{{ s // 60 }} min</option>{% endfor %}
+            </select>
+            <button class="primary">Create offer</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Recent activity</h2>
+  {% if audit %}
+  <table class="compact">
+    <thead><tr><th>Time (UTC)</th><th>Operator</th><th>Action</th><th>Employee</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for a in audit %}
+      <tr><td class="mono">{{ a.at }}</td><td>{{ a.operator }}</td><td>{{ a.action }}</td>
+          <td class="mono">{{ a.employee_id or '' }}</td><td>{{ a.reason or a.error or (a.expires_in and (a.expires_in // 60) ~ ' min') or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No activity yet.</p>{% endif %}
+</section>
+{% endblock %}

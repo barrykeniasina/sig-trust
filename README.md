@@ -32,6 +32,53 @@ enabled yet.
 | `/.well-known/openid-credential-issuer` | Issuer metadata |
 | `/v1/verify/did.json` | Verifier public key |
 
+## Issuer web app (operators)
+
+Open **https://localhost:9443/issuer/** on this PC (never public). Sign in as `operator`
+with `ISSUER_PORTAL_PASSWORD` from `.env`. The portal lists the registry, refuses
+inactive employees, creates single-use offers (5–15 minutes) and shows the QR code
+with a hidden transaction code and a countdown. Activity is written to an audit log
+(`scripts/compose.sh exec issuer-portal cat /data/audit.jsonl`); no claims are logged.
+One shared operator login is a development measure: UAT needs SSO, issuance approval
+and separated duties.
+
+## Smart Attendance web app (Phase 2)
+
+Laravel 12 API (`apps/attendance-api`, PHP 8.4 FPM), SQL Server 2022 (Developer edition,
+development only) and a React web app (`apps/attendance-web`). Loopback gateway only;
+both public listeners and the tunnel return 404 for `/attendance`.
+
+| URL | Who |
+| --- | --- |
+| https://localhost:9443/attendance/ | Officers, supervisors, HR, administrators, auditors |
+| https://localhost:9443/attendance/kiosk | Office kiosk (tablet browser) |
+
+Development accounts (passwords in `.env`): `admin` (`ATTENDANCE_ADMIN_PASSWORD`);
+`officer1` (linked to SIG-TEST-001), `supervisor1` (Information Systems), `hr1`,
+`auditor1` (all `ATTENDANCE_DEMO_PASSWORD`). The kiosk asks once for a terminal token:
+use `ATTENDANCE_DEV_TERMINAL_TOKEN`, or register a terminal under Administration.
+
+Clock-in: the officer taps IN or OUT, scans the 60-second QR (`openid4vp://`, signed
+request from Inji Verify) with SIG Trust Wallet and consents. The API retrieves the
+result from Inji Verify on the internal network, then **re-verifies the presentation
+itself**: issuer key pinned to the issuer DID, holder key binding, session nonce,
+audience, expiry, disclosures, then current employment in the registry. It consumes
+the session and inserts the event in one transaction. Inji Verify v0.18.2 accepts
+replayed SD-JWT presentations, a wrong audience and credentials signed by any embedded
+certificate; `scripts/test-attendance.py` shows that the attendance API refuses them.
+
+```bash
+python3 scripts/test-attendance.py   # software wallet end to end, plus refusal cases
+```
+
+Implemented: kiosk sessions, duplicate-punch guard, daily summaries (pairing, lateness
+against the default 08:00–16:30 shift, missing punches; "no record" never means absent),
+officer view, corrections (supervisor/HR approval; originals never changed), manual
+entries, leave and duty, reports with CSV export, terminals, sites, accounts, audit
+trail. Not yet: timesheet approval, holidays, overnight shifts, shift assignment UI,
+OIDC sign-in, managed-device kiosk identity, least-privilege SQL login.
+The registry is synchronised from `deploy/config/employees.csv` when the API starts.
+
 ## Development issuance (Phase 1B)
 
 ```bash
@@ -46,6 +93,40 @@ lost when Certify restarts. Treat an offer URI and its transaction code as beare
 secrets: deliver them through separate channels and never paste them into online
 tools. Only synthetic registry records may be used until the governance approvals
 in the plan are complete.
+
+## Phone testing (public hostnames)
+
+```bash
+scripts/tunnel.sh start                       # dedicated SIG tunnel; not a system service
+python3 scripts/check-stack.py --public       # allowed and refused public paths
+python3 scripts/issue-offer.py SIG-TEST-001 --qr
+```
+
+Scan the QR code with Inji Wallet and enter the transaction code when prompted.
+Only wallet- and verifier-facing paths are public; issuance management stays on
+`https://localhost:9443`. See [the Cloudflare notes](docs/cloudflare-plan.md).
+`scripts/tunnel.sh stop` takes the hostnames offline (Cloudflare then returns an error).
+
+## SIG Trust branding
+
+Source logo: `branding/sig-trust-1.png`. Generated assets are in `deploy/branding/`.
+
+- **Verifier web app:** the upstream UI runs with `DEFAULT_THEME=car_theme`. The gateway
+  injects `deploy/branding/web/sig-theme.css`, which recolours that theme in Solomon
+  Islands colours and replaces the logo and favicons. No upstream fork.
+- **Phone:** Inji Wallet draws the credential card from the issuer metadata: the SIG
+  Trust logo, `card-background.png`, white background and navy text
+  (`deploy/config/credentials/sig-employee-sd-jwt.json`). The wallet app's own
+  colours, icon and splash screen come from the SIG wallet build (`scripts/build-wallet-apk.sh`).
+
+```bash
+scripts/build-branding.sh         # regenerate images from the logo, then apply
+scripts/build-branding.sh --css   # after editing sig-theme.css only
+python3 scripts/configure-issuer.py   # after changing the card display
+```
+
+The CSS targets the pinned UI build; recheck after upgrading the Verify UI image.
+The card design uses flag colours only, not the national flag or coat of arms.
 
 ## Routine operations
 
@@ -64,7 +145,8 @@ Do not delete `.env` while keeping an existing database: its password must match
 ## Scope and boundaries
 
 This is a **local infrastructure baseline**, not an interoperable employee wallet
-deployment or production configuration. Only loopback port 9443 is published.
+deployment or production configuration. Ports 9443 (local HTTPS, including management APIs), 9080 and 9081 (public-path
+HTTP origins for the tunnel) are published on loopback only.
 Upstream issuer management APIs remain available locally for development.
 The local database uses its administrative account for bootstrap and services;
 separate service roles and protected management routes are required before UAT.
@@ -75,19 +157,19 @@ used. The registry contains two clearly synthetic records (one active, one
 inactive). The offer and credential-configuration APIs are unauthenticated
 upstream and must stay on loopback.
 
-The wallet source is checked out but not built. Its backend/configuration needs
-will be resolved with the chosen issuance flow. Mimoto/Inji Web and an approved
-OIDC provider may be needed; they are not running in this baseline. SQL Server and
-the attendance application start in Phase 2.
+SIG Trust Wallet (Inji Wallet v0.22.1, React Native, SIG branding) is built by
+`scripts/build-wallet-apk.sh` into `dist/` (Android, development-signed; not yet tested
+on a phone). Its backend/configuration needs will be resolved with the chosen issuance flow. Mimoto/Inji Web and an approved
+OIDC provider may be needed; they are not running in this baseline. The Phase 2
+attendance MVP (SQL Server, Laravel, React) is described above.
 
-Phone testing requires a reachable hostname, trusted HTTPS, matching issuer and
-verifier identifiers, and appropriate wallet configuration. Changing only a port
-or `.env` URL is insufficient: DID values and certificate names must agree too.
-Localhost is currently deliberate; no LAN firewall or Windows network changes
-have been made.
+Issuer and verifier identifiers and DIDs are set in `.env` and must match the public
+hostnames. Changing only a URL is insufficient: recreate the services and rerun
+`scripts/configure-issuer.py`. No LAN firewall or Windows network changes were made.
 
 See [phase status and next steps](docs/implementation-status.md) and
 [dependency decisions](docs/dependencies.md).
 The proposed domain setup is in [the Cloudflare plan](docs/cloudflare-plan.md).
 Work completed on 8 December 2026 is recorded in the
-[implementation log](docs/implementation-log-2026-12-08.md).
+[implementation log](docs/implementation-log-2026-12-08.md); Phase 2 and the wallet
+build on 9 December are in [the next log](docs/implementation-log-2026-12-09.md).
