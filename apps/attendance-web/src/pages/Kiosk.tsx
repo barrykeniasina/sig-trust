@@ -42,6 +42,8 @@ const FAILURES: Record<string, string> = {
   NONCE_MISMATCH: 'The credential was not presented for this session. Please scan the code on this screen.',
   ISSUER_UNTRUSTED: 'This credential was not issued by SIG Trust.',
   VERIFIER_UNAVAILABLE: 'The verification service is unavailable. Use the manual attendance procedure.',
+  ACCESS_EXPIRED: 'This kiosk’s sign-in to the site has expired. Reload the page and sign in again.',
+  NETWORK: 'The attendance service could not be reached. Check the connection and try again.',
 };
 
 export default function Kiosk() {
@@ -118,7 +120,7 @@ export default function Kiosk() {
       setScreen({ kind: 'scan', action, id: body.id, qr, expiresAt: Date.now() + body.seconds_left * 1000 });
       pollTimer.current = window.setTimeout(() => pollRef.current(body.id), POLL_MS);
     } catch (e) {
-      const code = e instanceof ApiError ? e.code : 'VERIFIER_UNAVAILABLE';
+      const code = e instanceof ApiError ? e.code : 'NETWORK';
       setScreen({ kind: 'failure', message: FAILURES[code] ?? 'Could not start. Please try again.' });
     }
   }

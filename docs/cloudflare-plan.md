@@ -89,3 +89,8 @@ credential from `https://localhost:9443/issuer/` on this laptop (the QR on scree
 the public issuer). The kiosk and portal open at
 `https://trust-attendance.support-si.quest/attendance/` (kiosk: `/attendance/kiosk`).
 Development passwords and the kiosk token are in `.env`; rotate them for a wider audience.
+
+**Status (9 December 2026):** DNS record and a dedicated Access application are in place
+(login at `muddy-block-cd1f.cloudflareaccess.com`, its own `kid`, separate from the OpenCRVS
+apps). Before Access was enforced the route was briefly open and was closed at the tunnel;
+it was reopened only after the Access 302 was confirmed. `check-stack.py --public`: 43 checks pass.

@@ -4,6 +4,9 @@ use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CorrectionController;
+use App\Http\Controllers\Api\EntraAuthController;
+use App\Http\Controllers\Api\PeopleController;
+use App\Http\Controllers\Api\RegistrationController;
 use Illuminate\Support\Facades\Route;
 
 // Portal API, served by the gateway under https://localhost:9443/attendance/api/ (loopback
@@ -12,6 +15,15 @@ Route::prefix('attendance/api')->group(function () {
     Route::prefix('v1')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::get('/me', [AuthController::class, 'me']);
+        Route::get('/auth/options', [AuthController::class, 'options']);
+        // Microsoft Entra ID sign-in (browser navigations, answered with redirects).
+        Route::middleware('throttle:20,1')->group(function () {
+            Route::get('/auth/entra/redirect', [EntraAuthController::class, 'redirect']);
+            Route::get('/auth/entra/callback', [EntraAuthController::class, 'callback']);
+        });
+        // Self-registration (approved by HR or an administrator).
+        Route::get('/registrations/departments', [RegistrationController::class, 'departments']);
+        Route::middleware('throttle:5,60')->post('/registrations', [RegistrationController::class, 'store']);
 
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
@@ -19,6 +31,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/reference', [AttendanceController::class, 'reference']);
             Route::get('/corrections', [CorrectionController::class, 'index']);
             Route::post('/corrections', [CorrectionController::class, 'store']);
+            Route::middleware('throttle:5,10')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
         });
         Route::middleware('role:supervisor,hr')->group(function () {
             Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
@@ -32,6 +45,13 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/leave', [AdminController::class, 'leave']);
             Route::get('/registry', [AdminController::class, 'registry']);
             Route::get('/shifts', [AdminController::class, 'shifts']);
+            Route::get('/people', [PeopleController::class, 'employees']);
+            Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])
+                ->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::get('/registrations', [RegistrationController::class, 'index']);
+            Route::post('/registrations/{id}/decision', [RegistrationController::class, 'decide'])->whereNumber('id');
+            Route::get('/entra/status', [PeopleController::class, 'entraStatus']);
+            Route::post('/entra/sync', [PeopleController::class, 'entraSync']);
         });
         Route::middleware('role:hr')->post('/leave', [AdminController::class, 'storeLeave']);
         Route::middleware('role:admin')->group(function () {

@@ -10,12 +10,15 @@ import Leave from './pages/Leave';
 import Admin from './pages/Admin';
 import Audit from './pages/Audit';
 import Kiosk from './pages/Kiosk';
+import People from './pages/People';
+import Register from './pages/Register';
 
 const NAV: { to: string; label: string; roles: Role[] }[] = [
   { to: '/me', label: 'My attendance', roles: ['officer', 'supervisor', 'hr', 'admin', 'auditor'] },
   { to: '/reports', label: 'Reports', roles: ['supervisor', 'hr', 'admin', 'auditor'] },
   { to: '/corrections', label: 'Corrections', roles: ['officer', 'supervisor', 'hr'] },
   { to: '/leave', label: 'Leave & duty', roles: ['hr', 'admin'] },
+  { to: '/people', label: 'People & credentials', roles: ['hr', 'admin'] },
   { to: '/admin', label: 'Administration', roles: ['admin'] },
   { to: '/audit', label: 'Audit trail', roles: ['admin', 'auditor'] },
 ];
@@ -51,10 +54,17 @@ function Portal() {
   }, [navigate]);
 
   if (user === undefined) return <p className="loading">Loading…</p>;
-  if (user === null) return <Login onSignedIn={setUser} />;
+  if (user === null) {
+    return (
+      <Routes>
+        <Route path="/register" element={<Register />} />
+        <Route path="*" element={<Login onSignedIn={setUser} />} />
+      </Routes>
+    );
+  }
 
   const links = NAV.filter((item) => item.roles.includes(user.role));
-  const home = { officer: '/me', admin: '/admin' }[user.role as string] ?? '/reports';
+  const home = { officer: '/me', admin: '/admin', hr: '/people' }[user.role as string] ?? '/reports';
 
   return (
     <AuthContext.Provider value={{ user, logout }}>
@@ -86,6 +96,7 @@ function Portal() {
           <Route path="/reports" element={<Guard roles={['supervisor', 'hr', 'admin', 'auditor']}><Reports /></Guard>} />
           <Route path="/corrections" element={<Guard roles={['officer', 'supervisor', 'hr']}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard roles={['hr', 'admin']}><Leave /></Guard>} />
+          <Route path="/people" element={<Guard roles={['hr', 'admin']}><People /></Guard>} />
           <Route path="/admin" element={<Guard roles={['admin']}><Admin /></Guard>} />
           <Route path="/audit" element={<Guard roles={['admin', 'auditor']}><Audit /></Guard>} />
           <Route path="*" element={<Navigate to={home} replace />} />

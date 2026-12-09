@@ -81,16 +81,28 @@ class AdminController extends Controller
 
     public function storeUser(Request $request)
     {
+        // sign_in=entra: the person signs in with Microsoft; the username is their Microsoft
+        // username (UPN) and the account is linked on first sign-in. No local password.
         $data = $request->validate([
-            'username' => 'required|string|max:100|alpha_dash|unique:users,username',
+            'sign_in' => 'nullable|in:local,entra',
+            'username' => ['required', 'string', 'max:100', 'unique:users,username',
+                $request->input('sign_in') === 'entra' ? 'email:rfc' : 'alpha_dash'],
             'display_name' => 'required|string|max:200',
             'role' => ['required', Rule::in(User::ROLES)],
             'employee_id' => 'nullable|string|exists:employees,employee_id',
             'department_id' => 'required_if:role,supervisor|nullable|integer|exists:departments,id',
-            'password' => 'required|string|min:12|max:200',
+            'password' => 'exclude_if:sign_in,entra|required|string|min:12|max:200',
         ]);
-        $user = User::create($data + ['active' => true]);
-        Audit::record(Audit::actorFor($request->user()), 'user.created', 'user:'.$user->username, ['role' => $user->role]);
+        $entra = ($data['sign_in'] ?? 'local') === 'entra';
+        unset($data['sign_in']);
+        $user = User::create($data + [
+            'active' => true,
+            'auth_source' => $entra ? 'entra' : 'local',
+            'password' => null,
+            'email' => $entra ? $data['username'] : null,
+        ]);
+        Audit::record(Audit::actorFor($request->user()), 'user.created', 'user:'.$user->username,
+            ['role' => $user->role, 'sign_in' => $entra ? 'entra' : 'local']);
 
         return response()->json(['id' => $user->id], 201);
     }

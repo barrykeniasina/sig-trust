@@ -1,13 +1,29 @@
-import { useState, type FormEvent } from 'react';
-import { api, describeError } from '../api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { api, describeError, messageFor } from '../api';
 import type { User } from '../auth';
 import Notice from '../components/Notice';
+
+interface Options {
+  entra: boolean;
+  self_registration: boolean;
+}
 
 export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get('sso_error');
+    return code ? messageFor(code) : '';
+  });
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState<Options>({ entra: false, self_registration: false });
+
+  useEffect(() => {
+    api<Options>('/auth/options').then(setOptions).catch(() => undefined);
+    // Drop ?sso_error from the address bar so a reload does not repeat the message.
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -26,24 +42,49 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
 
   return (
     <div className="login">
-      <form className="card login-card" onSubmit={submit}>
+      <div className="card login-card">
         <img src="/attendance/sig-trust-logo.png" alt="SIG Trust" className="login-logo" />
         <h1>SIG Smart Attendance</h1>
         <p className="muted">Development environment. Synthetic records only.</p>
         <Notice kind="error">{error}</Notice>
-        <label>
-          Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
-        </label>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-        </label>
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        <p className="hint">Government sign-in (Entra ID) replaces these development accounts before UAT.</p>
-      </form>
+        {options.entra && (
+          <>
+            <a className="microsoft" href="/attendance/api/v1/auth/entra/redirect">
+              <MicrosoftLogo /> Sign in with Microsoft
+            </a>
+            <div className="sso-divider">or use a username and password</div>
+          </>
+        )}
+        <form onSubmit={submit}>
+          <label>
+            Username
+            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus={!options.entra} />
+          </label>
+          <label>
+            Password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          </label>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+        {options.self_registration && (
+          <p className="login-links">
+            No account and no government Microsoft account? <Link to="/register">Request an account</Link>
+          </p>
+        )}
+      </div>
     </div>
+  );
+}
+
+function MicrosoftLogo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
   );
 }

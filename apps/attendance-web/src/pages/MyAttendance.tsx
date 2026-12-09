@@ -3,6 +3,7 @@ import { api, describeError } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
 import Notice from '../components/Notice';
+import WalletCard from '../components/WalletCard';
 import { hours, localToday, type DaySummary } from '../types';
 
 export default function MyAttendance() {
@@ -35,6 +36,7 @@ export default function MyAttendance() {
   return (
     <>
       <h1>My attendance</h1>
+      {user.employee_id && <WalletCard />}
       <Notice kind="info">{note}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">

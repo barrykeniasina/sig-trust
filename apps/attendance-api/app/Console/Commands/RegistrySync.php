@@ -10,8 +10,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Registry adapter: import minimal employee attributes from the (synthetic)
- * registry CSV shared with the issuer. Employees missing from the source are
+ * registry CSV shared with the issuer. Registry employees missing from the file are
  * marked "removed", never deleted (attendance history keeps its references).
+ * Employees from Entra ID or self-registration are not touched unless listed.
  */
 class RegistrySync extends Command
 {
@@ -48,11 +49,15 @@ class RegistrySync extends Command
                 }
                 $department = $record['department'] !== '' ? Department::firstOrCreate(['name' => $record['department']]) : null;
                 $employee = Employee::find($record['id']) ?? new Employee(['employee_id' => $record['id']]);
+                // The HR registry is authoritative over Entra ID and self-registration.
                 $employee->fill([
                     'hr_reference' => $record['id'],
                     'display_name' => $record['fullName'],
                     'department_id' => $department?->id,
                     'employment_status' => strtolower($record['employmentStatus']) ?: 'unknown',
+                    'source' => 'registry',
+                    'organisation' => ($record['organisation'] ?? '') ?: null,
+                    'division' => ($record['division'] ?? '') ?: null,
                 ]);
                 if ($employee->isDirty() || ! $employee->exists) {
                     $counts[$employee->exists ? 'updated' : 'created']++;
@@ -60,7 +65,9 @@ class RegistrySync extends Command
                 }
                 $seen[] = $record['id'];
             }
-            $counts['removed'] = Employee::whereNotIn('employee_id', $seen ?: [''])
+            // Only registry employees can leave through the registry file.
+            $counts['removed'] = Employee::where('source', 'registry')
+                ->whereNotIn('employee_id', $seen ?: [''])
                 ->where('employment_status', '!=', 'removed')
                 ->update(['employment_status' => 'removed', 'updated_at' => now()->format('Y-m-d H:i:s.v')]);
         });

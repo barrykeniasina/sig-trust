@@ -42,6 +42,39 @@ return [
     // Registry adapter source (same synthetic registry the issuer uses).
     'registry_csv' => env('ATTENDANCE_REGISTRY_CSV', '/config/employees.csv'),
 
+    // Wallet credential offers created by this app (HR "Issue credential", officer self-service).
+    'credential' => [
+        'certify_internal_url' => rtrim(env('CERTIFY_INTERNAL_URL', 'http://certify:8090/v1/certify'), '/'),
+        'config_id' => env('SIG_CREDENTIAL_CONFIG_ID', 'SIGEmployeeCredential_sd_jwt_dev'),
+        'offer_ttl' => (int) env('ATTENDANCE_OFFER_TTL', 300),
+        // Claim defaults for employees whose source has no organisation or division.
+        'default_organisation' => env('ATTENDANCE_DEFAULT_ORGANISATION', 'Solomon Islands Government'),
+        // Officers may request their own credential offer after signing in.
+        'self_service' => filter_var(env('ATTENDANCE_CREDENTIAL_SELF_SERVICE', true), FILTER_VALIDATE_BOOL),
+    ],
+
+    // Self-registration: officers request an account, HR or an administrator approves it.
+    'self_registration' => filter_var(env('ATTENDANCE_SELF_REGISTRATION', true), FILTER_VALIDATE_BOOL),
+
+    // Microsoft Entra ID. Enabled when tenant, client ID and secret are set.
+    // App registration: redirect URI = redirect_uri below (Web platform);
+    // Microsoft Graph application permission User.Read.All (+ GroupMember.Read.All
+    // with a sync group), admin consented; delegated openid/profile/email.
+    'entra' => [
+        'tenant_id' => env('ENTRA_TENANT_ID'),
+        'client_id' => env('ENTRA_CLIENT_ID'),
+        'client_secret' => env('ENTRA_CLIENT_SECRET'),
+        'redirect_uri' => env('ENTRA_REDIRECT_URI', 'https://localhost:9443/attendance/api/v1/auth/entra/callback'),
+        'authority' => rtrim(env('ENTRA_AUTHORITY', 'https://login.microsoftonline.com'), '/'),
+        'graph_url' => rtrim(env('ENTRA_GRAPH_URL', 'https://graph.microsoft.com/v1.0'), '/'),
+        // Only members of this group are synchronised (recommended). Empty = whole tenant.
+        'sync_group_id' => env('ENTRA_SYNC_GROUP_ID'),
+        // Graph user property that holds the SIG employee number.
+        'employee_id_attribute' => env('ENTRA_EMPLOYEE_ID_ATTRIBUTE', 'employeeId'),
+        // Create an officer account on first Microsoft sign-in when the person is an employee.
+        'auto_provision' => filter_var(env('ENTRA_AUTO_PROVISION', true), FILTER_VALIDATE_BOOL),
+    ],
+
     // Development seed data. Real deployments provision terminals and accounts.
     'seed' => [
         'admin_password' => env('ATTENDANCE_ADMIN_PASSWORD'),

@@ -44,10 +44,18 @@ export async function api<T = any>(path: string, options: { method?: string; bod
   const response = await fetch(BASE + path, {
     method: options.method ?? 'GET',
     headers,
-    credentials: options.token ? 'omit' : 'same-origin',
+    // Always same-origin: behind Cloudflare Access the CF_Authorization cookie
+    // must reach the edge, or Access answers with a redirect to its login page.
+    // The kiosk API is stateless and ignores cookies.
+    credentials: 'same-origin',
+    redirect: 'manual',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     cache: 'no-store',
   });
+  // The API never redirects; a redirect means an edge login (Cloudflare Access) expired.
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    throw new ApiError(response.status, 'ACCESS_EXPIRED');
+  }
   return parse(response);
 }
 
@@ -69,9 +77,33 @@ const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'You do not have permission for this action.',
   CSRF_TOKEN_INVALID: 'The page expired. Reload and try again.',
+  ACCESS_EXPIRED: 'Your sign-in to the site has expired. Reload the page and sign in again.',
   SELF_ENTRY_NOT_ALLOWED: 'You cannot record or approve your own attendance.',
   ALREADY_DECIDED: 'This request has already been decided.',
   EVENT_ALREADY_CORRECTED: 'That event has already been corrected.',
   NO_EMPLOYEE_RECORD: 'This account is not linked to an employee record.',
   CANNOT_CHANGE_OWN_ACCOUNT: 'You cannot disable your own account.',
+  // Registration and credentials
+  REGISTRATION_DISABLED: 'Self-registration is not available.',
+  USERNAME_TAKEN: 'That username is already in use. Reject the request and ask the officer to choose another.',
+  EMPLOYEE_HAS_ACCOUNT: 'This employee already has an account.',
+  EMPLOYEE_INACTIVE: 'This employee is not active, so no credential or account can be issued.',
+  CLAIMS_INCOMPLETE: 'The employee record has no department. Complete the record before issuing a credential.',
+  ISSUER_UNAVAILABLE: 'The credential issuer is unavailable. Try again shortly.',
+  SELF_SERVICE_DISABLED: 'Ask HR to issue your credential.',
+  // Microsoft Entra ID
+  ENTRA_DISABLED: 'Microsoft sign-in is not configured yet.',
+  ENTRA_CANCELLED: 'Microsoft sign-in was cancelled.',
+  ENTRA_FAILED: 'Microsoft sign-in failed. Try again.',
+  ENTRA_STATE_INVALID: 'The Microsoft sign-in expired or was interrupted. Try again.',
+  ENTRA_UNAVAILABLE: 'Microsoft sign-in is unavailable. Try again shortly.',
+  ENTRA_NOT_EMPLOYEE: 'Your Microsoft account has no SIG employee number, or is not in the attendance group. Contact HR.',
+  ENTRA_NO_ACCOUNT: 'There is no attendance account for this Microsoft account. Contact HR.',
+  ENTRA_ACCOUNT_DISABLED: 'Your attendance account is disabled. Contact HR.',
+  TOKEN_EXCHANGE_FAILED: 'Microsoft sign-in could not be completed. Try again.',
+  ID_TOKEN_INVALID: 'Microsoft sign-in could not be verified. Try again.',
+  GRAPH_UNAVAILABLE: 'Microsoft Graph is unavailable or the app lacks permission. Check the app registration.',
 };
+
+/** Message for an error code passed in the URL (e.g. after a Microsoft sign-in). */
+export const messageFor = (code: string) => MESSAGES[code] ?? `Sign-in failed (${code}).`;

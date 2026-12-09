@@ -69,14 +69,28 @@ certificate; `scripts/test-attendance.py` shows that the attendance API refuses 
 
 ```bash
 python3 scripts/test-attendance.py   # software wallet end to end, plus refusal cases
+python3 scripts/test-identity.py     # self-registration to clock-in, Entra ID self-test
 ```
+
+Officers get into the system in three ways (details in
+[docs/identity-and-onboarding.md](docs/identity-and-onboarding.md)):
+
+| Source | How | Account | Wallet credential |
+| --- | --- | --- | --- |
+| HR registry | `deploy/config/employees.csv`, synced at API start | Created by an administrator | HR issues it (People & credentials) or self-service |
+| Entra ID | Graph sync (button or `php artisan sig:entra-sync`) and on first Microsoft sign-in | Created on first "Sign in with Microsoft" | Self-service on My attendance, or HR |
+| Self-registration | "Request an account" on the sign-in page | Created when HR or an administrator approves | Self-service, or HR |
+
+Precedence: registry over Entra ID over self-registration. Entra ID is off until
+`ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_CLIENT_SECRET` are set in `.env`.
 
 Implemented: kiosk sessions, duplicate-punch guard, daily summaries (pairing, lateness
 against the default 08:00–16:30 shift, missing punches; "no record" never means absent),
 officer view, corrections (supervisor/HR approval; originals never changed), manual
 entries, leave and duty, reports with CSV export, terminals, sites, accounts, audit
-trail. Not yet: timesheet approval, holidays, overnight shifts, shift assignment UI,
-OIDC sign-in, managed-device kiosk identity, least-privilege SQL login.
+trail, self-registration, Entra ID sign-in and directory sync, credential issuance from
+the attendance app. Not yet: timesheet approval, holidays, overnight shifts, shift
+assignment UI, MFA for local accounts, managed-device kiosk identity, least-privilege SQL login.
 The registry is synchronised from `deploy/config/employees.csv` when the API starts.
 
 ## Development issuance (Phase 1B)

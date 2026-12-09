@@ -8,6 +8,7 @@ export interface User {
   role: Role;
   employee_id: string | null;
   department: string | null;
+  auth_source?: 'local' | 'entra';
 }
 
 export const AuthContext = createContext<{ user: User; logout: () => void } | null>(null);

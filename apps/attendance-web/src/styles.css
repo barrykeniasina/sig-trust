@@ -165,3 +165,19 @@ td.reason { max-width: 22rem; }
   .kiosk-actions button { width: 42vw; height: 8rem; font-size: 2.6rem; }
   .topbar-user { width: 100%; justify-content: space-between; }
 }
+
+/* Credential offers, registration, Microsoft sign-in */
+.offer { border: 1px solid var(--border, #d0d7de); border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; background: #fff; max-width: 32rem; }
+.offer-qr { display: block; width: 320px; height: 320px; margin: 0.5rem 0; image-rendering: pixelated; }
+.offer-code code { font-size: 1.6rem; letter-spacing: 0.25em; padding: 0.1rem 0.4rem; }
+.offer-steps { padding-left: 1.2rem; }
+.sso-divider { display: flex; align-items: center; gap: 0.75rem; color: #57606a; margin: 0.75rem 0; font-size: 0.9rem; }
+.sso-divider::before, .sso-divider::after { content: ''; flex: 1; border-top: 1px solid #d0d7de; }
+.microsoft { display: flex; align-items: center; justify-content: center; gap: 0.6rem; width: 100%; background: #fff; color: #1f2328; border: 1px solid #8c959f; padding: 0.6rem; border-radius: 6px; font-weight: 600; cursor: pointer; }
+.microsoft:hover { background: #f6f8fa; }
+.login-links { text-align: center; margin-top: 0.75rem; }
+.source { font-size: 0.75rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: #eef1f4; white-space: nowrap; }
+.source-entra { background: #e6f0fb; color: #0b5cad; }
+.source-self { background: #fdf3e1; color: #7a4b00; }
+.login-card form { display: flex; flex-direction: column; gap: 0.9rem; }
+.field-error { display: block; color: #b42318; font-size: 0.85rem; margin-top: 0.2rem; }

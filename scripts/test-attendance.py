@@ -101,15 +101,20 @@ class Wallet:
 
     def receive(self, claims):
         """OpenID4VCI pre-authorized flow against Certify (as test-issuance.py)."""
-        offer_uri = siglib.create_offer(claims, expires_in=120)
+        return self.redeem(siglib.create_offer(claims, expires_in=120))
+
+    def redeem(self, offer_uri, tx_code=None):
+        """Redeem an openid-credential-offer:// URI (with its transaction code, if any)."""
         query = urllib.parse.parse_qs(urllib.parse.urlparse(offer_uri).query)
         _, offer = siglib.request('GET', localise(query['credential_offer_uri'][0]))
         grant = offer['grants']['urn:ietf:params:oauth:grant-type:pre-authorized_code']
         _, meta = siglib.request('GET', '/.well-known/openid-credential-issuer')
         _, as_meta = siglib.request('GET', '/.well-known/oauth-authorization-server')
-        _, tok = siglib.request('POST', localise(as_meta['token_endpoint']), form={
-            'grant_type': 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
-            'pre-authorized_code': grant['pre-authorized_code']})
+        form = {'grant_type': 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
+                'pre-authorized_code': grant['pre-authorized_code']}
+        if tx_code:
+            form['tx_code'] = tx_code
+        _, tok = siglib.request('POST', localise(as_meta['token_endpoint']), form=form)
         proof = sign_es256(self.key, {'alg': 'ES256', 'typ': 'openid4vci-proof+jwt', 'jwk': self.jwk},
                            {'aud': meta['credential_issuer'], 'nonce': tok['c_nonce'], 'iat': int(time.time()) - 5})
         definition = siglib.load_definition()

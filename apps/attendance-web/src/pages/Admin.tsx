@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 
@@ -23,6 +24,7 @@ interface UserRow {
   employee_id: string | null;
   department: string | null;
   active: boolean;
+  auth_source?: string;
 }
 interface RegistryRow {
   employee_id: string;
@@ -154,7 +156,10 @@ export default function Admin() {
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
-                <td>{u.username}</td>
+                <td>
+                  {u.username}
+                  {u.auth_source === 'entra' && <small> (Microsoft)</small>}
+                </td>
                 <td>{u.display_name}</td>
                 <td>{u.role}</td>
                 <td>{u.employee_id ?? '—'}</td>
@@ -175,30 +180,11 @@ export default function Admin() {
       </section>
 
       <section className="card">
-        <h2>Employee registry (read-only)</h2>
-        <p className="hint">Synchronised from the registry file shared with the issuer when the API starts. Inactive officers cannot clock in.</p>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Employee ID</th>
-              <th scope="col">Name</th>
-              <th scope="col">Department</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {registry.map((r) => (
-              <tr key={r.employee_id}>
-                <td>{r.employee_id}</td>
-                <td>{r.display_name}</td>
-                <td>{r.department}</td>
-                <td>
-                  <span className={`status status-${r.employment_status}`}>{r.employment_status}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <h2>Employees and credentials</h2>
+        <p>
+          Employees from the HR registry, Entra ID and self-registration, account requests and wallet credential issuance are on{' '}
+          <Link to="/people">People &amp; credentials</Link>.
+        </p>
       </section>
     </>
   );
@@ -262,7 +248,7 @@ function UserForm({ registry, departments, onSaved, onError }: {
   onSaved: () => void;
   onError: (m: string) => void;
 }) {
-  const empty = { username: '', display_name: '', role: 'officer', employee_id: '', department_id: '', password: '' };
+  const empty = { sign_in: 'local', username: '', display_name: '', role: 'officer', employee_id: '', department_id: '', password: '' };
   const [form, setForm] = useState(empty);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
   async function submit(event: FormEvent) {
@@ -270,7 +256,12 @@ function UserForm({ registry, departments, onSaved, onError }: {
     try {
       await api('/users', {
         method: 'POST',
-        body: { ...form, employee_id: form.employee_id || null, department_id: form.department_id ? Number(form.department_id) : null },
+        body: {
+          ...form,
+          password: form.sign_in === 'entra' ? undefined : form.password,
+          employee_id: form.employee_id || null,
+          department_id: form.department_id ? Number(form.department_id) : null,
+        },
       });
       setForm(empty);
       onSaved();
@@ -282,9 +273,23 @@ function UserForm({ registry, departments, onSaved, onError }: {
     <form className="form-grid" onSubmit={submit}>
       <h3 className="wide">Add account</h3>
       <label>
-        Username
-        <input value={form.username} onChange={set('username')} required pattern="[A-Za-z0-9_-]+" />
+        Sign-in
+        <select value={form.sign_in} onChange={set('sign_in')}>
+          <option value="local">Username and password</option>
+          <option value="entra">Microsoft (Entra ID)</option>
+        </select>
       </label>
+      {form.sign_in === 'entra' ? (
+        <label>
+          Microsoft username (e.g. jsmith@mof.gov.sb)
+          <input type="email" value={form.username} onChange={set('username')} required />
+        </label>
+      ) : (
+        <label>
+          Username
+          <input value={form.username} onChange={set('username')} required pattern="[A-Za-z0-9_-]+" />
+        </label>
+      )}
       <label>
         Display name
         <input value={form.display_name} onChange={set('display_name')} required />
@@ -321,10 +326,12 @@ function UserForm({ registry, departments, onSaved, onError }: {
           </select>
         </label>
       )}
-      <label>
-        Initial password (12+ characters)
-        <input type="password" value={form.password} onChange={set('password')} minLength={12} required autoComplete="new-password" />
-      </label>
+      {form.sign_in === 'local' && (
+        <label>
+          Initial password (12+ characters)
+          <input type="password" value={form.password} onChange={set('password')} minLength={12} required autoComplete="new-password" />
+        </label>
+      )}
       <div className="wide">
         <button type="submit" className="primary">
           Create account

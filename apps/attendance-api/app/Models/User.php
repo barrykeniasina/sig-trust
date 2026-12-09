@@ -8,7 +8,8 @@ class User extends Authenticatable
 {
     public const ROLES = ['officer', 'supervisor', 'hr', 'admin', 'auditor'];
 
-    protected $fillable = ['username', 'display_name', 'password', 'role', 'employee_id', 'department_id', 'active'];
+    protected $fillable = ['username', 'display_name', 'password', 'role', 'employee_id', 'department_id', 'active',
+        'auth_source', 'email', 'entra_object_id'];
 
     protected $hidden = ['password'];
 
@@ -52,6 +53,7 @@ class User extends Authenticatable
             'role' => $this->role,
             'employee_id' => $this->employee_id,
             'department' => $this->department?->name,
+            'auth_source' => $this->auth_source ?? 'local',
         ];
     }
 }

@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
- * Development sign-in for the attendance portal. UAT replaces this with the
- * approved OIDC provider (Entra ID) and MFA for administrators.
+ * Username and password sign-in (development accounts and approved self-registrations).
+ * Entra ID sign-in is in EntraAuthController; MFA is enforced by Entra ID policy.
  */
 class AuthController extends Controller
 {
@@ -50,6 +50,15 @@ class AuthController extends Controller
         $request->session()->regenerateToken();
 
         return response()->noContent();
+    }
+
+    /** Which sign-in and registration options the login page offers. */
+    public function options()
+    {
+        return [
+            'entra' => \App\Services\Identity\EntraClient::enabled(),
+            'self_registration' => (bool) config('attendance.self_registration'),
+        ];
     }
 
     public function me(Request $request)
