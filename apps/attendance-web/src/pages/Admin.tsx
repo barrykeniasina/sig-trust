@@ -128,6 +128,8 @@ export default function Admin() {
         <TerminalForm sites={sites} onCreated={(token) => { setNewToken(token); load(); }} onError={setError} />
       </section>
 
+      <SharedFieldsSettings onError={setError} />
+
       <section className="card">
         <h2>Sites</h2>
         <ul className="plain">
@@ -338,5 +340,81 @@ function UserForm({ registry, departments, onSaved, onError }: {
         </button>
       </div>
     </form>
+  );
+}
+
+interface SharedFields {
+  selected: string[];
+  available: { claim: string; label: string; required: boolean }[];
+}
+
+function SharedFieldsSettings({ onError }: { onError: (m: string) => void }) {
+  const [settings, setSettings] = useState<SharedFields | null>(null);
+  const [draft, setDraft] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api<SharedFields>('/settings/kiosk-shared-fields')
+      .then((s) => {
+        setSettings(s);
+        setDraft(s.selected);
+      })
+      .catch((e) => onError(describeError(e)));
+  }, [onError]);
+
+  if (!settings) return null;
+  const changed = draft.join(',') !== settings.selected.join(',');
+
+  function toggle(claim: string, on: boolean) {
+    setSaved(false);
+    setDraft((d) => (on ? [...d, claim] : d.filter((c) => c !== claim)));
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    onError('');
+    try {
+      const s = await api<SharedFields>('/settings/kiosk-shared-fields', { method: 'PUT', body: { fields: draft } });
+      setSettings(s);
+      setDraft(s.selected);
+      setSaved(true);
+    } catch (e) {
+      onError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Fields shared at the kiosk</h2>
+      <p>
+        When an officer scans the kiosk code, SIG Trust Wallet shares these fields from their Office Digital ID automatically, with no
+        prompts, and the clock-in or clock-out is recorded. Nothing else on the card is shared. Employee ID is always required.
+      </p>
+      <form onSubmit={save}>
+        <fieldset>
+          <legend>Shared fields</legend>
+          {settings.available.map((f) => (
+            <label key={f.claim} className="checkbox">
+              <input
+                type="checkbox"
+                checked={f.required || draft.includes(f.claim)}
+                disabled={f.required || busy}
+                onChange={(e) => toggle(f.claim, e.target.checked)}
+              />{' '}
+              {f.label}
+              {f.required && <small> (required)</small>}
+            </label>
+          ))}
+        </fieldset>
+        <button type="submit" disabled={!changed || busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        {saved && !changed && <span role="status"> Saved. New kiosk codes use these fields.</span>}
+      </form>
+    </section>
   );
 }

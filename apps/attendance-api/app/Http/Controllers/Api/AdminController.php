@@ -10,6 +10,7 @@ use App\Models\Shift;
 use App\Models\Site;
 use App\Models\Terminal;
 use App\Models\User;
+use App\Services\Settings\KioskShareFields;
 use App\Support\Audit;
 use App\Support\Jose;
 use Illuminate\Http\Request;
@@ -53,6 +54,35 @@ class AdminController extends Controller
         Audit::record(Audit::actorFor($request->user()), 'terminal.'.$terminal->status, 'terminal:'.$terminal->id);
 
         return ['status' => $terminal->status];
+    }
+
+    /** GET /api/v1/settings/kiosk-shared-fields */
+    public function kioskSharedFields(KioskShareFields $settings)
+    {
+        return $this->describeSharedFields($settings->get());
+    }
+
+    /** PUT /api/v1/settings/kiosk-shared-fields: applies to kiosk QR codes created afterwards. */
+    public function updateKioskSharedFields(Request $request, KioskShareFields $settings)
+    {
+        $data = $request->validate([
+            'fields' => 'present|array',
+            'fields.*' => ['string', Rule::in(array_keys(KioskShareFields::AVAILABLE))],
+        ]);
+
+        return $this->describeSharedFields($settings->set($data['fields'], Audit::actorFor($request->user())));
+    }
+
+    private function describeSharedFields(array $selected): array
+    {
+        return [
+            'selected' => $selected,
+            'available' => array_map(fn ($claim, $label) => [
+                'claim' => $claim,
+                'label' => $label,
+                'required' => in_array($claim, KioskShareFields::REQUIRED, true),
+            ], array_keys(KioskShareFields::AVAILABLE), KioskShareFields::AVAILABLE),
+        ];
     }
 
     public function sites()

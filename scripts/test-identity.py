@@ -89,7 +89,7 @@ def main():
     check('officer gets a credential offer with a one-time code',
           status == 201 and str(offer.get('offer_uri', '')).startswith('openid-credential-offer://') and len(offer.get('tx_code', '')) == 6,
           (status, offer))
-    wallet = t.Wallet()
+    wallet = t.Wallet(ed25519_key=True)  # like Inji Wallet on a phone: Ed25519 holder key, EdDSA proofs
     credential = wallet.redeem(offer['offer_uri'], offer['tx_code'])
     disclosed = {}
     for part in credential.split('~')[1:]:
@@ -100,8 +100,19 @@ def main():
           disclosed.get('employee_id') == request['employee_id'] and disclosed.get('full_name') == request['display_name']
           and disclosed.get('organisation') == 'Solomon Islands Government', disclosed)
 
+    import json as _json
+    issuer_payload = _json.loads(siglib.b64url_decode(credential.split('~')[0].split('.')[1]))
+    check('credential is bound to the Ed25519 wallet key (did:jwk OKP)',
+          '"kty":"OKP"' in siglib.b64url_decode(issuer_payload['cnf']['kid'][8:].split('#')[0]).decode(), issuer_payload.get('cnf'))
+    result, _ = t.clock(wallet, 'OUT', present=lambda req, aud: wallet.present(req['nonce'], aud, kb_alg='ES256'))
+    # Inji Verify may refuse it first (VERIFIER_REJECTED); either way nothing is recorded.
+    check('key-binding JWT with an algorithm that does not match the key is refused',
+          result.get('state') == 'failed' and result.get('failure_code') in ('HOLDER_BINDING_INVALID', 'VERIFIER_REJECTED'), result)
+    result, _ = t.clock(wallet, 'IN', present=lambda req, aud: wallet.present(req['nonce'], aud, only=()))
+    check('presentation with no fields shared is refused as EMPLOYEE_ID_NOT_DISCLOSED',
+          result.get('state') == 'failed' and result.get('failure_code') == 'EMPLOYEE_ID_NOT_DISCLOSED', result)
     result, _ = t.clock(wallet, 'IN')
-    check('self-registered officer clocks IN at the kiosk',
+    check('self-registered officer clocks IN at the kiosk (EdDSA key binding)',
           result.get('state') == 'completed' and result.get('display_name') == request['display_name'], result)
     status, mine = new_officer.call('GET', '/me/attendance')
     events = [e for d in (mine or {}).get('days', []) for e in d['events']]
@@ -121,11 +132,39 @@ def main():
 
     # --- Rejection ---------------------------------------------------------------------------
     status, _, rejected = register(anon)
+    if not check('second registration request accepted (201)', status == 201,
+                 f'{status} (429 = the 5-per-hour registration limit: wait, or clear the API cache)'):
+        raise SystemExit(1)
     _, listing = hr.call('GET', '/registrations')
     row = next(r for r in listing['registrations'] if r['username'] == rejected['username'])
     status, _ = hr.call('POST', f"/registrations/{row['id']}/decision", {'decision': 'reject', 'note': 'Not on HR records (test)'})
     check('HR rejects a request', status == 200, status)
     check('rejected applicant cannot sign in', Portal(rejected['username'], rejected['password']).status == 422)
+
+    # --- Fields shared at the kiosk (admin setting) ------------------------------------------
+    admin = Portal('admin', t.ENV['ATTENDANCE_ADMIN_PASSWORD'])
+    status, original = admin.call('GET', '/settings/kiosk-shared-fields')
+    check('admin reads the kiosk shared-fields setting',
+          status == 200 and 'employee_id' in original.get('selected', [])
+          and {f['claim'] for f in original.get('available', [])} == {'employee_id', 'full_name', 'organisation', 'division', 'department'},
+          original)
+    status, _ = hr.call('PUT', '/settings/kiosk-shared-fields', {'fields': ['full_name']})
+    check('HR cannot change the shared fields (403)', status == 403, status)
+    status, _ = admin.call('PUT', '/settings/kiosk-shared-fields', {'fields': ['full_name', 'password']})
+    check('unknown field refused (422)', status == 422, status)
+    try:
+        status, saved = admin.call('PUT', '/settings/kiosk-shared-fields', {'fields': ['department', 'full_name']})
+        check('admin saves shared fields; Employee ID is always kept',
+              status == 200 and saved.get('selected') == ['employee_id', 'full_name', 'department'], saved)
+        _, _, request_object = t.read_request(t.new_session('IN')['qr'])
+        paths = [p for f in request_object['presentation_definition']['input_descriptors'][0]['constraints']['fields'] for p in f['path']]
+        check('kiosk request asks for exactly the configured fields',
+              paths == ['$.vct', '$.employee_id', '$.full_name', '$.department'], paths)
+        result, _ = t.clock(wallet, 'OUT', present=lambda req, aud: wallet.present(
+            req['nonce'], aud, only=('employee_id', 'full_name', 'department')))
+        check('presentation with the configured fields clocks OUT', result.get('state') == 'completed', result)
+    finally:
+        admin.call('PUT', '/settings/kiosk-shared-fields', {'fields': original.get('selected', ['employee_id', 'full_name'])})
 
     # --- Entra ID ----------------------------------------------------------------------------
     status, location = no_redirect(API + '/auth/entra/redirect')

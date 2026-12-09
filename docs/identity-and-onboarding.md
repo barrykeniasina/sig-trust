@@ -97,6 +97,26 @@ employee with no department cannot get a credential.
 
 The one-time code is shown, never stored or logged; a wrong code uses up the offer.
 
+## Clocking in: one-tap sharing
+
+The officer taps IN or OUT on the kiosk and scans its code with SIG Trust Wallet
+(0.22.1-sig.5 or later). The wallet shares straight away: no verifier-trust prompt, no
+card list, no field ticks, no confirmation. The kiosk records the event as soon as the
+presentation verifies.
+
+- **What is shared** is set by an administrator: Administration → Fields shared at the
+  kiosk. Employee ID is always shared; full name, organisation, division and department
+  are optional (default: Employee ID and full name). Changes apply to kiosk codes created
+  afterwards and are recorded in the audit trail. Only claims every SIG credential carries
+  are offered, because the wallet treats every requested field as required.
+- **Which card**: the wallet holds one Office Digital ID. If an older copy is still on the
+  phone, the newest one is used.
+- **Only the SIG kiosk**: one-tap sharing applies only when the request's `client_id` is
+  the attendance verifier (`SIG_VERIFY_DID`, built into the APK by
+  `scripts/wallet/apply-sig-branding.py`). Any other verifier gets the normal Inji consent
+  screens, so a QR code from someone else cannot take data silently. If `SIG_VERIFY_DID`
+  changes, rebuild the APK.
+
 ## Tests
 
 `python3 scripts/test-identity.py` registers an officer, approves them, issues and

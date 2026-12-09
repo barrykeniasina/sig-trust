@@ -32,3 +32,6 @@ WORKDIR /build
 # react-native-mmkv-storage (and RN 0.74 libraries) also require NDK 26.1; keep the SDK
 # writable so Gradle can add any other component it needs as the non-root build user.
 RUN sdkmanager "ndk;26.1.10909125" >/dev/null && chmod -R a+rwX $ANDROID_HOME
+# build-tools 34 is requested by react-native-vector-icons; preinstalled so a build does not
+# depend on downloading it (a dropped connection failed a build).
+RUN sdkmanager "build-tools;34.0.0" && chmod -R a+rwX $ANDROID_HOME/build-tools

@@ -13,6 +13,7 @@ use App\Services\Identity\EntraException;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /** Employees from every source, wallet credential offers, and the Entra ID sync. */
 class PeopleController extends Controller
@@ -33,6 +34,59 @@ class PeopleController extends Controller
             'entra_linked' => $e->entra_object_id !== null,
             'account' => ($a = $accounts->get($e->employee_id)) ? ['username' => $a->username, 'auth_source' => $a->auth_source] : null,
         ])];
+    }
+
+    /** Accounts not linked to any employee record (any role: supervisors clock in too). */
+    public function unlinkedAccounts()
+    {
+        return ['accounts' => User::whereNull('employee_id')->orderBy('username')
+            ->get(['id', 'username', 'display_name', 'role', 'auth_source'])];
+    }
+
+    /**
+     * HR or an administrator enters an employee by hand (source "manual"): for staff not in
+     * the registry file or Entra ID. Optionally links an existing officer account to it.
+     */
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'employee_id' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:employees,employee_id', 'unique:employees,hr_reference'],
+            'display_name' => 'required|string|max:200',
+            'department_id' => 'required|integer|exists:departments,id',
+            'division' => 'nullable|string|max:200',
+            'organisation' => 'nullable|string|max:200',
+            'email' => 'nullable|email:rfc|max:254',
+            'account_id' => ['nullable', 'integer', Rule::exists('users', 'id')->whereNull('employee_id')],
+        ], [
+            'employee_id.unique' => 'An employee with this number already exists.',
+            'employee_id.regex' => 'Use letters, numbers, dot, dash or underscore only.',
+            'account_id.exists' => 'That account is already linked to an employee.',
+        ]);
+        $actor = $request->user();
+
+        return DB::transaction(function () use ($data, $actor) {
+            $employee = Employee::create([
+                'employee_id' => $data['employee_id'],
+                'hr_reference' => $data['employee_id'],
+                'display_name' => $data['display_name'],
+                'department_id' => $data['department_id'],
+                'division' => $data['division'] ?? null ?: null,
+                'organisation' => $data['organisation'] ?? null ?: null,
+                'email' => $data['email'] ?? null,
+                'employment_status' => 'active',
+                'source' => 'manual',
+            ]);
+            $linked = null;
+            if (! empty($data['account_id'])) {
+                $linked = User::lockForUpdate()->find($data['account_id']);
+                $linked->employee_id = $employee->employee_id;
+                $linked->save();
+                Audit::record(Audit::actorFor($actor), 'user.linked', 'user:'.$linked->username, ['employee' => $employee->employee_id]);
+            }
+            Audit::record(Audit::actorFor($actor), 'employee.created', 'employee:'.$employee->employee_id, ['source' => 'manual']);
+
+            return response()->json(['employee_id' => $employee->employee_id, 'linked_account' => $linked?->username], 201);
+        });
     }
 
     /** HR or an administrator issues a credential offer to show to the officer in person. */

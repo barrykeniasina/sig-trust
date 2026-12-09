@@ -1,0 +1,27 @@
+{
+  "response": {
+    "allowedInternalAuthType": "otp,bio-Finger,bio-Iris,bio-Face",
+    "openId4VCIDownloadVCTimeout": "30000",
+    "vcDownloadMaxRetry": "10",
+    "cacheTTLInMilliSeconds": "3600000",
+    "minStorageRequiredForAuditEntry": "2",
+    "minStorageRequired": "2",
+    "user.wallet.name.validation.regex": "^[A-Za-z0-9 _.-]{1,50}$",
+    "user.wallet.pin.validation.regex": "^\\d{6}$",
+    "issuer": "residentapp",
+    "warningDomainName": "https://trust-issuer.support-si.quest",
+    "qr.code.width": "650",
+    "qr.code.height": "650",
+    "qr.data.size.limit": "10000",
+    "faceSdkModelUrl": "",
+    "audience": "ida-binding",
+    "app.id": "MIMOTO",
+    "vcDownloadPoolInterval": "6000",
+    "openid4vpClientValidation": "true",
+    "allowedAuthType": "demo,otp,bio-Finger,bio-Iris,bio-Face",
+    "allowedEkycAuthType": "demo,otp,bio-Finger,bio-Iris,bio-Face",
+    "disableCredentialOfferVcVerification": "true",
+    "aboutInjiUrl": "https://trust-verify.support-si.quest/"
+  },
+  "errors": []
+}

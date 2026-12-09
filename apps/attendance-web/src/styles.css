@@ -181,3 +181,17 @@ td.reason { max-width: 22rem; }
 .source-self { background: #fdf3e1; color: #7a4b00; }
 .login-card form { display: flex; flex-direction: column; gap: 0.9rem; }
 .field-error { display: block; color: #b42318; font-size: 0.85rem; margin-top: 0.2rem; }
+.source-manual { background: #e8f5e9; color: #1b5e20; }
+
+/* Administration: fields shared at the kiosk */
+fieldset {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+}
+label.checkbox {
+  display: block;
+  font-weight: normal;
+  margin: 0.35rem 0;
+}

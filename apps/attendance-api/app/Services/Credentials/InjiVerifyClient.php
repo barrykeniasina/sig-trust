@@ -2,6 +2,7 @@
 
 namespace App\Services\Credentials;
 
+use App\Services\Settings\KioskShareFields;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\Http;
  */
 class InjiVerifyClient
 {
+    public function __construct(private readonly KioskShareFields $sharedFields) {}
+
     /** @return array{request_id: string, transaction_id: string, qr: string} */
     public function createRequest(string $nonce): array
     {
@@ -23,20 +26,21 @@ class InjiVerifyClient
             'responseCodeValidationRequired' => false,
             'presentationDefinition' => [
                 'id' => 'sig-attendance-employee',
-                'name' => 'SIG Smart Attendance',
-                'purpose' => 'Confirm your SIG employee ID to record attendance.',
+                'name' => 'Attendance',
+                'purpose' => 'Record your attendance at this kiosk.',
                 'input_descriptors' => [[
                     'id' => 'sig-employee-credential',
                     'name' => 'SIG Employee Credential',
                     'purpose' => 'Employee ID for clock-in and clock-out',
                     'format' => ['vc+sd-jwt' => [
                         'sd-jwt_alg_values' => ['ES256'],
-                        'kb-jwt_alg_values' => ['ES256'],
+                        'kb-jwt_alg_values' => ['ES256', 'EdDSA'],
                     ]],
-                    'constraints' => ['fields' => [
-                        ['path' => ['$.vct'], 'filter' => ['type' => 'string', 'pattern' => '^'.self::regexLiteral($vct).'$']],
-                        ['path' => ['$.employee_id']],
-                    ]],
+                    // The wallet shares exactly these fields, without asking (admin setting).
+                    'constraints' => ['fields' => array_merge(
+                        [['path' => ['$.vct'], 'filter' => ['type' => 'string', 'pattern' => '^'.self::regexLiteral($vct).'$']]],
+                        array_map(fn (string $claim) => ['path' => ['$.'.$claim]], $this->sharedFields->get()),
+                    )],
                 ]],
             ],
         ]);

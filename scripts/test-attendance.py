@@ -25,7 +25,7 @@ import urllib.request
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
@@ -52,6 +52,11 @@ def check(name, condition, detail=''):
 
 def b64url(data):
     return siglib.b64url(data)
+
+
+def sign_eddsa(key, header, payload):
+    signing_input = '.'.join(b64url(json.dumps(p, separators=(',', ':')).encode()) for p in (header, payload))
+    return signing_input + '.' + b64url(key.sign(signing_input.encode()))
 
 
 def sign_es256(key, header, payload):
@@ -92,10 +97,18 @@ def http(method, url, body=None, form=None, headers=None, opener=None):
 
 # --- Wallet --------------------------------------------------------------------------
 class Wallet:
-    def __init__(self):
-        self.key = ec.generate_private_key(ec.SECP256R1())
-        n = self.key.public_key().public_numbers()
-        self.jwk = {'kty': 'EC', 'crv': 'P-256', 'x': b64url(n.x.to_bytes(32, 'big')), 'y': b64url(n.y.to_bytes(32, 'big'))}
+    def __init__(self, ed25519_key=False):
+        """P-256 (ES256) holder key, or Ed25519 (EdDSA) as Inji Wallet uses on phones."""
+        if ed25519_key:
+            self.key = ed25519.Ed25519PrivateKey.generate()
+            raw = self.key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+            self.jwk = {'kty': 'OKP', 'crv': 'Ed25519', 'x': b64url(raw)}
+            self.alg, self._sign = 'EdDSA', sign_eddsa
+        else:
+            self.key = ec.generate_private_key(ec.SECP256R1())
+            n = self.key.public_key().public_numbers()
+            self.jwk = {'kty': 'EC', 'crv': 'P-256', 'x': b64url(n.x.to_bytes(32, 'big')), 'y': b64url(n.y.to_bytes(32, 'big'))}
+            self.alg, self._sign = 'ES256', sign_es256
         self.did = 'did:jwk:' + b64url(json.dumps(self.jwk, separators=(',', ':')).encode())
         self.credential = None
 
@@ -115,7 +128,9 @@ class Wallet:
         if tx_code:
             form['tx_code'] = tx_code
         _, tok = siglib.request('POST', localise(as_meta['token_endpoint']), form=form)
-        proof = sign_es256(self.key, {'alg': 'ES256', 'typ': 'openid4vci-proof+jwt', 'jwk': self.jwk},
+        # Certify names the Ed25519 proof algorithm "Ed25519" (as Inji Wallet sends it), not "EdDSA".
+        proof_alg = 'Ed25519' if self.alg == 'EdDSA' else self.alg
+        proof = self._sign(self.key, {'alg': proof_alg, 'typ': 'openid4vci-proof+jwt', 'jwk': self.jwk},
                            {'aud': meta['credential_issuer'], 'nonce': tok['c_nonce'], 'iat': int(time.time()) - 5})
         definition = siglib.load_definition()
         _, cred = siglib.request('POST', localise(meta['credential_endpoint']), {
@@ -124,12 +139,12 @@ class Wallet:
         self.credential = cred['credential']
         return self.credential
 
-    def present(self, nonce, aud, credential=None, only=('employee_id', 'full_name')):
+    def present(self, nonce, aud, credential=None, only=('employee_id', 'full_name'), kb_alg=None):
         """SD-JWT presentation: issuer JWT, chosen disclosures and a key-binding JWT."""
         issuer_jwt, *disclosures = [p for p in (credential or self.credential).split('~') if p]
         chosen = [d for d in disclosures if json.loads(siglib.b64url_decode(d))[1] in only]
         prefix = issuer_jwt + '~' + ''.join(d + '~' for d in chosen)
-        kb = sign_es256(self.key, {'alg': 'ES256', 'typ': 'kb+jwt'}, {
+        kb = self._sign(self.key, {'alg': kb_alg or self.alg, 'typ': 'kb+jwt'}, {
             'nonce': nonce, 'aud': aud, 'iat': int(time.time()),
             'sd_hash': b64url(hashlib.sha256(prefix.encode()).digest())})
         return prefix + kb

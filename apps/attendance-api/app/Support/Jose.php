@@ -77,6 +77,33 @@ final class Jose
         return $key;
     }
 
+    /**
+     * Verify a holder signature with a public JWK. Supported pairs: ES256 with an EC P-256
+     * key, EdDSA with an OKP Ed25519 key (Inji Wallet's default holder key). The algorithm
+     * must match the key type; anything else is refused.
+     */
+    public static function verifyWithJwk(string $alg, string $signingInput, string $signature, array $jwk): bool
+    {
+        if (isset($jwk['d'])) {
+            throw new \InvalidArgumentException('holder key must be public');
+        }
+        if ($alg === 'ES256') {
+            return self::verifyEs256($signingInput, $signature, self::keyFromJwk($jwk));
+        }
+        if ($alg === 'EdDSA') {
+            if (($jwk['kty'] ?? null) !== 'OKP' || ($jwk['crv'] ?? null) !== 'Ed25519') {
+                throw new \InvalidArgumentException('EdDSA needs an OKP Ed25519 key');
+            }
+            $x = self::b64urlDecode((string) ($jwk['x'] ?? ''));
+            if (strlen($x) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
+                return false;
+            }
+
+            return sodium_crypto_sign_verify_detached($signature, $signingInput, $x);
+        }
+        throw new \InvalidArgumentException('unsupported holder signature algorithm');
+    }
+
     /** Holder JWK from a did:jwk identifier. */
     public static function jwkFromDidJwk(string $did): array
     {
@@ -84,7 +111,8 @@ final class Jose
         if (! str_starts_with($did, 'did:jwk:')) {
             throw new \InvalidArgumentException('unsupported holder DID method');
         }
-        $jwk = json_decode(self::b64urlDecode(substr($did, 8)), true, 8, JSON_THROW_ON_ERROR);
+        // Inji Certify writes did:jwk with base64 padding ("=="); did:jwk itself is unpadded.
+        $jwk = json_decode(self::b64urlDecode(rtrim(substr($did, 8), '=')), true, 8, JSON_THROW_ON_ERROR);
 
         return is_array($jwk) ? $jwk : throw new \InvalidArgumentException('invalid did:jwk');
     }

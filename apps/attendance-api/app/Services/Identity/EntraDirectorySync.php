@@ -75,7 +75,8 @@ class EntraDirectorySync
         $employee = $byNumber ?? new Employee(['employee_id' => $employeeId, 'hr_reference' => $employeeId]);
         $email = $user['mail'] ?? $user['userPrincipalName'] ?? null;
 
-        if ($employee->exists && $employee->source === 'registry') {
+        // HR-maintained records (registry file, or entered by HR) keep their data; Entra only links.
+        if ($employee->exists && in_array($employee->source, ['registry', 'manual'], true)) {
             $employee->fill(['entra_object_id' => $objectId, 'email' => $employee->email ?? $email]);
             $dirty = $employee->isDirty();
             $employee->save();

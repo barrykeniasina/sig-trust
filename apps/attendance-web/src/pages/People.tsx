@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, describeError } from '../api';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import CredentialOffer, { type Offer } from '../components/CredentialOffer';
 import Notice from '../components/Notice';
@@ -9,7 +9,7 @@ interface Person {
   display_name: string;
   department: string | null;
   employment_status: string;
-  source: 'registry' | 'entra' | 'self';
+  source: 'registry' | 'entra' | 'self' | 'manual';
   email: string | null;
   entra_linked: boolean;
   account: { username: string; auth_source: string } | null;
@@ -40,7 +40,7 @@ interface EntraStatus {
   last_sync: { at: string; by: string; counts: Record<string, number> } | null;
 }
 
-const SOURCE_LABELS: Record<string, string> = { registry: 'HR registry', entra: 'Entra ID', self: 'Self-registered' };
+const SOURCE_LABELS: Record<string, string> = { registry: 'HR registry', entra: 'Entra ID', self: 'Self-registered', manual: 'Entered by HR' };
 
 export default function People() {
   const { user } = useAuth();
@@ -235,6 +235,8 @@ export default function People() {
         </section>
       )}
 
+      <AddEmployee onSaved={(text) => { setMessage(text); load(); }} />
+
       <section className="card">
         <h2>Employees</h2>
         <p className="hint">
@@ -285,5 +287,144 @@ export default function People() {
         </table>
       </section>
     </>
+  );
+}
+
+interface Account {
+  id: number;
+  username: string;
+  display_name: string;
+  role: string;
+  auth_source: string;
+}
+
+const EMPTY = { employee_id: '', display_name: '', department_id: '', division: '', email: '', account_id: '' };
+
+/** HR enters an employee who is not in the registry file or Entra ID, optionally linking an account. */
+function AddEmployee({ onSaved }: { onSaved: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const [error, setError] = useState('');
+  const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+
+  useEffect(() => {
+    if (!open) return;
+    Promise.all([
+      api<{ departments: { id: number; name: string }[] }>('/registry'),
+      api<{ accounts: Account[] }>('/people/unlinked-accounts'),
+    ])
+      .then(([r, a]) => {
+        setDepartments(r.departments);
+        setAccounts(a.accounts);
+      })
+      .catch((e) => setError(describeError(e)));
+  }, [open]);
+
+  // Picking an account fills in the name when it is still empty.
+  function pickAccount(id: string) {
+    const account = accounts.find((a) => String(a.id) === id);
+    setForm({ ...form, account_id: id, display_name: form.display_name || account?.display_name || '' });
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setErrors({});
+    setError('');
+    try {
+      const result = await api<{ employee_id: string; linked_account: string | null }>('/people', {
+        method: 'POST',
+        body: {
+          ...form,
+          department_id: Number(form.department_id),
+          account_id: form.account_id ? Number(form.account_id) : null,
+          email: form.email || null,
+        },
+      });
+      setForm(EMPTY);
+      setOpen(false);
+      onSaved(
+        `${result.employee_id} added` +
+          (result.linked_account ? ` and linked to the account "${result.linked_account}"` : '') +
+          '. Use Issue credential below to put the credential in their wallet.',
+      );
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 422) setErrors(e.fields);
+      else setError(describeError(e));
+    }
+  }
+
+  const fieldError = (key: string) => (errors[key]?.[0] ? <span className="field-error" role="alert">{errors[key][0]}</span> : null);
+
+  return (
+    <section className="card">
+      <h2>Add employee</h2>
+      <p className="hint">
+        For staff who are not in the HR registry file or Entra ID. Accounts created under Administration need an employee record
+        before they can receive a wallet credential: link them here.
+      </p>
+      {!open ? (
+        <button className="secondary" onClick={() => setOpen(true)}>
+          Add employee
+        </button>
+      ) : (
+        <form className="form-grid" onSubmit={submit}>
+          <Notice kind="error">{error}</Notice>
+          <label>
+            Link to existing account (optional)
+            <select value={form.account_id} onChange={(e) => pickAccount(e.target.value)}>
+              <option value="">No account</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.username} — {a.display_name} ({a.role})
+                </option>
+              ))}
+            </select>
+            {fieldError('account_id')}
+          </label>
+          <label>
+            Employee number
+            <input value={form.employee_id} onChange={set('employee_id')} required maxLength={50} pattern="[A-Za-z0-9._\-]+" />
+            {fieldError('employee_id')}
+          </label>
+          <label>
+            Full name (as on the credential)
+            <input value={form.display_name} onChange={set('display_name')} required maxLength={200} />
+            {fieldError('display_name')}
+          </label>
+          <label>
+            Department
+            <select value={form.department_id} onChange={set('department_id')} required>
+              <option value="">Choose…</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            {fieldError('department_id')}
+          </label>
+          <label>
+            Division (optional)
+            <input value={form.division} onChange={set('division')} maxLength={200} />
+          </label>
+          <label>
+            Email (optional)
+            <input type="email" value={form.email} onChange={set('email')} maxLength={254} />
+            {fieldError('email')}
+          </label>
+          <div className="wide">
+            <button type="submit" className="primary">
+              Add employee
+            </button>{' '}
+            <button type="button" className="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

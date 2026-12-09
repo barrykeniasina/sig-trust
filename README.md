@@ -174,9 +174,12 @@ inactive). The offer and credential-configuration APIs are unauthenticated
 upstream and must stay on loopback.
 
 SIG Trust Wallet (Inji Wallet v0.22.1, React Native, SIG branding) is built by
-`scripts/build-wallet-apk.sh` into `dist/` (Android, development-signed; not yet tested
-on a phone). Its backend/configuration needs will be resolved with the chosen issuance flow. Mimoto/Inji Web and an approved
-OIDC provider may be needed; they are not running in this baseline. The Phase 2
+`scripts/build-wallet-apk.sh` into `dist/` (Android, development-signed). It does not use
+MOSIP's servers: its settings server (`MIMOTO_HOST`) is `https://trust-issuer.support-si.quest`,
+where the gateway serves the three settings files the wallet needs from
+[deploy/wallet-config/](deploy/wallet-config/README.md). "+" (add card) opens "Scan QR code"
+for credential offers; there is no issuer list (no authorization-code flow). Telemetry is
+disabled upstream in v0.22.1. The Phase 2
 attendance MVP (SQL Server, Laravel, React) is described above.
 
 Issuer and verifier identifiers and DIDs are set in `.env` and must match the public

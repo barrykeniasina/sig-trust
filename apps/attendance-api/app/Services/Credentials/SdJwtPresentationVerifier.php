@@ -24,8 +24,9 @@ class SdJwtPresentationVerifier
         $now ??= time();
         $skew = (int) config('attendance.clock_skew');
 
+        // <issuer-jwt>~<disclosure>~...~<kb-jwt>; with no disclosures it is <issuer-jwt>~<kb-jwt>.
         $parts = explode('~', trim($presentation));
-        if (count($parts) < 3) {
+        if (count($parts) < 2) {
             throw new VerificationFailure('PRESENTATION_MALFORMED', 'Expected issuer JWT, disclosures and key-binding JWT.');
         }
         $issuerJwt = array_shift($parts);
@@ -101,16 +102,24 @@ class SdJwtPresentationVerifier
         }
 
         // --- Key binding (holder proof) ------------------------------------------------
-        $holderKey = $this->holderKey((array) ($payload['cnf'] ?? []));
+        $holderJwk = $this->holderJwk((array) ($payload['cnf'] ?? []));
         try {
             [$kbHeader, $kbPayload, $kbSigningInput, $kbSignature] = Jose::parse($kbJwt);
         } catch (\Throwable) {
             throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Key-binding JWT cannot be parsed.');
         }
-        if (($kbHeader['typ'] ?? null) !== 'kb+jwt' || ($kbHeader['alg'] ?? null) !== 'ES256') {
-            throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Key-binding JWT must be ES256 kb+jwt.');
+        // Holder keys: P-256 (ES256) or Ed25519 (EdDSA, Inji Wallet's default).
+        // "Ed25519" is the name some MOSIP components use for EdDSA with an Ed25519 key.
+        $kbAlg = ($kbHeader['alg'] ?? null) === 'Ed25519' ? 'EdDSA' : ($kbHeader['alg'] ?? null);
+        if (($kbHeader['typ'] ?? null) !== 'kb+jwt' || ! in_array($kbAlg, ['ES256', 'EdDSA'], true)) {
+            throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Key-binding JWT must be an ES256 or EdDSA kb+jwt.');
         }
-        if (! Jose::verifyEs256($kbSigningInput, $kbSignature, $holderKey)) {
+        try {
+            $validSignature = Jose::verifyWithJwk($kbAlg, $kbSigningInput, $kbSignature, $holderJwk);
+        } catch (\InvalidArgumentException) {
+            throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Key-binding algorithm does not match the holder key.');
+        }
+        if (! $validSignature) {
             throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Key-binding signature does not match the credential holder key.');
         }
         $nonce = $kbPayload['nonce'] ?? null;
@@ -156,14 +165,15 @@ class SdJwtPresentationVerifier
         return $key;
     }
 
-    private function holderKey(array $cnf): \OpenSSLAsymmetricKey
+    /** The holder's public JWK from cnf (jwk, or kid as a did:jwk). Validated when used. */
+    private function holderJwk(array $cnf): array
     {
         try {
             if (isset($cnf['jwk']) && is_array($cnf['jwk'])) {
-                return Jose::keyFromJwk($cnf['jwk']);
+                return $cnf['jwk'];
             }
             if (isset($cnf['kid']) && is_string($cnf['kid'])) {
-                return Jose::keyFromJwk(Jose::jwkFromDidJwk($cnf['kid']));
+                return Jose::jwkFromDidJwk($cnf['kid']);
             }
         } catch (\Throwable) {
             throw new VerificationFailure('HOLDER_BINDING_INVALID', 'Credential holder key cannot be read.');

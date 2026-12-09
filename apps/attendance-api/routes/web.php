@@ -17,13 +17,13 @@ Route::prefix('attendance/api')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::get('/auth/options', [AuthController::class, 'options']);
         // Microsoft Entra ID sign-in (browser navigations, answered with redirects).
-        Route::middleware('throttle:20,1')->group(function () {
+        Route::middleware('throttle:entra')->group(function () {
             Route::get('/auth/entra/redirect', [EntraAuthController::class, 'redirect']);
             Route::get('/auth/entra/callback', [EntraAuthController::class, 'callback']);
         });
         // Self-registration (approved by HR or an administrator).
         Route::get('/registrations/departments', [RegistrationController::class, 'departments']);
-        Route::middleware('throttle:5,60')->post('/registrations', [RegistrationController::class, 'store']);
+        Route::middleware('throttle:registration')->post('/registrations', [RegistrationController::class, 'store']);
 
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
@@ -31,7 +31,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/reference', [AttendanceController::class, 'reference']);
             Route::get('/corrections', [CorrectionController::class, 'index']);
             Route::post('/corrections', [CorrectionController::class, 'store']);
-            Route::middleware('throttle:5,10')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
+            Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
         });
         Route::middleware('role:supervisor,hr')->group(function () {
             Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
@@ -46,6 +46,8 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/registry', [AdminController::class, 'registry']);
             Route::get('/shifts', [AdminController::class, 'shifts']);
             Route::get('/people', [PeopleController::class, 'employees']);
+            Route::post('/people', [PeopleController::class, 'store']);
+            Route::get('/people/unlinked-accounts', [PeopleController::class, 'unlinkedAccounts']);
             Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])
                 ->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             Route::get('/registrations', [RegistrationController::class, 'index']);
@@ -60,6 +62,8 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/terminals/{id}/{status}', [AdminController::class, 'setTerminalStatus'])
                 ->whereUuid('id')->whereIn('status', ['disable', 'enable']);
             Route::get('/sites', [AdminController::class, 'sites']);
+            Route::get('/settings/kiosk-shared-fields', [AdminController::class, 'kioskSharedFields']);
+            Route::put('/settings/kiosk-shared-fields', [AdminController::class, 'updateKioskSharedFields']);
             Route::post('/sites', [AdminController::class, 'storeSite']);
             Route::get('/users', [AdminController::class, 'users']);
             Route::post('/users', [AdminController::class, 'storeUser']);

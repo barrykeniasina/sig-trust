@@ -42,6 +42,9 @@ const FAILURES: Record<string, string> = {
   EMPLOYEE_UNKNOWN: 'Your employee record was not found. Please contact HR.',
   NONCE_MISMATCH: 'The credential was not presented for this session. Please scan the code on this screen.',
   ISSUER_UNTRUSTED: 'This credential was not issued by SIG Trust.',
+  EMPLOYEE_ID_NOT_DISCLOSED:
+    'Your Employee ID was not shared. In the wallet, open the card on the share screen, tick Employee ID, then share again.',
+  HOLDER_BINDING_INVALID: 'This credential could not be confirmed as yours on this phone. Please contact HR to issue it again.',
   VERIFIER_UNAVAILABLE: 'The verification service is unavailable. Use the manual attendance procedure.',
   ACCESS_EXPIRED: 'This kiosk’s sign-in to the site has expired. Reload the page and sign in again.',
   NETWORK: 'The attendance service could not be reached. Check the connection and try again.',
@@ -173,7 +176,7 @@ export default function Kiosk() {
             <h1>
               Clock <span className={screen.action === 'IN' ? 'text-in' : 'text-out'}>{screen.action}</span>
             </h1>
-            <p className="kiosk-lead">Open SIG Trust Wallet, scan this code and confirm sharing your employee ID.</p>
+            <p className="kiosk-lead">Open SIG Trust Wallet and scan this code. Your attendance is recorded automatically.</p>
             <img className="kiosk-qr" src={screen.qr} alt="Presentation request QR code" />
             <Countdown seconds={Math.max(0, Math.ceil((screen.expiresAt - now) / 1000))} />
             <button className="secondary" onClick={reset}>

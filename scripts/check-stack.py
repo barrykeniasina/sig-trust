@@ -56,6 +56,22 @@ for port, host in ((9080, 'trust-issuer.support-si.quest'), (9081, 'trust-verify
             raise SystemExit(f'FAIL {host} origin :{port}{path} returned {status}')
         print(f'PASS {status} origin {host}{path} refused', flush=True)
 
+# SIG Trust Wallet settings ("Mimoto" subset) on the issuer origin only.
+for path, allowed in (('/v1/mimoto/allProperties', True), ('/v1/mimoto/issuers', True),
+                      ('/v1/mimoto/verifiers', True), ('/v1/mimoto/credentialshare/download', False)):
+    status, raw = siglib.request_origin(9080, 'trust-issuer.support-si.quest', path)
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    if (status == 200) != allowed or (allowed and not (isinstance(body, dict) and 'response' in body)):
+        raise SystemExit(f'FAIL wallet settings :9080{path} returned {status}')
+    print(f'PASS {status} wallet settings {path} {"served" if allowed else "refused"}', flush=True)
+status, _ = siglib.request_origin(9081, 'trust-verify.support-si.quest', '/v1/mimoto/issuers')
+if status not in (403, 404):
+    raise SystemExit(f'FAIL trust-verify origin serves wallet settings ({status})')
+print(f'PASS {status} wallet settings not on trust-verify', flush=True)
+
 # Demo origin for trust-attendance (Cloudflare Access in front): attendance only.
 demo = 'trust-attendance.support-si.quest'
 for path, allowed in (('/attendance/', True), ('/attendance/api/healthz', True), ('/issuer/', False),

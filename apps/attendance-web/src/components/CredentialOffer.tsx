@@ -32,11 +32,14 @@ export default function CredentialOffer({ offer, onClose }: { offer: Offer; onCl
         <>
           <ol className="offer-steps">
             <li>Open <strong>SIG Trust Wallet</strong> on the phone and tap <strong>+</strong> (add card), then scan this code.</li>
-            <li>When the wallet asks, enter the one-time code below.</li>
+            <li>
+              When the wallet asks for the <strong>transaction code</strong>, enter the one-time code below (not the employee
+              number). Each new offer has a new code.
+            </li>
           </ol>
           {qr && <img src={qr} alt="Credential offer QR code" className="offer-qr" />}
           <p className="offer-code">
-            One-time code: <code>{offer.tx_code}</code>
+            Transaction code: <code>{offer.tx_code}</code>
           </p>
           <p className="hint">
             Valid for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} and usable once. A wrong code uses up the offer.

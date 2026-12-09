@@ -1,9 +1,12 @@
 # Dedicated Cloudflare Tunnel for SIG Digital Trust (separate from the OpenCRVS demo
 # tunnel in ~/.cloudflared). Run with scripts/tunnel.sh; credentials stay in
 # .local/cloudflared/tunnel.json. Paths are filtered here and again by nginx.
+# http2 (TCP 7844), not QUIC (UDP 7844): the MoF network blocks UDP to Cloudflare.
+protocol: http2
+
 ingress:
   - hostname: trust-issuer.support-si.quest
-    path: ^/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json)|v1/certify/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json|jwks\.json)|credential-offer-data/[0-9a-fA-F-]{36}|oauth/token|issuance/credential)|branding/(sig-trust-logo|card-background)\.png)$
+    path: ^/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json)|v1/certify/(\.well-known/(openid-credential-issuer|oauth-authorization-server|did\.json|jwks\.json)|credential-offer-data/[0-9a-fA-F-]{36}|oauth/token|issuance/credential)|branding/(sig-trust-logo|card-background)\.png|v1/mimoto/(allProperties|issuers|verifiers))$
     service: http://127.0.0.1:9080
   - hostname: trust-issuer.support-si.quest
     service: http_status:404

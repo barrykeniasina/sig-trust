@@ -39,7 +39,9 @@ class DailySummaryService
         if ($employees->isEmpty()) {
             return [];
         }
-        $ids = $employees->keys()->all();
+        // Array keys turn numeric employee numbers ("123456") into integers; SQL Server would then
+        // convert the whole nvarchar column to int and fail on "SIG-TEST-001". Keep them strings.
+        $ids = array_map('strval', $employees->keys()->all());
 
         $events = AttendanceEvent::effective()
             ->whereIn('employee_id', $ids)
@@ -68,6 +70,7 @@ class DailySummaryService
         foreach (CarbonPeriod::create($from, $to) as $day) {
             $date = $day->toDateString();
             foreach ($employees as $employeeId => $employee) {
+                $employeeId = (string) $employeeId;
                 $dayEvents = $events->get($employeeId.'|'.$date, collect());
                 $leaveToday = ($leave->get($employeeId) ?? collect())
                     ->first(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
