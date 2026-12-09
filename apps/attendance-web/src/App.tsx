@@ -12,6 +12,7 @@ import Audit from './pages/Audit';
 import Kiosk from './pages/Kiosk';
 import People from './pages/People';
 import Register from './pages/Register';
+import { LOGO_URL } from './branding';
 
 const NAV: { to: string; label: string; roles: Role[] }[] = [
   { to: '/me', label: 'My attendance', roles: ['officer', 'supervisor', 'hr', 'admin', 'auditor'] },
@@ -69,9 +70,9 @@ function Portal() {
   return (
     <AuthContext.Provider value={{ user, logout }}>
       <header className="topbar">
-        <img src="/attendance/sig-trust-logo.png" alt="" className="topbar-logo" />
+        <img src={LOGO_URL} alt="" className="topbar-logo" />
         <div className="topbar-title">
-          <strong>SIG Smart Attendance</strong>
+          <strong>Attendance</strong>
           <span className="badge">Development</span>
         </div>
         <nav aria-label="Main">

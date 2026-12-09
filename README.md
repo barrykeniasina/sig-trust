@@ -123,7 +123,9 @@ Only wallet- and verifier-facing paths are public; issuance management stays on
 
 ## SIG Trust branding
 
-Source logo: `branding/sig-trust-1.png`. Generated assets are in `deploy/branding/`.
+Source logo: `branding/st-logo.png`. Generated assets are in `deploy/branding/`; the build also copies the logo and favicon
+to `apps/attendance-web/public/` for every attendance screen, including the kiosk.
+Rebuild `attendance-web` and the wallet APK after regenerating images.
 
 - **Verifier web app:** the upstream UI runs with `DEFAULT_THEME=car_theme`. The gateway
   injects `deploy/branding/web/sig-theme.css`, which recolours that theme in Solomon

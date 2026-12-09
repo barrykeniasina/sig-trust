@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build SIG Trust branding assets from branding/sig-trust-1.png.
+"""Build SIG Trust branding assets from branding/st-logo.png.
 
 Run via scripts/build-branding.sh, which uses a throwaway container (no host Pillow):
   docker run --rm -v "$PWD/branding:/branding" -v "$PWD/deploy/branding:/out" \
@@ -13,9 +13,9 @@ national flag or coat of arms.
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
-SRC = Path('/branding/sig-trust-1.png')
+SRC = Path('/branding/st-logo.png')
 OUT = Path('/out')
 NAVY, BLUE, YELLOW, GREEN = (11, 42, 94), (0, 92, 185), (252, 209, 22), (24, 132, 52)
 
@@ -62,20 +62,6 @@ def card_background(width=1200, height=760):
 DENSITIES = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 
 
-def wordmark(logo, width, height, title='SIG Trust', subtitle='Wallet'):
-    """Shield plus two-line name on a transparent canvas."""
-    canvas = Image.new('RGBA', (width, height), (0, 0, 0, 0))
-    shield = fit(logo, round(height * 0.86))
-    canvas.alpha_composite(shield, (0, (height - shield.height) // 2))
-    draw = ImageDraw.Draw(canvas)
-    x = shield.width + round(height * 0.12)
-    big = ImageFont.load_default(size=round(height * 0.36))
-    small = ImageFont.load_default(size=round(height * 0.26))
-    draw.text((x, round(height * 0.14)), title, font=big, fill=NAVY)
-    draw.text((x, round(height * 0.56)), subtitle, font=small, fill=GREEN)
-    return canvas.crop(canvas.getchannel('A').getbbox())
-
-
 def wallet_assets(logo):
     out = OUT / 'wallet'
     for density, scale in DENSITIES.items():
@@ -91,12 +77,12 @@ def wallet_assets(logo):
         # adaptive foreground: 108dp canvas, artwork inside the 66dp safe zone
         square(logo, round(108 * scale), padding=0.22).save(folder / 'ic_launcher_foreground.webp', lossless=True)
     home = Image.new('RGBA', (1243, 628), (0, 0, 0, 0))
-    mark = wordmark(logo, 1243, 420)
+    mark = fit(logo, 540)
     home.alpha_composite(mark, ((1243 - mark.width) // 2, (628 - mark.height) // 2))
     home.save(out / 'home-logo.png', optimize=True)
     square(logo, 128, padding=0.02).save(out / 'small-logo.png', optimize=True)
     splash = Image.new('RGBA', (1588, 1344), (255, 255, 255, 255))
-    mark = wordmark(logo, 900, 300)
+    mark = fit(logo, 640)
     splash.alpha_composite(mark, ((1588 - mark.width) // 2, (1344 - mark.height) // 2))
     splash.save(out / 'splash.png', optimize=True)
     square(logo, 1024, (255, 255, 255, 255), padding=0.1).save(out / 'icon-1024.png', optimize=True)

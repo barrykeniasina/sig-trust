@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import { api, ApiError } from '../api';
+import { LOGO_URL } from '../branding';
 
 // Registered office kiosk (plan sections 6 and 10). The officer chooses IN or OUT,
 // scans the short-lived QR with SIG Trust Wallet and consents in the wallet. The
@@ -137,7 +138,7 @@ export default function Kiosk() {
   return (
     <div className="kiosk">
       <header className="kiosk-header">
-        <img src="/attendance/sig-trust-logo.png" alt="SIG Trust" />
+        <img src={LOGO_URL} alt="SIG Trust" />
         <div>
           <strong>{site?.site ?? '…'}</strong>
           <span>{site?.terminal}</span>
@@ -203,7 +204,7 @@ export default function Kiosk() {
           </div>
         )}
       </main>
-      <footer className="kiosk-footer">SIG Smart Attendance · Development · No biometric data is collected.</footer>
+      <footer className="kiosk-footer">Attendance · Development · No biometric data is collected.</footer>
     </div>
   );
 }
@@ -225,7 +226,7 @@ function KioskSetup({ error, onSave }: { error?: string; onSave: (token: string)
   return (
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
-        <img src="/attendance/sig-trust-logo.png" alt="SIG Trust" className="login-logo" />
+        <img src={LOGO_URL} alt="SIG Trust" className="login-logo" />
         <h1>Kiosk setup</h1>
         <p className="muted">Enter the terminal token issued when this kiosk was registered (Administration → Kiosk terminals).</p>
         {error && (

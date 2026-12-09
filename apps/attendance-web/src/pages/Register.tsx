@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
+import { LOGO_URL } from '../branding';
 
 const EMPTY = {
   employee_id: '',
@@ -61,7 +62,7 @@ export default function Register() {
   return (
     <div className="login">
       <div className="card login-card">
-        <img src="/attendance/sig-trust-logo.png" alt="SIG Trust" className="login-logo" />
+        <img src={LOGO_URL} alt="SIG Trust" className="login-logo" />
         <h1>Request an attendance account</h1>
         {done ? (
           <>

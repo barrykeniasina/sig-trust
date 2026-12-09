@@ -16,7 +16,7 @@ from pathlib import Path
 
 APP_NAME = 'SIG Trust Wallet'
 APP_ID = 'sb.gov.sig.trustwallet.dev'
-VERSION = '0.22.1-sig.1'
+VERSION = '0.22.1-sig.2'
 PALETTE = {  # upstream colour -> SIG colour (case-insensitive)
     'FF5300': '005CB9', 'FB5103': '005CB9', 'EE8123': '005CB9',
     '5B03AD': '188434', '951F6F': '0B2A5E',
@@ -48,6 +48,7 @@ def main(root: Path, brand: Path):
     replace_once(gradle, '    productFlavors {\n', f'''    productFlavors {{
         sig {{
             applicationId "{APP_ID}"
+            versionCode 2
             versionName "{VERSION}"
             dimension "inji"
             resValue "string", "app_name", "{APP_NAME}"
@@ -78,6 +79,8 @@ def main(root: Path, brand: Path):
             shutil.copyfile(brand / 'splash.png', target)
     (root / 'assets/InjiHomeLogo.svg').write_text(embedded_svg(brand / 'home-logo.png', 1243, 628))
     (root / 'assets/InjiLogo.svg').write_text(embedded_svg(brand / 'small-logo.png', 64, 55, (4.5, 0, 55, 55)))
+    (root / 'assets/Inji_Home_Logo.svg').write_text(embedded_svg(brand / 'home-logo.png', 105.65, 40.549))
+    (root / 'assets/Inji_Logo.svg').write_text(embedded_svg(brand / 'small-logo.png', 42, 42))
     shutil.copyfile(brand / 'icon-1024.png', root / 'android/app/src/main/ic_launcher-playstore.png')
 
     # Palette
