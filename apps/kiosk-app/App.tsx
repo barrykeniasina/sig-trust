@@ -78,7 +78,9 @@ export default function App() {
     return () => clearInterval(timer);
   }, [settings, refresh]);
 
-  const home = () => setScreen({ name: 'home' });
+  // Stable across renders: the 15 s sync re-renders this component, and screens with timers
+  // or a wallet session must not restart because onClose changed.
+  const home = useCallback(() => setScreen({ name: 'home' }), []);
 
   let body: React.ReactNode;
   switch (screen.name) {
@@ -385,8 +387,14 @@ function Wallet({ settings, action, onClose }: { settings: Settings; action: Act
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
   const { width, height } = useWindowDimensions();
+  // One verifier session per visit to this screen. Re-renders (the 15 s sync, new props) must
+  // not start a new one: the wallet answers the session in the QR it scanned.
+  const close = useRef(onClose);
+  close.current = onClose;
+  const { server, token } = settings;
 
   useEffect(() => {
+    const onClose = () => close.current();
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     (async () => {
@@ -415,7 +423,8 @@ function Wallet({ settings, action, onClose }: { settings: Settings; action: Act
       stop = true;
       clearTimeout(timer);
     };
-  }, [settings, action, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settings fields listed; see above
+  }, [server, token, action]);
 
   if (error) return <Refused message={error} onClose={onClose} />;
   if (state && state.state !== 'pending') {

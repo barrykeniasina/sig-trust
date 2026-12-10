@@ -8,7 +8,7 @@ module.exports = {
   expo: {
     name: 'SIG Kiosk',
     slug: 'sig-kiosk',
-    version: '0.1.0',
+    version: '0.1.1',
     orientation: 'landscape',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -16,7 +16,7 @@ module.exports = {
     splash: { image: './assets/sig-trust-logo.png', resizeMode: 'contain', backgroundColor: '#0b2a5e' },
     android: {
       package: 'sb.gov.sig.kiosk',
-      versionCode: 1,
+      versionCode: 2,
       permissions: ['android.permission.CAMERA'],
       // Added by library defaults but not used: no audio, no shared storage, no overlay
       // window, no biometric unlock of the secure store, no vibration.

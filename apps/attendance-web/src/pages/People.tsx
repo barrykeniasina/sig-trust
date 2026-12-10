@@ -61,6 +61,7 @@ export default function People() {
   const [busy, setBusy] = useState('');
   const [photoFor, setPhotoFor] = useState<Person | null>(null);
   const [printing, setPrinting] = useState<PrintableCard | null>(null);
+  const [printVariant, setPrintVariant] = useState<'card' | 'qr'>('card');
   // Changes after every reload so photo <img> tags fetch the current image.
   const [version, setVersion] = useState(0);
 
@@ -108,18 +109,20 @@ export default function People() {
   const top = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   const enc = encodeURIComponent;
 
-  const printNew = (p: Person) => {
+  const printNew = (p: Person, variant: 'card' | 'qr' = 'card') => {
     if (p.card && !window.confirm(`Printing a new card for ${p.display_name} cancels card ${p.card.number}. Continue?`)) return;
     run(`card:${p.employee_id}`, async () => {
       setPrinting(await api<PrintableCard>(`/people/${enc(p.employee_id)}/cards`, { method: 'POST' }));
+      setPrintVariant(variant);
       setPhotoFor(null);
       top();
     });
   };
 
-  const reprint = (p: Person) =>
+  const reprint = (p: Person, variant: 'card' | 'qr' = 'card') =>
     run(`card:${p.employee_id}`, async () => {
       setPrinting(await api<PrintableCard>(`/people/${enc(p.employee_id)}/cards/${p.card!.card_id}/reprint`, { method: 'POST' }));
+      setPrintVariant(variant);
       setPhotoFor(null);
       top();
     });
@@ -171,6 +174,7 @@ export default function People() {
         <PrintedCard
           card={printing}
           photoUrl={`${PHOTO_BASE}/people/${enc(printing.employee_id)}/photo?v=${version}`}
+          variant={printVariant}
           onClose={() => setPrinting(null)}
         />
       )}
@@ -372,6 +376,14 @@ export default function People() {
                         <button className="secondary small" disabled={!!busy || own(p)} onClick={() => reprint(p)}>
                           Print
                         </button>
+                        <button
+                          className="secondary small"
+                          disabled={!!busy || own(p)}
+                          title="Show only the QR code, to photograph with a phone or print"
+                          onClick={() => reprint(p, 'qr')}
+                        >
+                          QR only
+                        </button>
                         <button className="secondary small" disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved} onClick={() => printNew(p)}>
                           New
                         </button>
@@ -388,6 +400,16 @@ export default function People() {
                       onClick={() => printNew(p)}
                     >
                       {busy === `card:${p.employee_id}` ? 'Creating…' : 'Print card'}
+                    </button>
+                  )}
+                  {!p.card && (
+                    <button
+                      className="secondary small"
+                      disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved}
+                      title="Create the card and show only its QR code, to photograph with a phone or print"
+                      onClick={() => printNew(p, 'qr')}
+                    >
+                      QR only
                     </button>
                   )}
                 </td>

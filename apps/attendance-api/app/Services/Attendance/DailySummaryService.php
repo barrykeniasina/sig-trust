@@ -23,6 +23,9 @@ class DailySummaryService
     /** Event IDs of card clock-ins still waiting for a photo check (set by summarise()). */
     private array $awaitingReview = [];
 
+    /** Card clock-ins a reviewer confirmed (same person), by event id. */
+    private array $accepted = [];
+
     /**
      * Card clock-ins a reviewer rejected ("Not them"), by "employee|local date". They no
      * longer count, but the day must show that someone clocked in with this person's card.
@@ -64,6 +67,10 @@ class DailySummaryService
         // Card clock-ins whose photo check is still open: the day needs review.
         // (By date range, not by event ID: SQL Server allows at most 2100 parameters.)
         $this->awaitingReview = DB::table('card_clock_ins')->where('review', 'needs_review')
+            ->where('occurred_at', '>=', $from->copy()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->pluck('event_id')->filter()->flip()->all();
+        $this->accepted = DB::table('card_clock_ins')->where('review', 'accepted')
             ->where('occurred_at', '>=', $from->copy()->utc())
             ->where('occurred_at', '<', $to->copy()->addDay()->utc())
             ->pluck('event_id')->filter()->flip()->all();
@@ -201,6 +208,9 @@ class DailySummaryService
                 'type' => $e->event_type,
                 'time' => $e->occurred_at->copy()->setTimezone($tz)->format('H:i'),
                 'source' => $e->source,
+                // Photo check of a card clock-in: pending (waiting for a reviewer), passed, or
+                // null (not a card clock-in, or none was needed).
+                'photo_check' => isset($this->awaitingReview[$e->id]) ? 'pending' : (isset($this->accepted[$e->id]) ? 'passed' : null),
             ], $events),
             // Not counted: shown so the day records the attempt and who rejected it.
             'rejected_events' => $rejected,

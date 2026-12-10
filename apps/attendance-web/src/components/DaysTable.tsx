@@ -1,4 +1,20 @@
-import { FLAG_LABELS, STATUS_LABELS, hours, type DaySummary } from '../types';
+import { FLAG_LABELS, STATUS_LABELS, hours, type DayEvent, type DaySummary } from '../types';
+
+const SOURCE: Record<DayEvent['source'], string> = {
+  credential: 'Wallet',
+  card: 'QR card',
+  manual: 'Manual entry',
+  correction: 'Correction',
+};
+
+/** One line per clock-in or clock-out, in time order, including rejected card clock-ins. */
+function eventLines(d: DaySummary) {
+  const lines = [
+    ...d.events.map((e) => ({ key: e.id, type: e.type, time: e.time, source: SOURCE[e.source] ?? e.source, check: e.photo_check ?? null, rejected: null as null | { by: string | null; note: string | null } })),
+    ...(d.rejected_events ?? []).map((e) => ({ key: e.id, type: e.type, time: e.time, source: SOURCE.card, check: null, rejected: { by: e.reviewed_by, note: e.note } })),
+  ];
+  return lines.sort((a, b) => a.time.localeCompare(b.time));
+}
 
 export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; showEmployee: boolean }) {
   if (days.length === 0) return <p className="empty">No attendance days in this range.</p>;
@@ -14,7 +30,7 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
             <th scope="col">Last OUT</th>
             <th scope="col">Worked</th>
             <th scope="col">Flags</th>
-            <th scope="col">Events</th>
+            <th scope="col">Clock-ins and clock-outs</th>
           </tr>
         </thead>
         <tbody>
@@ -43,27 +59,36 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
                 ))}
               </td>
               <td className="events">
-                {d.events.map((e) => (
-                  <span key={e.id} className={`event event-${e.type.toLowerCase()}`} title={e.source}>
-                    {e.type} {e.time}
-                    {e.source !== 'credential' && e.source !== 'card' && '*'}
-                  </span>
-                ))}
-                {d.rejected_events?.map((e) => (
-                  <span
-                    key={e.id}
-                    className="event event-rejected"
-                    title={`Not counted: photo check failed${e.reviewed_by ? ` (${e.reviewed_by.replace(/^user:/, '')})` : ''}${e.note ? `: ${e.note}` : ''}`}
-                  >
-                    {e.type} {e.time} ✕
-                  </span>
-                ))}
+                <ul className="event-lines">
+                  {eventLines(d).map((e) => (
+                    <li key={e.key}>
+                      <span className={`event ${e.rejected ? 'event-rejected' : `event-${e.type.toLowerCase()}`}`}>
+                        {e.type} {e.time}
+                      </span>
+                      <small className="event-source">{e.source}</small>
+                      {e.check === 'pending' && <span className="flag flag-photo_check">Photo check</span>}
+                      {e.check === 'passed' && <span className="flag flag-photo_passed">Photo checked ✓</span>}
+                      {e.rejected && (
+                        <span
+                          className="flag flag-photo_rejected"
+                          title={`${e.rejected.by ? `Rejected by ${e.rejected.by.replace(/^user:/, '')}` : 'Rejected'}${e.rejected.note ? `: ${e.rejected.note}` : ''}`}
+                        >
+                          Not counted: not the card holder
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="hint">* manual entry or approved correction. ✕ card clock-in rejected in the photo check (not the card holder): not counted. "No record" means no events were recorded; it does not mean absence.</p>
+      <p className="hint">
+        Photo check: a QR card clock-in waiting for a supervisor or HR to compare the kiosk photo with the approved photo (Corrections).
+        It counts meanwhile. Struck through: rejected in the photo check (not the card holder), not counted. "No record" means no events
+        were recorded; it does not mean absence.
+      </p>
     </div>
   );
 }

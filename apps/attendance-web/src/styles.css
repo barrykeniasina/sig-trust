@@ -214,29 +214,42 @@ label.checkbox {
 
 /* Printed QR card: ID-1 size (85.6 x 54 mm) */
 .print-card {
-  width: 85.6mm; height: 54mm; box-sizing: border-box; border: 0.3mm dashed #9aa4b2; border-radius: 3mm;
-  background: #fff; color: #111; overflow: hidden; display: flex; flex-direction: column; font-size: 2.6mm; line-height: 1.25;
+  width: 105mm; height: 66mm; box-sizing: border-box; border: 0.3mm dashed #9aa4b2; border-radius: 3.5mm;
+  background: #fff; color: #111; overflow: hidden; display: flex; flex-direction: column; font-size: 3mm; line-height: 1.25;
   print-color-adjust: exact; -webkit-print-color-adjust: exact; margin: 0.5rem 0 1rem;
 }
-.print-card-band { background: var(--navy); color: #fff; height: 9mm; display: flex; align-items: center; gap: 2mm; padding: 0 3mm; flex: none; }
-.print-card-band img { height: 6.5mm; width: auto; background: #fff; border-radius: 1mm; padding: 0.3mm; }
+.print-card-band { background: var(--navy); color: #fff; height: 10mm; display: flex; align-items: center; gap: 2.5mm; padding: 0 3.5mm; flex: none; }
+.print-card-band img { height: 7.5mm; width: auto; background: #fff; border-radius: 1mm; padding: 0.3mm; }
 .print-card-band div { display: flex; flex-direction: column; }
-.print-card-band strong { font-size: 3mm; letter-spacing: 0.1mm; }
-.print-card-band span { font-size: 2.1mm; opacity: 0.9; }
-.print-card-body { flex: 1; display: grid; grid-template-columns: 20mm 1fr 30mm; gap: 2mm; padding: 2mm 3mm 0; align-items: start; }
-.print-card-photo { width: 20mm; height: 25mm; object-fit: cover; border-radius: 1mm; background: #eef1f4; }
-.print-card-details { display: flex; flex-direction: column; gap: 0.6mm; min-width: 0; overflow-wrap: anywhere; }
-.print-card-name { font-size: 3.2mm; color: var(--navy); }
-.print-card-qr { width: 30mm; height: 30mm; image-rendering: pixelated; }
-.print-card-foot { display: flex; justify-content: space-between; padding: 0 3mm 1.6mm; font-size: 2.1mm; color: #333; flex: none; }
+.print-card-band strong { font-size: 3.4mm; letter-spacing: 0.1mm; }
+.print-card-band span { font-size: 2.4mm; opacity: 0.9; }
+.print-card-body { flex: 1; display: flex; gap: 2.5mm; padding: 1.5mm 3mm 0 3.5mm; align-items: flex-start; min-height: 0; }
+.print-card-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.5mm; }
+.print-card-photo { width: 22mm; height: 27mm; object-fit: cover; border-radius: 1mm; background: #eef1f4; }
+.print-card-details { display: flex; flex-direction: column; gap: 0.5mm; min-width: 0; overflow-wrap: anywhere; font-size: 2.6mm; }
+.print-card-name { font-size: 3.4mm; color: var(--navy); }
+.print-card-qr { width: 46mm; height: 46mm; flex: none; }
+.print-card-foot { display: flex; justify-content: space-between; padding: 0 3.5mm 1.6mm; font-size: 2.4mm; color: #333; flex: none; }
+.print-qr {
+  display: flex; flex-direction: column; align-items: center; gap: 0.3rem; background: #fff; color: #111;
+  width: min(100%, 26rem); padding: 1rem; margin: 0.5rem 0 1rem; border: 1px solid #d5dbe3; border-radius: 8px; text-align: center;
+}
+.print-qr img { width: 100%; height: auto; }
+.print-qr strong { font-size: 1.2rem; }
 
 @media print {
   body * { visibility: hidden; }
-  .print-card, .print-card * { visibility: visible; }
+  .print-card, .print-card *, .print-qr, .print-qr * { visibility: visible; }
   .print-card { position: fixed; left: 0; top: 0; margin: 0; }
+  .print-qr { position: fixed; left: 0; top: 0; margin: 0; width: 90mm; border: 0; }
   @page { margin: 8mm; }
 }
 .review-photo { width: 7rem; height: 7rem; object-fit: cover; border-radius: 6px; background: #eef1f4; display: block; }
 .setup-qr { width: 14rem; height: 14rem; display: block; margin: 0.5rem 0; background: #fff; }
 .flag-photo_rejected, .status-photo_rejected { background: var(--red); color: #fff; font-weight: 700; }
+.event-lines { list-style: none; margin: 0; padding: 0; }
+.event-lines li { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.2rem; }
+.event-lines .event, .event-lines .flag { margin: 0; }
+.event-source { color: #5a6472; min-width: 4.5rem; }
+.flag-photo_passed { background: #e3f4e8; color: var(--green); }
 .event-rejected { background: #fde8e6; color: var(--red); text-decoration: line-through; }

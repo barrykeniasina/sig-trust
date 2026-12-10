@@ -3,6 +3,8 @@ export interface DayEvent {
   type: 'IN' | 'OUT';
   time: string;
   source: 'credential' | 'manual' | 'correction' | 'card';
+  /** Card clock-ins only: waiting for a reviewer, or confirmed as the card holder. */
+  photo_check?: 'pending' | 'passed' | null;
 }
 
 export interface DaySummary {
