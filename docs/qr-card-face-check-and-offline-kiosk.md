@@ -30,10 +30,12 @@ when the network is down and sends its records once it is back online.
   photo until HR takes one.
 - **Rules**: one approved photo per employee; nobody can take or confirm their own photo;
   officers cannot see or change photos; inactive employees cannot get a new one.
-- **Storage** (`employee_photos`): every upload is decoded and re-encoded as a JPEG of at
-  most 640 px, which checks it is an image and drops metadata (a phone photo can carry its
-  GPS position). Images are encrypted with the application key (`APP_KEY`); **rotating
-  the key makes stored photos unreadable**. Rejected and replaced photos keep their row
+- **Storage** (`employee_photos.image`, `card_clock_ins.photo`, in SQL Server): every
+  upload is decoded and re-encoded as a JPEG of at most 480 px, quality 80, which checks it
+  is an image and drops metadata (a phone photo can carry its GPS position). Images are
+  encrypted with AES-256-GCM under a key derived from `APP_KEY` and stored as base64 in
+  `varchar` columns: about 1.33 x the JPEG (a face photo is roughly 30-50 KB, so 40-65 KB
+  stored). **Rotating `APP_KEY` makes stored photos unreadable**. Rejected and replaced photos keep their row
   (who, when) but lose the image. Rejecting a registration deletes its photo. Photos are
   served only to HR and administrators, never cached.
 - **Limits**: uploads up to 600 KB on the two photo paths only (gateway); everything else
@@ -98,7 +100,14 @@ with `scripts/build-kiosk-apk.sh`, output `dist/SIG-Kiosk-<version>.apk`):
 - **Corrections → Card clock-ins: photo check** (supervisors for their department, HR for
   everyone): kiosk photo next to the approved photo. **Same person** keeps it; **Not
   them** stops it counting (the event stays in the database, excluded like a voided one).
-  Days with an open check show the flag **Photo check** in reports.
+  Days with an open check show the flag **Photo check** in reports; days with a rejected
+  clock-in show the red **Photo check failed** and the struck-through time.
+- **Reopen** (Show → Rejected, same people): for a "Not them" given in error. A reason is
+  required. The clock-in counts again at once and goes back to waiting, and someone other
+  than the person who rejected it must decide it (`SAME_REVIEWER` otherwise). Rejection,
+  reopening and the new decision each stay in the audit trail (`card_clock.rejected`,
+  `card_clock.reopened`, `card_clock.accepted`). If a manual entry was added meanwhile for
+  the same clock-in, the reopen message says so: remove one so it is not counted twice.
 
 **Cloudflare Access**: the tablet cannot do the Access email login. Either create an
 Access **service token** (Zero Trust → Access → Service credentials) and add a

@@ -163,7 +163,12 @@ interface CardClockIn {
   own: boolean;
   review: string;
   reviewed_by: string | null;
+  reviewed_at: string | null;
   review_note: string | null;
+  rejected_by: string | null;
+  reopened_by: string | null;
+  reopen_note: string | null;
+  can_decide: boolean;
 }
 
 const FACE: Record<string, string> = {
@@ -177,9 +182,11 @@ const REVIEW_BASE = '/attendance/api/v1/card-reviews';
 
 /**
  * Card clock-ins whose photo check needs a person. The clock-in already counts; rejecting
- * it (not them, or someone else's card) stops it counting.
+ * it (not them, or someone else's card) stops it counting. A rejection made in error can be
+ * reopened: it counts again and waits for a different reviewer.
  */
 function CardReviews() {
+  const [view, setView] = useState<'needs_review' | 'rejected'>('needs_review');
   const [items, setItems] = useState<CardClockIn[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -187,11 +194,11 @@ function CardReviews() {
 
   const load = useCallback(async () => {
     try {
-      setItems((await api<{ clock_ins: CardClockIn[] }>('/card-reviews')).clock_ins);
+      setItems((await api<{ clock_ins: CardClockIn[] }>(`/card-reviews?status=${view}`)).clock_ins);
     } catch (e) {
       setError(describeError(e));
     }
-  }, []);
+  }, [view]);
 
   useEffect(() => {
     load();
@@ -217,11 +224,43 @@ function CardReviews() {
     }
   }
 
+  async function reopen(c: CardClockIn) {
+    const reason = window.prompt(
+      `Reopen ${c.display_name}'s ${c.event_type} at ${c.occurred_at}? It will count again and wait for another reviewer.\n\nReason (shown in the audit trail):`,
+    );
+    if (!reason) return;
+    setBusy(c.id);
+    setError('');
+    setMessage('');
+    try {
+      const r = await api<{ possible_duplicate: boolean }>(`/card-reviews/${c.id}/reopen`, { method: 'POST', body: { reason } });
+      setMessage(
+        `${c.display_name}: ${c.event_type} at ${c.occurred_at} reopened and counts again. A reviewer other than ${c.reviewed_by} must decide it.` +
+          (r.possible_duplicate ? ' Note: there is already another ' + c.event_type + ' within 30 minutes (for example a manual entry); remove one so it is not counted twice.' : ''),
+      );
+      load();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
   return (
     <section className="card">
       <h2>
-        Card clock-ins: photo check {items.length > 0 && <span className="badge">{items.length} waiting</span>}
+        Card clock-ins: photo check{' '}
+        {view === 'needs_review' && items.length > 0 && <span className="badge">{items.length} waiting</span>}
       </h2>
+      <div className="toolbar">
+        <label>
+          Show
+          <select value={view} onChange={(e) => setView(e.target.value as 'needs_review' | 'rejected')}>
+            <option value="needs_review">Waiting for a check</option>
+            <option value="rejected">Rejected (not them)</option>
+          </select>
+        </label>
+      </div>
       <p className="hint">
         Clock-ins with a printed QR card where the kiosk could not confirm the face. They already count. Compare the photo taken at
         the kiosk with the approved photo: <strong>Same person</strong> keeps it, <strong>Not them</strong> stops it counting.
@@ -229,7 +268,7 @@ function CardReviews() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
       {items.length === 0 ? (
-        <p className="muted">Nothing to check.</p>
+        <p className="muted">{view === 'rejected' ? 'No rejected clock-ins.' : 'Nothing to check.'}</p>
       ) : (
         <div className="table-wrap">
           <table>
@@ -239,7 +278,7 @@ function CardReviews() {
                 <th scope="col">At the kiosk</th>
                 <th scope="col">Approved photo</th>
                 <th scope="col">Details</th>
-                <th scope="col">Decision</th>
+                <th scope="col">{view === 'rejected' ? 'Rejected' : 'Decision'}</th>
               </tr>
             </thead>
             <tbody>
@@ -283,8 +322,33 @@ function CardReviews() {
                     </small>
                   </td>
                   <td>
-                    {c.own ? (
+                    {c.reopened_by && (
+                      <p>
+                        <small>
+                          Reopened by {c.reopened_by}: {c.reopen_note}
+                          <br />
+                          (rejected before by {c.rejected_by})
+                        </small>
+                      </p>
+                    )}
+                    {view === 'rejected' ? (
+                      <>
+                        <small>
+                          By {c.reviewed_by}
+                          {c.reviewed_at && ` on ${c.reviewed_at}`}: {c.review_note}
+                        </small>
+                        {!c.own && (
+                          <div className="actions">
+                            <button className="small" disabled={!!busy} onClick={() => reopen(c)}>
+                              Reopen
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : c.own ? (
                       <small>Your own clock-in: another reviewer must check it.</small>
+                    ) : !c.can_decide ? (
+                      <small>You rejected this before it was reopened: another reviewer must decide it.</small>
                     ) : (
                       <div className="actions">
                         <button className="primary small" disabled={!!busy} onClick={() => decide(c, 'accept')}>

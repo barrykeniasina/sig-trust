@@ -17,14 +17,15 @@ class CardClockIn extends Model
 
     protected $fillable = ['id', 'terminal_id', 'card_id', 'employee_id', 'event_type', 'occurred_at', 'received_at',
         'recorded_offline', 'clock_skew_seconds', 'outcome', 'refusal_reason', 'face_result', 'face_score', 'review',
-        'reviewed_by', 'reviewed_at', 'review_note', 'photo', 'event_id'];
+        'reviewed_by', 'reviewed_at', 'review_note', 'photo', 'event_id', 'rejected_by', 'reopened_by', 'reopened_at',
+        'reopen_note'];
 
     protected $hidden = ['photo'];
 
     protected function casts(): array
     {
         return ['occurred_at' => 'datetime', 'received_at' => 'datetime', 'reviewed_at' => 'datetime',
-            'recorded_offline' => 'boolean', 'clock_skew_seconds' => 'integer', 'face_score' => 'float'];
+            'reopened_at' => 'datetime', 'recorded_offline' => 'boolean', 'clock_skew_seconds' => 'integer', 'face_score' => 'float'];
     }
 
     public function employee()

@@ -24,6 +24,12 @@ class DailySummaryService
     private array $awaitingReview = [];
 
     /**
+     * Card clock-ins a reviewer rejected ("Not them"), by "employee|local date". They no
+     * longer count, but the day must show that someone clocked in with this person's card.
+     */
+    private array $rejected = [];
+
+    /**
      * @param  list<string>|null  $employeeIds  null = all employees
      * @return list<array<string, mixed>>
      */
@@ -61,6 +67,22 @@ class DailySummaryService
             ->where('occurred_at', '>=', $from->copy()->utc())
             ->where('occurred_at', '<', $to->copy()->addDay()->utc())
             ->pluck('event_id')->filter()->flip()->all();
+        $this->rejected = [];
+        DB::table('card_clock_ins')->where('outcome', 'recorded')->where('review', 'rejected')
+            ->where('occurred_at', '>=', $from->copy()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->orderBy('occurred_at')
+            ->get(['id', 'employee_id', 'event_type', 'occurred_at', 'reviewed_by', 'review_note'])
+            ->each(function ($r) use ($tz) {
+                $at = Carbon::parse($r->occurred_at, 'UTC')->setTimezone($tz);
+                $this->rejected[$r->employee_id.'|'.$at->toDateString()][] = [
+                    'id' => strtolower($r->id),
+                    'type' => $r->event_type,
+                    'time' => $at->format('H:i'),
+                    'reviewed_by' => $r->reviewed_by,
+                    'note' => $r->review_note,
+                ];
+            });
 
         $leave = LeaveRecord::whereIn('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
@@ -85,7 +107,7 @@ class DailySummaryService
                 $leaveToday = ($leave->get($employeeId) ?? collect())
                     ->first(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
                 $weekend = $day->isWeekend();
-                if ($dayEvents->isEmpty() && $weekend && ! $leaveToday) {
+                if ($dayEvents->isEmpty() && $weekend && ! $leaveToday && ! isset($this->rejected[$employeeId.'|'.$date])) {
                     continue; // no expectation on weekends; holidays are not modelled yet
                 }
                 $shift = $this->shiftFor($assignments->get($employeeId), $date) ?? $defaultShift;
@@ -143,6 +165,10 @@ class DailySummaryService
             }
         }
 
+        $rejected = $this->rejected[$employee->employee_id.'|'.$date] ?? [];
+        if ($rejected) {
+            $flags['photo_rejected'] = true;
+        }
         $manual = collect($events)->contains(fn ($e) => ! in_array($e->source, ['credential', 'card'], true));
         if (collect($events)->contains(fn ($e) => isset($this->awaitingReview[$e->id]))) {
             $flags['photo_check'] = true;
@@ -152,6 +178,7 @@ class DailySummaryService
         }
 
         $status = match (true) {
+            (bool) $rejected => 'exception',
             (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
             default => 'no_record',
@@ -175,6 +202,8 @@ class DailySummaryService
                 'time' => $e->occurred_at->copy()->setTimezone($tz)->format('H:i'),
                 'source' => $e->source,
             ], $events),
+            // Not counted: shown so the day records the attempt and who rejected it.
+            'rejected_events' => $rejected,
         ];
     }
 }

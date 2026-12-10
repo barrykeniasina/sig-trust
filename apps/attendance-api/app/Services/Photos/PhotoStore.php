@@ -11,8 +11,13 @@ use Illuminate\Validation\ValidationException;
  *
  * The browser sends a JPEG or PNG as a data URL. It is decoded and re-encoded here, which
  * proves it is an image and drops all metadata (a phone photo can carry its GPS position).
- * The stored JPEG is at most MAX_SIDE pixels on its longer side and is encrypted with the
- * application key: rotating APP_KEY makes stored photos unreadable.
+ * The stored JPEG is at most MAX_SIDE pixels on its longer side.
+ *
+ * Encryption: AES-256-GCM with a key derived from the application key (APP_KEY), stored as
+ * "p1:" + base64(nonce | tag | ciphertext) in a varchar column: about 1.33 x the JPEG size.
+ * (Laravel's Crypt format, used before, is base64 inside JSON inside base64 and took about
+ * 3.6 x in the old nvarchar columns; such values are still readable.) Rotating APP_KEY makes
+ * stored photos unreadable.
  */
 final class PhotoStore
 {
@@ -20,7 +25,11 @@ final class PhotoStore
 
     private const MIN_SIDE = 240;
 
-    private const MAX_SIDE = 640;
+    private const MAX_SIDE = 480;
+
+    private const QUALITY = 80;
+
+    private const PREFIX = 'p1:';
 
     /** @return string JPEG bytes, normalised */
     public function normalise(mixed $dataUrl, string $field = 'photo'): string
@@ -58,7 +67,7 @@ final class PhotoStore
         imagefill($target, 0, 0, imagecolorallocate($target, 255, 255, 255)); // PNG transparency -> white
         imagecopyresampled($target, $source, 0, 0, 0, 0, $w, $h, $width, $height);
         ob_start();
-        imagejpeg($target, null, 85);
+        imagejpeg($target, null, self::QUALITY);
         $jpeg = (string) ob_get_clean();
         imagedestroy($source);
         imagedestroy($target);
@@ -69,19 +78,57 @@ final class PhotoStore
     /** Attributes for a new EmployeePhoto row holding this JPEG. */
     public function attributes(string $jpeg): array
     {
-        return ['image' => Crypt::encryptString($jpeg), 'sha256' => hash('sha256', $jpeg)];
+        return ['image' => self::encrypt($jpeg), 'sha256' => hash('sha256', $jpeg)];
     }
 
     /** Same, for a model whose encrypted image column has another name. */
     public function attributesFor(string $column, string $jpeg): array
     {
-        return [$column => Crypt::encryptString($jpeg)];
+        return [$column => self::encrypt($jpeg)];
     }
 
     /** Decrypt an encrypted image column value. */
     public function decrypt(?string $value): ?string
     {
-        return $value === null ? null : Crypt::decryptString($value);
+        return self::decryptValue($value);
+    }
+
+    public static function encrypt(string $jpeg): string
+    {
+        $nonce = random_bytes(12);
+        $cipher = openssl_encrypt($jpeg, 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, $nonce, $tag, '', 16);
+        if ($cipher === false) {
+            throw new \RuntimeException('photo encryption failed');
+        }
+
+        return self::PREFIX.base64_encode($nonce.$tag.$cipher);
+    }
+
+    public static function decryptValue(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (! str_starts_with($value, self::PREFIX)) {
+            return Crypt::decryptString($value); // stored before the compact format
+        }
+        $raw = base64_decode(substr($value, strlen(self::PREFIX)), true);
+        $plain = $raw === false || strlen($raw) < 28 ? false
+            : openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        if ($plain === false) {
+            throw new \RuntimeException('photo could not be decrypted (APP_KEY changed?)');
+        }
+
+        return $plain;
+    }
+
+    /** Photo key: derived from APP_KEY, separate from the key Laravel uses for cookies. */
+    private static function key(): string
+    {
+        $appKey = (string) config('app.key');
+        $raw = str_starts_with($appKey, 'base64:') ? base64_decode(substr($appKey, 7)) : $appKey;
+
+        return hash_hkdf('sha256', $raw, 32, 'sig-attendance-photos-v1');
     }
 
     /** JPEG response headers shared by every photo endpoint. */
@@ -101,7 +148,7 @@ final class PhotoStore
 
     public function read(EmployeePhoto $photo): ?string
     {
-        return $photo->image === null ? null : Crypt::decryptString($photo->image);
+        return self::decryptValue($photo->image);
     }
 
     /** Response for an image: never cached, never sniffed as anything else. */

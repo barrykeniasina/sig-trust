@@ -238,3 +238,5 @@ label.checkbox {
 }
 .review-photo { width: 7rem; height: 7rem; object-fit: cover; border-radius: 6px; background: #eef1f4; display: block; }
 .setup-qr { width: 14rem; height: 14rem; display: block; margin: 0.5rem 0; background: #fff; }
+.flag-photo_rejected, .status-photo_rejected { background: var(--red); color: #fff; font-weight: 700; }
+.event-rejected { background: #fde8e6; color: var(--red); text-decoration: line-through; }

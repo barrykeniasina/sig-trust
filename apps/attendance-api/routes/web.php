@@ -42,6 +42,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/card-reviews/{id}/photo', [CardReviewController::class, 'photo'])->whereUuid('id');
             Route::get('/card-reviews/{id}/reference-photo', [CardReviewController::class, 'reference'])->whereUuid('id');
             Route::post('/card-reviews/{id}/decision', [CardReviewController::class, 'decide'])->whereUuid('id');
+            Route::post('/card-reviews/{id}/reopen', [CardReviewController::class, 'reopen'])->whereUuid('id');
             Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
             Route::post('/manual-events', [AttendanceController::class, 'storeManual']);
         });

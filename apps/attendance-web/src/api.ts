@@ -80,6 +80,8 @@ const MESSAGES: Record<string, string> = {
   ACCESS_EXPIRED: 'Your sign-in to the site has expired. Reload the page and sign in again.',
   SELF_ENTRY_NOT_ALLOWED: 'You cannot record or approve your own attendance.',
   ALREADY_DECIDED: 'This request has already been decided.',
+  SAME_REVIEWER: 'You rejected this clock-in before it was reopened. Another reviewer must decide it.',
+  NOT_REJECTED: 'This clock-in is not rejected, so there is nothing to reopen.',
   EVENT_ALREADY_CORRECTED: 'That event has already been corrected.',
   NO_EMPLOYEE_RECORD: 'This account is not linked to an employee record.',
   CANNOT_CHANGE_OWN_ACCOUNT: 'You cannot disable your own account.',

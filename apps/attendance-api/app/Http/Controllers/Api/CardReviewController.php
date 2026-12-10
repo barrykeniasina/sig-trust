@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\DB;
  * a match (or its clock looked wrong). The reviewer compares the photo taken at the kiosk
  * with the employee's approved photo. Accept keeps the attendance event; reject stops it
  * counting. Supervisors see their department, HR everyone; nobody reviews their own.
+ * A rejection made in error can be reopened: the clock-in counts again and waits for a
+ * decision by someone other than the person who rejected it.
  */
 class CardReviewController extends Controller
 {
@@ -48,7 +50,14 @@ class CardReviewController extends Controller
             'own' => $request->user()->employee_id === $c->employee_id,
             'review' => $c->review,
             'reviewed_by' => $c->reviewed_by,
+            'reviewed_at' => $c->reviewed_at?->copy()->setTimezone($tz)->format('Y-m-d H:i'),
             'review_note' => $c->review_note,
+            'rejected_by' => $c->rejected_by,
+            'reopened_by' => $c->reopened_by,
+            'reopen_note' => $c->reopen_note,
+            // The person who rejected it may not decide it again after it was reopened.
+            'can_decide' => $c->review === 'needs_review' && $request->user()->employee_id !== $c->employee_id
+                && $c->rejected_by !== Audit::actorFor($request->user()),
         ])];
     }
 
@@ -86,6 +95,9 @@ class CardReviewController extends Controller
             if ($row->review !== 'needs_review') {
                 return response()->json(['error' => 'ALREADY_DECIDED'], 409);
             }
+            if ($row->rejected_by === $who) {
+                return response()->json(['error' => 'SAME_REVIEWER'], 403);
+            }
             $row->fill([
                 'review' => $data['decision'] === 'accept' ? 'accepted' : 'rejected',
                 'reviewed_by' => $who,
@@ -96,6 +108,46 @@ class CardReviewController extends Controller
                 ['employee' => $row->employee_id, 'event' => $row->event_id]);
 
             return ['review' => $row->review];
+        });
+    }
+
+    /**
+     * Reopen a rejected photo check (the rejection was a mistake). The clock-in counts again
+     * at once and waits for a decision by a different reviewer. If someone already added a
+     * manual entry for the same clock-in, the response warns: remove one of them.
+     */
+    public function reopen(Request $request, string $id)
+    {
+        $data = $request->validate(['reason' => 'required|string|min:3|max:500']);
+        $user = $request->user();
+        $who = Audit::actorFor($user);
+
+        return DB::transaction(function () use ($request, $id, $data, $user, $who) {
+            $row = $this->scoped($request)->lockForUpdate()->findOrFail($id);
+            if ($user->employee_id === $row->employee_id) {
+                return response()->json(['error' => 'SELF_ENTRY_NOT_ALLOWED'], 403);
+            }
+            if ($row->review !== 'rejected') {
+                return response()->json(['error' => 'NOT_REJECTED'], 409);
+            }
+            $row->fill([
+                'review' => 'needs_review',
+                'rejected_by' => $row->reviewed_by,
+                'reopened_by' => $who,
+                'reopened_at' => now(),
+                'reopen_note' => $data['reason'],
+            ])->save();
+            Audit::record($who, 'card_clock.reopened', 'card_clock:'.$row->id,
+                ['employee' => $row->employee_id, 'event' => $row->event_id, 'rejected_by' => $row->rejected_by]);
+            // Another counting event of the same type within 30 minutes (e.g. a manual entry
+            // added to make up for the rejection) would now be counted twice.
+            $overlap = \App\Models\AttendanceEvent::effective()
+                ->where('employee_id', $row->employee_id)->where('event_type', $row->event_type)
+                ->where('id', '!=', $row->event_id)
+                ->whereBetween('occurred_at', [$row->occurred_at->copy()->subMinutes(30), $row->occurred_at->copy()->addMinutes(30)])
+                ->exists();
+
+            return ['review' => 'needs_review', 'possible_duplicate' => $overlap];
         });
     }
 

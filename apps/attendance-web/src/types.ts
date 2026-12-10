@@ -18,6 +18,8 @@ export interface DaySummary {
   leave: string | null;
   flags: string[];
   events: DayEvent[];
+  /** Card clock-ins rejected in the photo check: not counted, shown as an attempt. */
+  rejected_events?: { id: string; type: 'IN' | 'OUT'; time: string; reviewed_by: string | null; note: string | null }[];
 }
 
 export interface Reference {
@@ -35,6 +37,7 @@ export const FLAG_LABELS: Record<string, string> = {
   repeated_in: 'Repeated IN',
   manual_or_corrected: 'Manual / corrected',
   photo_check: 'Photo check',
+  photo_rejected: 'Photo check failed',
 };
 
 export const STATUS_LABELS: Record<string, string> = {

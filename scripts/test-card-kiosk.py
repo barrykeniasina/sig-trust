@@ -5,7 +5,8 @@ Sets up an employee the way HR would (record, photo, printed card), then plays t
 tablet: sends card clock-ins with photos to /card-clock-ins, including resends, duplicates,
 clock-ins recorded offline, a wrong tablet clock, a cancelled card and forged cards.
 Also runs the tablet app's offline card check (apps/kiosk-app) against these cards.
-Finally a reviewer works through the photo checks: a rejected clock-in stops counting.
+Finally a reviewer works through the photo checks: a rejected clock-in stops counting;
+reopened, it counts again and a different reviewer decides it.
 
 Uses a synthetic employee SIG-CARD-<random> (source "manual") that stays in the
 development database.
@@ -171,7 +172,53 @@ def main():
     local = first_at.astimezone(datetime.timezone(datetime.timedelta(hours=11))).strftime('%H:%M')
     times = [(e['type'], e['time'], e['source']) for e in day_events().get('events', [])]
     check('the rejected clock-in no longer counts', ('IN', local, 'card') not in times, times)
+    day = day_events()
+    rejected = [(e['type'], e['time']) for e in day.get('rejected_events', [])]
+    check('the day is flagged "photo check failed" and needs review',
+          'photo_rejected' in day.get('flags', []) and day.get('status') == 'exception', (day.get('flags'), day.get('status')))
+    check('the rejected clock-in is still shown, as not counted', ('IN', local) in rejected, rejected)
     check('card clock-ins appear in attendance with source "card"', any(s == 'card' for _, _, s in times), times)
+
+    # --- Reopening a rejection made in error ---------------------------------------------------
+    status, listing = hr.call('GET', '/card-reviews?status=rejected')
+    check('HR sees the rejected clock-in in the "Rejected" list',
+          any(c['id'] == first['id'] for c in (listing or {}).get('clock_ins', [])), status)
+    status, _ = hr.call('POST', f"/card-reviews/{first['id']}/reopen", {})
+    check('reopening needs a reason (422)', status == 422, status)
+    status, _ = officer.call('POST', f"/card-reviews/{first['id']}/reopen", {'reason': 'Mistake'})
+    check('officers cannot reopen (403)', status == 403, status)
+    status, body = hr.call('POST', f"/card-reviews/{first['id']}/reopen", {'reason': 'Rejected by mistake (test)'})
+    check('HR reopens the rejected clock-in', status == 200 and body.get('review') == 'needs_review', (status, body))
+    status, _ = hr.call('POST', f"/card-reviews/{first['id']}/reopen", {'reason': 'Again'})
+    check('a clock-in that is not rejected cannot be reopened (409)', status == 409, status)
+    day = day_events()
+    times = [(e['type'], e['time'], e['source']) for e in day.get('events', [])]
+    check('the reopened clock-in counts again', ('IN', local, 'card') in times, times)
+    check('the day is back to "photo check", no longer "photo check failed"',
+          'photo_check' in day.get('flags', []) and 'photo_rejected' not in day.get('flags', []), day.get('flags'))
+    _, listing = hr.call('GET', '/card-reviews')
+    row = next((c for c in (listing or {}).get('clock_ins', []) if c['id'] == first['id']), {})
+    check('the waiting list shows who reopened it and who rejected it',
+          row.get('reopened_by') and row.get('rejected_by') and row.get('can_decide') is False, row)
+    status, body = hr.call('POST', f"/card-reviews/{first['id']}/decision", {'decision': 'accept'})
+    check('the person who rejected it cannot decide it again (403 SAME_REVIEWER)',
+          status == 403 and (body or {}).get('error') == 'SAME_REVIEWER', (status, body))
+
+    admin = Portal('admin', t.ENV['ATTENDANCE_ADMIN_PASSWORD'])
+    reviewer, password = f'hr_test_{suffix.lower()}', secrets.token_urlsafe(18)
+    status, _ = admin.call('POST', '/users', {'username': reviewer, 'display_name': f'HR Test {suffix}',
+                                              'role': 'hr', 'password': password})
+    check('admin adds a second HR user', status == 201, status)
+    hr2 = Portal(reviewer, password)
+    status, body = hr2.call('POST', f"/card-reviews/{first['id']}/decision", {'decision': 'accept'})
+    check('a different reviewer accepts it', status == 200 and body.get('review') == 'accepted', (status, body))
+    day = day_events()
+    times = [(e['type'], e['time'], e['source']) for e in day.get('events', [])]
+    _, listing = hr.call('GET', '/card-reviews')
+    check('it counts, is no longer waiting, and the day is not "photo check failed"',
+          ('IN', local, 'card') in times and 'photo_rejected' not in day.get('flags', [])
+          and all(c['id'] != first['id'] for c in (listing or {}).get('clock_ins', [])),
+          (day.get('flags'), times))
 
     print()
     if t.failures:
