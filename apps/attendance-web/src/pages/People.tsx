@@ -3,6 +3,10 @@ import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import CredentialOffer, { type Offer } from '../components/CredentialOffer';
 import Notice from '../components/Notice';
+import CameraCapture from '../components/CameraCapture';
+import PrintedCard, { type PrintableCard } from '../components/PrintedCard';
+
+const PHOTO_BASE = '/attendance/api/v1';
 
 interface Person {
   employee_id: string;
@@ -13,6 +17,8 @@ interface Person {
   email: string | null;
   entra_linked: boolean;
   account: { username: string; auth_source: string } | null;
+  photo: { approved: boolean; pending: boolean };
+  card: { card_id: string; number: string; expires_on: string } | null;
 }
 interface Registration {
   id: number;
@@ -29,6 +35,7 @@ interface Registration {
   decision_note: string | null;
   existing_employee: { display_name: string; source: string; employment_status: string } | null;
   employee_has_account: boolean;
+  has_photo: boolean;
 }
 interface EntraStatus {
   enabled: boolean;
@@ -52,6 +59,10 @@ export default function People() {
   const [message, setMessage] = useState('');
   const [offer, setOffer] = useState<Offer | null>(null);
   const [busy, setBusy] = useState('');
+  const [photoFor, setPhotoFor] = useState<Person | null>(null);
+  const [printing, setPrinting] = useState<PrintableCard | null>(null);
+  // Changes after every reload so photo <img> tags fetch the current image.
+  const [version, setVersion] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +74,7 @@ export default function People() {
       setPeople(p.employees);
       setRegistrations(r.registrations);
       setEntra(e);
+      setVersion((v) => v + 1);
     } catch (e) {
       setError(describeError(e));
     }
@@ -93,6 +105,35 @@ export default function People() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+  const top = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+  const enc = encodeURIComponent;
+
+  const printNew = (p: Person) => {
+    if (p.card && !window.confirm(`Printing a new card for ${p.display_name} cancels card ${p.card.number}. Continue?`)) return;
+    run(`card:${p.employee_id}`, async () => {
+      setPrinting(await api<PrintableCard>(`/people/${enc(p.employee_id)}/cards`, { method: 'POST' }));
+      setPhotoFor(null);
+      top();
+    });
+  };
+
+  const reprint = (p: Person) =>
+    run(`card:${p.employee_id}`, async () => {
+      setPrinting(await api<PrintableCard>(`/people/${enc(p.employee_id)}/cards/${p.card!.card_id}/reprint`, { method: 'POST' }));
+      setPhotoFor(null);
+      top();
+    });
+
+  const cancelCard = (p: Person) => {
+    const reason = window.prompt(`Why is card ${p.card!.number} of ${p.display_name} being cancelled? (for example: lost)`);
+    if (reason === null) return;
+    run(`card:${p.employee_id}`, async () => {
+      await api(`/people/${enc(p.employee_id)}/cards/${p.card!.card_id}/cancel`, { method: 'POST', body: { reason } });
+      if (printing?.card_id === p.card!.card_id) setPrinting(null);
+      return `Card ${p.card!.number} of ${p.display_name} cancelled. Kiosks refuse it from their next update.`;
+    });
+  };
+
   const decide = (r: Registration, decision: 'approve' | 'reject') => {
     let note: string | null = null;
     if (decision === 'reject') {
@@ -102,7 +143,7 @@ export default function People() {
     run(`reg:${r.id}`, async () => {
       await api(`/registrations/${r.id}/decision`, { method: 'POST', body: { decision, note } });
       return decision === 'approve'
-        ? `${r.display_name} can now sign in as "${r.username}". Issue their wallet credential below or let them get it from My attendance.`
+        ? `${r.display_name} can now sign in as "${r.username}". Issue their wallet credential below or let them get it from My attendance. Confirm their photo with them in person (Photo column below).`
         : `The request from ${r.display_name} was rejected.`;
     });
   };
@@ -114,6 +155,7 @@ export default function People() {
       return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number).`;
     });
 
+  const own = (p: Person) => user.employee_id === p.employee_id;
   const pending = registrations.filter((r) => r.status === 'pending');
   const decided = registrations.filter((r) => r.status !== 'pending').slice(0, 10);
   const q = filter.trim().toLowerCase();
@@ -125,6 +167,22 @@ export default function People() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
       {offer && <CredentialOffer offer={offer} onClose={() => setOffer(null)} />}
+      {printing && (
+        <PrintedCard
+          card={printing}
+          photoUrl={`${PHOTO_BASE}/people/${enc(printing.employee_id)}/photo?v=${version}`}
+          onClose={() => setPrinting(null)}
+        />
+      )}
+      {photoFor && (
+        <PhotoPanel
+          person={people.find((p) => p.employee_id === photoFor.employee_id) ?? photoFor}
+          version={version}
+          own={user.employee_id === photoFor.employee_id}
+          onDone={(text) => { setMessage(text); load(); }}
+          onClose={() => setPhotoFor(null)}
+        />
+      )}
 
       <section className="card">
         <h2>Account requests {pending.length > 0 && <span className="badge">{pending.length} waiting</span>}</h2>
@@ -139,6 +197,7 @@ export default function People() {
             <thead>
               <tr>
                 <th scope="col">Requested</th>
+                <th scope="col">Photo</th>
                 <th scope="col">Employee</th>
                 <th scope="col">Department</th>
                 <th scope="col">Username / email</th>
@@ -150,6 +209,15 @@ export default function People() {
               {pending.map((r) => (
                 <tr key={r.id}>
                   <td>{r.requested_at}</td>
+                  <td>
+                    {r.has_photo ? (
+                      <a href={`${PHOTO_BASE}/registrations/${r.id}/photo`} target="_blank" rel="noreferrer">
+                        <img className="thumb" src={`${PHOTO_BASE}/registrations/${r.id}/photo?v=${version}`} alt={`Photo of ${r.display_name}`} loading="lazy" />
+                      </a>
+                    ) : (
+                      <small>None</small>
+                    )}
+                  </td>
                   <td>
                     {r.display_name}
                     <br />
@@ -252,6 +320,8 @@ export default function People() {
               <th scope="col">Source</th>
               <th scope="col">Account</th>
               <th scope="col">Status</th>
+              <th scope="col">Photo</th>
+              <th scope="col">QR card</th>
               <th scope="col">Wallet credential</th>
             </tr>
           </thead>
@@ -271,6 +341,55 @@ export default function People() {
                 <td>{p.account ? `${p.account.username}${p.account.auth_source === 'entra' ? ' (Microsoft)' : ''}` : '—'}</td>
                 <td>
                   <span className={`status status-${p.employment_status}`}>{p.employment_status}</span>
+                </td>
+                <td>
+                  <div className="actions">
+                    {p.photo.approved && (
+                      <img className="thumb" src={`${PHOTO_BASE}/people/${encodeURIComponent(p.employee_id)}/photo?v=${version}`} alt={`Photo of ${p.display_name}`} loading="lazy" />
+                    )}
+                    <div>
+                      {p.photo.pending ? (
+                        <span className="status status-pending">To confirm</span>
+                      ) : !p.photo.approved ? (
+                        <span className="status status-inactive">No photo</span>
+                      ) : null}
+                      <br />
+                      <button className="secondary small" disabled={!!busy || p.employment_status !== 'active'} onClick={() => { setPhotoFor(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                        {p.photo.pending ? 'Review' : p.photo.approved ? 'Retake' : 'Take photo'}
+                      </button>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  {p.card ? (
+                    <>
+                      <small>
+                        {p.card.number}
+                        <br />
+                        until {p.card.expires_on}
+                      </small>
+                      <div className="actions">
+                        <button className="secondary small" disabled={!!busy || own(p)} onClick={() => reprint(p)}>
+                          Print
+                        </button>
+                        <button className="secondary small" disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved} onClick={() => printNew(p)}>
+                          New
+                        </button>
+                        <button className="danger small" disabled={!!busy} onClick={() => cancelCard(p)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      className="secondary small"
+                      disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved}
+                      title={!p.photo.approved ? 'Needs an approved photo first' : own(p) ? 'Another HR officer must print your card' : undefined}
+                      onClick={() => printNew(p)}
+                    >
+                      {busy === `card:${p.employee_id}` ? 'Creating…' : 'Print card'}
+                    </button>
+                  )}
                 </td>
                 <td>
                   <button
@@ -425,6 +544,109 @@ function AddEmployee({ onSaved }: { onSaved: (message: string) => void }) {
           </div>
         </form>
       )}
+    </section>
+  );
+}
+
+/**
+ * HR checks the officer's photo with the officer in front of them: confirm the photo sent
+ * with their registration, or take a new one (approved at once). Never for your own record.
+ */
+function PhotoPanel({ person, version, own, onDone, onClose }: {
+  person: Person;
+  version: number;
+  own: boolean;
+  onDone: (message: string) => void;
+  onClose: () => void;
+}) {
+  const [photo, setPhoto] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const base = `${PHOTO_BASE}/people/${encodeURIComponent(person.employee_id)}/photo`;
+
+  async function send(action: () => Promise<unknown>, message: string) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setPhoto('');
+      onDone(message);
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === 'OWN_PHOTO_NOT_ALLOWED' ? 'You cannot take or confirm your own photo.' : describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const decide = (decision: 'approve' | 'reject') => {
+    let note: string | null = null;
+    if (decision === 'reject') {
+      note = window.prompt(`Why is this photo not right for ${person.display_name}? (shown in the audit trail)`);
+      if (note === null) return;
+    }
+    send(
+      () => api(`/people/${encodeURIComponent(person.employee_id)}/photo/decision`, { method: 'POST', body: { decision, note } }),
+      decision === 'approve' ? `Photo of ${person.display_name} confirmed.` : `Photo of ${person.display_name} rejected. Take a new one with them.`,
+    );
+  };
+
+  const save = () =>
+    send(
+      () => api(`/people/${encodeURIComponent(person.employee_id)}/photo`, { method: 'POST', body: { photo } }),
+      `New photo of ${person.display_name} saved.`,
+    );
+
+  return (
+    <section className="photo-panel" aria-label={`Photo of ${person.display_name}`}>
+      <h2>
+        Photo: {person.display_name} <small>{person.employee_id}</small>
+      </h2>
+      <p className="hint">
+        Used for the face check when this person clocks in with a printed QR card. Check it with the person in front of you.
+      </p>
+      <Notice kind="error">{error}</Notice>
+      {own ? (
+        <Notice kind="info">This is your own employee record. Another HR officer must take or confirm your photo.</Notice>
+      ) : (
+        <div className="photo-compare">
+          {person.photo.approved && (
+            <figure>
+              <img className="camera-frame" src={`${base}?v=${version}`} alt="Current photo" />
+              <figcaption>Current photo (approved)</figcaption>
+            </figure>
+          )}
+          {person.photo.pending && (
+            <figure>
+              <img className="camera-frame" src={`${base}?status=pending&v=${version}`} alt="Photo sent by the officer" />
+              <figcaption>Sent with their account request</figcaption>
+              <div className="camera-actions">
+                <button className="primary" disabled={busy} onClick={() => decide('approve')}>
+                  Confirm: this is them
+                </button>
+                <button className="danger" disabled={busy} onClick={() => decide('reject')}>
+                  Reject
+                </button>
+              </div>
+            </figure>
+          )}
+          <figure>
+            <CameraCapture value={photo} onChange={setPhoto} />
+            <figcaption>{person.photo.approved || person.photo.pending ? 'Or take a new photo now' : 'Take their photo now'}</figcaption>
+            {photo && (
+              <div className="camera-actions">
+                <button className="primary" disabled={busy} onClick={save}>
+                  {busy ? 'Saving…' : 'Save photo'}
+                </button>
+              </div>
+            )}
+          </figure>
+        </div>
+      )}
+      <p>
+        <button className="secondary" onClick={onClose}>
+          Close
+        </button>
+      </p>
     </section>
   );
 }

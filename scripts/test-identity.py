@@ -11,15 +11,27 @@ Entra ID: the redirect is refused cleanly while Entra is not configured, and the
 Entra code (ID token validation, directory sync, first sign-in provisioning) runs as
 a self-test inside the API container against a faked Microsoft (no tenant needed).
 
+Employee photos (for the face check with a printed QR card): a registration must carry a
+photo and consent; HR sees it, confirms it in person after approval, or takes a new one;
+nobody handles their own photo; rejected requests lose their photo.
+
+Printed QR cards: printing needs an approved photo; the QR token is checked here with the
+public key from the kiosk trust list (Ed25519), online by the kiosk check, and refused once
+tampered with, replaced or cancelled.
+
 Test registrations use synthetic numbers SIG-SELF-<random> and stay in the
-development database (visible in People & credentials as self-registered).
+development database (visible in People & credentials as self-registered). The
+registration rate limit (5 an hour) is reset in the API container so the suite can rerun.
 """
 import importlib.util
+import base64
 import secrets
+import struct
 import subprocess
 import sys
 import urllib.error
 import urllib.request
+import zlib
 
 import siglib
 
@@ -27,6 +39,39 @@ spec = importlib.util.spec_from_file_location('attendance_test', siglib.ROOT / '
 t = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(t)
 check, http, Portal, API, BASE = t.check, t.http, t.Portal, t.API, t.BASE
+
+
+API_CONTAINER = 'sig-digital-trust-attendance-api-1'
+
+
+def png_data_url(size=320, seed=0):
+    """A plain RGB PNG (gradient) as a data URL; stands in for a camera photo."""
+    rows = b''.join(b'\x00' + b''.join(bytes(((x + seed) % 256, (y * 2) % 256, (x + y) % 256)) for x in range(size))
+                    for y in range(size))
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0))
+           + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
+    return 'data:image/png;base64,' + base64.b64encode(png).decode()
+
+
+PHOTO = png_data_url()
+
+
+def reset_registration_limit():
+    """Development only: clear the API cache, which holds the registration rate limit."""
+    subprocess.run(['docker', 'exec', API_CONTAINER, 'php', 'artisan', 'cache:clear'], capture_output=True, timeout=60)
+
+
+def fetch_raw(portal, path):
+    """GET returning (status, headers, bytes): for images."""
+    request = urllib.request.Request(API + path, headers={'User-Agent': 'sig-dev-checks/1.0'})
+    try:
+        with portal.opener.open(request, timeout=20) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers, exc.read()
 
 
 def register(anon, **overrides):
@@ -41,13 +86,17 @@ def register(anon, **overrides):
         'username': f'self_{suffix.lower()}',
         'password': 'Correct-Horse-' + suffix,
         'password_confirmation': 'Correct-Horse-' + suffix,
+        'photo': PHOTO,
+        'photo_consent': True,
     }
     body.update(overrides)
+    body = {k: v for k, v in body.items() if v is not None}
     status, response = anon.call('POST', '/registrations', body)
     return status, response, body
 
 
 def main():
+    reset_registration_limit()
     anon = Portal(None, None)
     http('GET', API + '/me', opener=anon.opener)  # XSRF cookie
 
@@ -57,6 +106,15 @@ def main():
     # --- Self-registration ----------------------------------------------------------------
     status, body, _ = register(anon, password_confirmation='does-not-match-xx')
     check('registration with mismatched passwords refused (422)', status == 422 and 'password' in (body or {}).get('errors', {}), status)
+    status, body, _ = register(anon, photo=None)
+    check('registration without a photo refused (422)', status == 422 and 'photo' in (body or {}).get('errors', {}), status)
+    status, body, _ = register(anon, photo_consent=None)
+    check('registration without photo consent refused (422)', status == 422 and 'photo_consent' in (body or {}).get('errors', {}), status)
+    status, body, _ = register(anon, photo='data:image/png;base64,' + base64.b64encode(b'not an image at all').decode())
+    check('registration with a file that is not an image refused (422)', status == 422 and 'photo' in (body or {}).get('errors', {}), status)
+    reset_registration_limit()
+    status, body, _ = register(anon, photo=png_data_url(100))
+    check('registration with a tiny photo refused (422)', status == 422 and 'photo' in (body or {}).get('errors', {}), status)
     status, _, request = register(anon)
     check('registration request accepted (201, pending)', status == 201, status)
 
@@ -73,6 +131,13 @@ def main():
     check('HR sees the pending request, flagged as unknown employee',
           row is not None and row['status'] == 'pending' and row['existing_employee'] is None, row)
     check('request listing never exposes the password hash', row is not None and 'password_hash' not in row, row)
+    check('request shows that a photo was sent', row is not None and row.get('has_photo') is True, row)
+    status, headers, image = fetch_raw(hr, f"/registrations/{row['id']}/photo")
+    check('HR sees the registration photo, re-encoded as JPEG and never cached',
+          status == 200 and headers.get('Content-Type') == 'image/jpeg' and image[:2] == b'\xff\xd8'
+          and 'no-store' in headers.get('Cache-Control', ''), (status, dict(headers or {})))
+    status, _, _ = fetch_raw(officer, f"/registrations/{row['id']}/photo")
+    check('officer cannot see registration photos (403)', status == 403, status)
 
     status, decision = hr.call('POST', f"/registrations/{row['id']}/decision", {'decision': 'approve'})
     check('HR approves the request', status == 200 and decision.get('status') == 'approved', (status, decision))
@@ -83,6 +148,45 @@ def main():
     me = (new_officer.body or {}).get('user', {})
     check('approved officer signs in as officer linked to the employee',
           new_officer.status == 200 and me.get('role') == 'officer' and me.get('employee_id') == request['employee_id'], new_officer.body)
+
+    # --- Photo: confirmed in person, or taken by HR -------------------------------------------
+    employee = request['employee_id']
+
+    def photo_state():
+        _, people = hr.call('GET', '/people')
+        return next((p['photo'] for p in (people or {}).get('employees', []) if p['employee_id'] == employee), None)
+    check('after approval the photo waits for HR to confirm it', photo_state() == {'approved': False, 'pending': True}, photo_state())
+    status, _, _ = fetch_raw(hr, f'/people/{employee}/photo')
+    check('no approved photo yet (404)', status == 404, status)
+    status, _, pending_image = fetch_raw(hr, f'/people/{employee}/photo?status=pending')
+    check('HR sees the pending photo', status == 200 and pending_image[:2] == b'\xff\xd8', status)
+    status, _ = new_officer.call('POST', f'/people/{employee}/photo/decision', {'decision': 'approve'})
+    check('officer cannot confirm a photo (403)', status == 403, status)
+    status, body = hr.call('POST', f'/people/{employee}/cards')
+    check('no card without an approved photo (409 PHOTO_REQUIRED)', status == 409 and (body or {}).get('error') == 'PHOTO_REQUIRED', (status, body))
+    status, body = hr.call('POST', f'/people/{employee}/photo/decision', {'decision': 'approve'})
+    check('HR confirms the photo in person', status == 200 and body.get('status') == 'approved', (status, body))
+    check('the employee now has an approved photo', photo_state() == {'approved': True, 'pending': False}, photo_state())
+    status, body = hr.call('POST', f'/people/{employee}/photo/decision', {'decision': 'approve'})
+    check('nothing left to confirm (404 NO_PHOTO)', status == 404 and (body or {}).get('error') == 'NO_PHOTO', (status, body))
+    status, body = hr.call('POST', f'/people/{employee}/photo', {'photo': 'data:text/html;base64,PGh0bWw+'})
+    check('HR upload that is not a photo refused (422)', status == 422, status)
+    status, body = hr.call('POST', f'/people/{employee}/photo', {'photo': png_data_url(seed=99)})
+    check('HR takes a new photo: approved at once', status == 201 and body.get('status') == 'approved', (status, body))
+    status, _, current = fetch_raw(hr, f'/people/{employee}/photo')
+    check('the new photo replaced the confirmed one', status == 200 and current != pending_image, status)
+    status, body = hr.call('POST', '/people/SIG-TEST-002/photo', {'photo': PHOTO})
+    check('no photo for an inactive employee (409)', status == 409 and (body or {}).get('error') == 'EMPLOYEE_INACTIVE', (status, body))
+    own = (hr.body or {}).get('user', {}).get('employee_id')
+    if own:
+        status, body = hr.call('POST', f'/people/{own}/photo', {'photo': PHOTO})
+        check('HR cannot take their own photo (403 OWN_PHOTO_NOT_ALLOWED)',
+              status == 403 and (body or {}).get('error') == 'OWN_PHOTO_NOT_ALLOWED', (status, body))
+    status, _ = officer.call('POST', f'/people/{employee}/photo', {'photo': PHOTO})
+    check('officer cannot take photos (403)', status == 403, status)
+
+    # --- Printed QR card ------------------------------------------------------------------------
+    cards_section(hr, officer, employee)
 
     # --- Wallet credential (self-service) and kiosk ----------------------------------------
     status, offer = new_officer.call('POST', '/me/credential-offer')
@@ -140,6 +244,8 @@ def main():
     status, _ = hr.call('POST', f"/registrations/{row['id']}/decision", {'decision': 'reject', 'note': 'Not on HR records (test)'})
     check('HR rejects a request', status == 200, status)
     check('rejected applicant cannot sign in', Portal(rejected['username'], rejected['password']).status == 422)
+    status, _, _ = fetch_raw(hr, f"/registrations/{row['id']}/photo")
+    check('a rejected request loses its photo (404)', status == 404, status)
 
     # --- Fields shared at the kiosk (admin setting) ------------------------------------------
     admin = Portal('admin', t.ENV['ATTENDANCE_ADMIN_PASSWORD'])
@@ -191,6 +297,87 @@ def main():
         print(f'{len(t.failures)} check(s) failed')
         sys.exit(1)
     print('All checks passed')
+
+
+def card_check(token):
+    return t.http('POST', API + '/cards/check', {'token': token}, headers=t.KIOSK)[1] or {}
+
+
+def cards_section(hr, officer, employee):
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    import json
+
+    status, card = hr.call('POST', f'/people/{employee}/cards')
+    check('HR prints a card for an employee with an approved photo',
+          status == 201 and len(card.get('card_id', '')) == 12 and card.get('status') == 'active' and card.get('token'), (status, card))
+    if status != 201:
+        return
+    token = card['token']
+    header_b64, payload_b64, signature_b64 = token.split('.')
+    header = json.loads(siglib.b64url_decode(header_b64))
+    payload = json.loads(siglib.b64url_decode(payload_b64))
+    check('card token is a compact EdDSA JWS of type sigcard', header.get('alg') == 'EdDSA' and header.get('typ') == 'sigcard', header)
+    check('card token holds only card number, employee number and dates',
+          set(payload) == {'v', 'cid', 'sub', 'iat', 'exp'} and payload['cid'] == card['card_id'] and payload['sub'] == employee, payload)
+    check('card token is short enough to print', len(token) < 300, len(token))
+
+    status, _ = t.http('GET', API + '/cards/trust')
+    check('card trust list needs a registered kiosk (401)', status == 401, status)
+    status, trust = t.http('GET', API + '/cards/trust', headers=t.KIOSK)
+    key = next((k for k in (trust or {}).get('keys', []) if k['kid'] == header.get('kid')), None)
+    check('kiosk gets the card public key (Ed25519 JWK)', status == 200 and key and key['crv'] == 'Ed25519' and 'd' not in key, trust)
+    try:
+        Ed25519PublicKey.from_public_bytes(siglib.b64url_decode(key['x'])).verify(
+            siglib.b64url_decode(signature_b64), f'{header_b64}.{payload_b64}'.encode())
+        verified = True
+    except (InvalidSignature, TypeError, KeyError):
+        verified = False
+    check('card signature verifies offline with the published key', verified)
+
+    result = card_check(token)
+    check('kiosk online check accepts the card', result.get('valid') is True and result.get('employee_id') == employee, result)
+    forged = siglib.b64url(json.dumps({**payload, 'sub': 'SIG-TEST-001'}, separators=(',', ':')).encode())
+    result = card_check(f'{header_b64}.{forged}.{signature_b64}')
+    check('card with a changed employee number refused (CARD_SIGNATURE_INVALID)', result.get('reason') == 'CARD_SIGNATURE_INVALID', result)
+    result = card_check('not-a-card')
+    check('something that is not a card refused (CARD_MALFORMED)', result.get('reason') == 'CARD_MALFORMED', result)
+
+    status, again = hr.call('POST', f"/people/{employee}/cards/{card['card_id']}/reprint")
+    check('reprint gives the same QR', status == 200 and again.get('token') == token, status)
+    status, _ = officer.call('POST', f'/people/{employee}/cards')
+    check('officer cannot print cards (403)', status == 403, status)
+    status, body = hr.call('POST', '/people/SIG-TEST-002/cards')
+    check('no card for an inactive employee (409)', status == 409 and (body or {}).get('error') == 'EMPLOYEE_INACTIVE', (status, body))
+
+    status, second = hr.call('POST', f'/people/{employee}/cards')
+    check('printing a new card works', status == 201 and second.get('card_id') != card['card_id'], status)
+    result = card_check(token)
+    check('the previous card is refused (CARD_REPLACED)', result.get('valid') is False and result.get('reason') == 'CARD_REPLACED', result)
+    check('the new card is accepted', card_check(second['token']).get('valid') is True)
+    _, trust = t.http('GET', API + '/cards/trust', headers=t.KIOSK)
+    check('the replaced card is on the kiosk refused list', card['card_id'] in trust.get('refused_cards', []), trust.get('refused_cards'))
+
+    status, _ = hr.call('POST', f"/people/{employee}/cards/{second['card_id']}/cancel", {'reason': ''})
+    check('cancelling needs a reason (422)', status == 422, status)
+    status, body = hr.call('POST', f"/people/{employee}/cards/{second['card_id']}/cancel", {'reason': 'Lost (test)'})
+    check('HR cancels a lost card', status == 200 and body.get('status') == 'cancelled', (status, body))
+    result = card_check(second['token'])
+    check('the cancelled card is refused (CARD_CANCELLED)', result.get('reason') == 'CARD_CANCELLED', result)
+    _, trust = t.http('GET', API + '/cards/trust', headers=t.KIOSK)
+    check('the cancelled card is on the kiosk refused list', second['card_id'] in trust.get('refused_cards', []))
+    status, body = hr.call('POST', f"/people/{employee}/cards/{second['card_id']}/reprint")
+    check('a cancelled card cannot be reprinted (409)', status == 409 and (body or {}).get('error') == 'CARD_NOT_ACTIVE', (status, body))
+    _, people = hr.call('GET', '/people')
+    row = next(p for p in people['employees'] if p['employee_id'] == employee)
+    check('People shows no active card after cancelling', row.get('card') is None, row.get('card'))
+    status, history = hr.call('GET', f'/people/{employee}/cards')
+    check('card history lists both cards with their status',
+          status == 200 and [c['status'] for c in history.get('cards', [])][:2] == ['cancelled', 'replaced'], history)
+
+    # Leave the employee with a working card for manual testing.
+    status, third = hr.call('POST', f'/people/{employee}/cards')
+    check('a card can be printed again after cancelling', status == 201, status)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

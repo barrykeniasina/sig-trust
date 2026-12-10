@@ -91,6 +91,14 @@ const MESSAGES: Record<string, string> = {
   CLAIMS_INCOMPLETE: 'The employee record has no department. Complete the record before issuing a credential.',
   ISSUER_UNAVAILABLE: 'The credential issuer is unavailable. Try again shortly.',
   SELF_SERVICE_DISABLED: 'Ask HR to issue your credential.',
+  // Employee photos
+  OWN_PHOTO_NOT_ALLOWED: 'You cannot take or confirm your own photo.',
+  NO_PHOTO: 'There is no photo waiting for this employee.',
+  // Printed QR cards
+  OWN_CARD_NOT_ALLOWED: 'You cannot print your own card. Ask another HR officer.',
+  PHOTO_REQUIRED: 'This employee needs an approved photo before a card can be printed.',
+  CARD_NOT_ACTIVE: 'This card is no longer active.',
+  CARD_KEY_RETIRED: 'This card was signed with a retired key. Print a new card instead.',
   // Microsoft Entra ID
   ENTRA_DISABLED: 'Microsoft sign-in is not configured yet.',
   ENTRA_CANCELLED: 'Microsoft sign-in was cancelled.',

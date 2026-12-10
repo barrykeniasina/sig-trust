@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
+use App\Models\EmployeeCard;
+use App\Models\EmployeePhoto;
 use App\Models\User;
 use App\Services\Credentials\CredentialOfferService;
 use App\Services\Credentials\OfferRefused;
@@ -23,6 +25,10 @@ class PeopleController extends Controller
     public function employees()
     {
         $accounts = User::whereNotNull('employee_id')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
+        $photos = EmployeePhoto::whereNotNull('employee_id')->whereIn('status', ['approved', 'pending'])
+            ->get(['employee_id', 'status'])->groupBy('employee_id');
+        $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
+        $tz = config('attendance.timezone');
 
         return ['employees' => Employee::with('department')->orderBy('display_name')->get()->map(fn (Employee $e) => [
             'employee_id' => $e->employee_id,
@@ -33,6 +39,15 @@ class PeopleController extends Controller
             'email' => $e->email,
             'entra_linked' => $e->entra_object_id !== null,
             'account' => ($a = $accounts->get($e->employee_id)) ? ['username' => $a->username, 'auth_source' => $a->auth_source] : null,
+            'photo' => [
+                'approved' => (bool) $photos->get($e->employee_id)?->contains('status', 'approved'),
+                'pending' => (bool) $photos->get($e->employee_id)?->contains('status', 'pending'),
+            ],
+            'card' => ($c = $cards->get($e->employee_id)) ? [
+                'card_id' => $c->card_id,
+                'number' => $c->printedNumber(),
+                'expires_on' => $c->expires_at->setTimezone($tz)->format('Y-m-d'),
+            ] : null,
         ])];
     }
 

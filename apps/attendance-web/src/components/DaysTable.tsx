@@ -46,7 +46,7 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
                 {d.events.map((e) => (
                   <span key={e.id} className={`event event-${e.type.toLowerCase()}`} title={e.source}>
                     {e.type} {e.time}
-                    {e.source !== 'credential' && '*'}
+                    {e.source !== 'credential' && e.source !== 'card' && '*'}
                   </span>
                 ))}
               </td>

@@ -2,7 +2,7 @@ export interface DayEvent {
   id: string;
   type: 'IN' | 'OUT';
   time: string;
-  source: 'credential' | 'manual' | 'correction';
+  source: 'credential' | 'manual' | 'correction' | 'card';
 }
 
 export interface DaySummary {
@@ -34,6 +34,7 @@ export const FLAG_LABELS: Record<string, string> = {
   missing_in: 'Missing IN',
   repeated_in: 'Repeated IN',
   manual_or_corrected: 'Manual / corrected',
+  photo_check: 'Photo check',
 };
 
 export const STATUS_LABELS: Record<string, string> = {

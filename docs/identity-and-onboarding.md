@@ -22,7 +22,8 @@ sign-in and credential issuance.
 ## Self-registration
 
 1. The officer opens the sign-in page, chooses **Request an account**, and enters employee
-   number, name, email, department, username and password.
+   number, name, email, department, username and password, takes a photo of themselves
+   and agrees to its use (see Employee photos).
 2. HR or an administrator opens **People & credentials → Account requests**. The page
    shows whether the number is already known (and under which name) or unknown.
    **Check the person against HR records before approving**: approval lets them obtain
@@ -32,6 +33,36 @@ sign-in and credential issuance.
 
 Limits: 5 requests per hour per network address. Disable with
 `ATTENDANCE_SELF_REGISTRATION=false`.
+
+## Employee photos
+
+Needed for the face check when an officer clocks in with a printed QR card (design:
+`docs/qr-card-face-check-and-offline-kiosk.md`).
+
+- A photo sent with an account request is shown in **Account requests**. After approval
+  it is **To confirm**: HR opens **Photo → Review** in the employee list, compares it with
+  the officer in person, and confirms or rejects it.
+- HR can also **Take photo** (or **Retake**) for any active employee, for example staff
+  from the HR registry or Entra ID. A photo HR takes is approved at once and replaces the
+  earlier one.
+- Nobody can take or confirm their own photo. Officers cannot see photos.
+- Photos are re-encoded (metadata removed) and encrypted with `APP_KEY`: rotating the key
+  makes them unreadable. Rejected and replaced photos are deleted; the record of who did
+  what stays in the audit trail.
+- The browser needs camera permission. Without a camera, a photo file can be chosen.
+
+## Printed QR cards
+
+For officers who clock in without the wallet (design and token format:
+`docs/qr-card-face-check-and-offline-kiosk.md`). In **People & credentials → QR card**:
+
+- **Print card** needs an active employee with an approved photo. Nobody prints their own.
+- **Print** reprints the current card (same QR). **New** replaces it: the old card stops
+  working. **Cancel** a lost card with a reason. Kiosks refuse replaced and cancelled
+  cards, and cards of employees who are no longer active.
+- Print on card stock at 100 % scale (no "fit to page") and cut along the dashed border.
+- If the card key may have leaked: `php artisan sig:card-key-rotate` in the API container,
+  then cancel and reprint the affected cards.
 
 ## Microsoft Entra ID
 
@@ -124,4 +155,10 @@ redeems their credential with a software wallet and clocks them in at the kiosk,
 checks the refusal cases. It also runs `scripts/attendance/entra-selftest.php` in the API
 container: ID token validation (wrong audience, issuer, nonce, key, expiry, `alg:none`),
 directory sync and first-sign-in provisioning against a faked Microsoft, rolled back
-afterwards. A real tenant test is still needed once the app registration exists.
+afterwards. A real tenant test is still needed once the app registration exists. It also
+checks employee photos: registration without a photo or consent, invalid and tiny images,
+HR viewing, confirming, rejecting and taking photos, and the refusals for officers and
+inactive employees; and printed QR cards: no card without an approved photo, the token's
+contents, signature check with the published key, online check, tampering, reprint,
+replacement, cancellation and the kiosk refused list. It clears the API cache first to
+reset the registration rate limit.

@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CardClockIn;
+use App\Models\EmployeePhoto;
+use App\Services\Photos\PhotoStore;
+use App\Support\Audit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Card clock-ins whose photo check needs a person: the tablet's face check did not report
+ * a match (or its clock looked wrong). The reviewer compares the photo taken at the kiosk
+ * with the employee's approved photo. Accept keeps the attendance event; reject stops it
+ * counting. Supervisors see their department, HR everyone; nobody reviews their own.
+ */
+class CardReviewController extends Controller
+{
+    public function __construct(private PhotoStore $photos) {}
+
+    public function index(Request $request)
+    {
+        $status = $request->validate(['status' => 'nullable|in:needs_review,accepted,rejected'])['status'] ?? 'needs_review';
+        $tz = config('attendance.timezone');
+        $rows = $this->scoped($request)->with(['employee', 'terminal.site'])
+            ->where('review', $status)
+            ->orderBy($status === 'needs_review' ? 'occurred_at' : 'reviewed_at', $status === 'needs_review' ? 'asc' : 'desc')
+            ->limit(100)->get();
+        $withPhoto = EmployeePhoto::whereIn('employee_id', $rows->pluck('employee_id')->unique()->values())
+            ->where('status', 'approved')->pluck('employee_id')->flip();
+
+        return ['clock_ins' => $rows->map(fn (CardClockIn $c) => [
+            'id' => strtolower($c->id),
+            'employee_id' => $c->employee_id,
+            'display_name' => $c->employee?->display_name,
+            'event_type' => $c->event_type,
+            'occurred_at' => $c->occurred_at->copy()->setTimezone($tz)->format('Y-m-d H:i:s'),
+            'terminal' => $c->terminal?->name,
+            'site' => $c->terminal?->site?->name,
+            'card_id' => $c->card_id,
+            'recorded_offline' => $c->recorded_offline,
+            'face_result' => $c->face_result,
+            'face_score' => $c->face_score,
+            'clock_skew_seconds' => $c->clock_skew_seconds,
+            'has_reference_photo' => $withPhoto->has($c->employee_id),
+            'own' => $request->user()->employee_id === $c->employee_id,
+            'review' => $c->review,
+            'reviewed_by' => $c->reviewed_by,
+            'review_note' => $c->review_note,
+        ])];
+    }
+
+    /** The photo taken at the kiosk. */
+    public function photo(Request $request, string $id)
+    {
+        $row = $this->scoped($request)->findOrFail($id);
+
+        return PhotoStore::jpegResponse($this->photos->decrypt($row->photo));
+    }
+
+    /** The employee's approved photo, to compare with. */
+    public function reference(Request $request, string $id)
+    {
+        $row = $this->scoped($request)->findOrFail($id);
+        $photo = EmployeePhoto::where('employee_id', $row->employee_id)->where('status', 'approved')->first();
+
+        return $photo ? $this->photos->response($photo) : response()->json(['error' => 'NO_PHOTO'], 404);
+    }
+
+    public function decide(Request $request, string $id)
+    {
+        $data = $request->validate([
+            'decision' => 'required|in:accept,reject',
+            'note' => 'required_if:decision,reject|nullable|string|max:500',
+        ]);
+        $user = $request->user();
+        $who = Audit::actorFor($user);
+
+        return DB::transaction(function () use ($request, $id, $data, $user, $who) {
+            $row = $this->scoped($request)->lockForUpdate()->findOrFail($id);
+            if ($user->employee_id === $row->employee_id) {
+                return response()->json(['error' => 'SELF_ENTRY_NOT_ALLOWED'], 403);
+            }
+            if ($row->review !== 'needs_review') {
+                return response()->json(['error' => 'ALREADY_DECIDED'], 409);
+            }
+            $row->fill([
+                'review' => $data['decision'] === 'accept' ? 'accepted' : 'rejected',
+                'reviewed_by' => $who,
+                'reviewed_at' => now(),
+                'review_note' => $data['note'] ?? null,
+            ])->save();
+            Audit::record($who, 'card_clock.'.$row->review, 'card_clock:'.$row->id,
+                ['employee' => $row->employee_id, 'event' => $row->event_id]);
+
+            return ['review' => $row->review];
+        });
+    }
+
+    /** Rows this user may see: recorded clock-ins of employees in their scope. */
+    private function scoped(Request $request)
+    {
+        $scope = $request->user()->visibleEmployeeIds();
+
+        return CardClockIn::query()->where('outcome', 'recorded')
+            ->when($scope !== null, fn ($q) => $q->whereIn('employee_id', $scope ?: ['']));
+    }
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
+import QRCode from 'qrcode';
 
 interface Terminal {
   id: string;
@@ -89,6 +90,7 @@ export default function Admin() {
               <strong>Terminal token (shown once).</strong> Enter it on the kiosk at <code>/attendance/kiosk</code>. Only its hash is stored.
             </p>
             <code className="token">{newToken}</code>
+            <KioskAppSetup token={newToken} />
             <button className="link" onClick={() => setNewToken('')}>
               Hide
             </button>
@@ -416,5 +418,36 @@ function SharedFieldsSettings({ onError }: { onError: (m: string) => void }) {
         {saved && !changed && <span role="status"> Saved. New kiosk codes use these fields.</span>}
       </form>
     </section>
+  );
+}
+
+/**
+ * Setup code for the SIG Kiosk tablet app: it scans this to learn the server address and its
+ * terminal token. Shown once with the token. The address must be one the tablet can reach.
+ */
+function KioskAppSetup({ token }: { token: string }) {
+  const [server, setServer] = useState(() =>
+    window.location.hostname === 'localhost' ? 'https://trust-attendance.support-si.quest' : window.location.origin,
+  );
+  const [qr, setQr] = useState('');
+
+  useEffect(() => {
+    QRCode.toDataURL(JSON.stringify({ sigkiosk: 1, server: server.replace(/\/+$/, ''), token }), {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 320,
+    }).then(setQr);
+  }, [server, token]);
+
+  return (
+    <details>
+      <summary>Set up the SIG Kiosk tablet app</summary>
+      <label>
+        Server address the tablet uses
+        <input value={server} onChange={(e) => setServer(e.target.value)} />
+      </label>
+      {qr && <img src={qr} alt="Kiosk app setup code" className="setup-qr" />}
+      <p className="hint">In the app, choose <strong>Scan setup code</strong>. This code contains the terminal token: do not share it.</p>
+    </details>
   );
 }

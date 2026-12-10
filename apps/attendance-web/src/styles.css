@@ -195,3 +195,46 @@ label.checkbox {
   font-weight: normal;
   margin: 0.35rem 0;
 }
+
+/* Employee photos: camera capture, thumbnails and the HR photo panel */
+.camera { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+.camera-live { position: relative; }
+.camera-frame { width: 16rem; height: 16rem; object-fit: cover; border-radius: 8px; background: #eef1f4; display: block; }
+.camera-frame.mirrored { transform: scaleX(-1); }
+.camera-placeholder { display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; color: var(--muted); font-size: 0.9rem; }
+.camera-guide { position: absolute; inset: 12% 22% 8%; border: 3px dashed rgba(255, 255, 255, 0.85); border-radius: 50%; pointer-events: none; }
+.camera-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.file-fallback { font-weight: normal; font-size: 0.85rem; color: var(--muted); }
+.file-fallback input { display: block; margin-top: 0.2rem; }
+.thumb { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; background: #eef1f4; display: block; }
+.photo-panel { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; background: #fff; }
+.photo-compare { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }
+.photo-compare figure { margin: 0; }
+.photo-compare figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 0.3rem; }
+
+/* Printed QR card: ID-1 size (85.6 x 54 mm) */
+.print-card {
+  width: 85.6mm; height: 54mm; box-sizing: border-box; border: 0.3mm dashed #9aa4b2; border-radius: 3mm;
+  background: #fff; color: #111; overflow: hidden; display: flex; flex-direction: column; font-size: 2.6mm; line-height: 1.25;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact; margin: 0.5rem 0 1rem;
+}
+.print-card-band { background: var(--navy); color: #fff; height: 9mm; display: flex; align-items: center; gap: 2mm; padding: 0 3mm; flex: none; }
+.print-card-band img { height: 6.5mm; width: auto; background: #fff; border-radius: 1mm; padding: 0.3mm; }
+.print-card-band div { display: flex; flex-direction: column; }
+.print-card-band strong { font-size: 3mm; letter-spacing: 0.1mm; }
+.print-card-band span { font-size: 2.1mm; opacity: 0.9; }
+.print-card-body { flex: 1; display: grid; grid-template-columns: 20mm 1fr 30mm; gap: 2mm; padding: 2mm 3mm 0; align-items: start; }
+.print-card-photo { width: 20mm; height: 25mm; object-fit: cover; border-radius: 1mm; background: #eef1f4; }
+.print-card-details { display: flex; flex-direction: column; gap: 0.6mm; min-width: 0; overflow-wrap: anywhere; }
+.print-card-name { font-size: 3.2mm; color: var(--navy); }
+.print-card-qr { width: 30mm; height: 30mm; image-rendering: pixelated; }
+.print-card-foot { display: flex; justify-content: space-between; padding: 0 3mm 1.6mm; font-size: 2.1mm; color: #333; flex: none; }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-card, .print-card * { visibility: visible; }
+  .print-card { position: fixed; left: 0; top: 0; margin: 0; }
+  @page { margin: 8mm; }
+}
+.review-photo { width: 7rem; height: 7rem; object-fit: cover; border-radius: 6px; background: #eef1f4; display: block; }
+.setup-qr { width: 14rem; height: 14rem; display: block; margin: 0.5rem 0; background: #fff; }

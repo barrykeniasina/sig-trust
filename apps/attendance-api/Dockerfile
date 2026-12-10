@@ -16,6 +16,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg ca-c
     && pecl install sqlsrv-${SQLSRV_VERSION} pdo_sqlsrv-${SQLSRV_VERSION} \
     && docker-php-ext-enable sqlsrv pdo_sqlsrv opcache \
     && apt-get purge -y gnupg unixodbc-dev && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* /tmp/pear
+# GD (JPEG/PNG) for employee photos: every upload is decoded and re-encoded, which checks it
+# is a real image and drops metadata such as the phone's GPS position.
+RUN apt-get update && apt-get install -y --no-install-recommends libjpeg62-turbo-dev libpng-dev \
+    && docker-php-ext-configure gd --with-jpeg && docker-php-ext-install -j"$(nproc)" gd \
+    && apt-mark manual libjpeg62-turbo libpng16-16 \
+    && apt-get purge -y libjpeg62-turbo-dev libpng-dev && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-sig.ini
 COPY docker/fpm.conf /usr/local/etc/php-fpm.d/zz-sig.conf

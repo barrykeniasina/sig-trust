@@ -20,6 +20,9 @@ class DailySummaryService
 {
     public const MAX_DAYS = 62;
 
+    /** Event IDs of card clock-ins still waiting for a photo check (set by summarise()). */
+    private array $awaitingReview = [];
+
     /**
      * @param  list<string>|null  $employeeIds  null = all employees
      * @return list<array<string, mixed>>
@@ -51,6 +54,13 @@ class DailySummaryService
             ->orderBy('occurred_at')
             ->get()
             ->groupBy(fn ($e) => $e->employee_id.'|'.$e->occurred_at->copy()->setTimezone($tz)->toDateString());
+
+        // Card clock-ins whose photo check is still open: the day needs review.
+        // (By date range, not by event ID: SQL Server allows at most 2100 parameters.)
+        $this->awaitingReview = DB::table('card_clock_ins')->where('review', 'needs_review')
+            ->where('occurred_at', '>=', $from->copy()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->pluck('event_id')->filter()->flip()->all();
 
         $leave = LeaveRecord::whereIn('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
@@ -133,7 +143,10 @@ class DailySummaryService
             }
         }
 
-        $manual = collect($events)->contains(fn ($e) => $e->source !== 'credential');
+        $manual = collect($events)->contains(fn ($e) => ! in_array($e->source, ['credential', 'card'], true));
+        if (collect($events)->contains(fn ($e) => isset($this->awaitingReview[$e->id]))) {
+            $flags['photo_check'] = true;
+        }
         if ($manual) {
             $flags['manual_or_corrected'] = true;
         }

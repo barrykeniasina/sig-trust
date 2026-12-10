@@ -63,6 +63,7 @@ export default function Corrections() {
       <h1>{user.role === 'officer' ? 'My correction requests' : 'Correction requests'}</h1>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
+      {(user.role === 'supervisor' || user.role === 'hr') && <CardReviews />}
       <div className="toolbar">
         <label>
           Show
@@ -142,5 +143,165 @@ export default function Corrections() {
         </div>
       )}
     </>
+  );
+}
+
+interface CardClockIn {
+  id: string;
+  employee_id: string;
+  display_name: string | null;
+  event_type: 'IN' | 'OUT';
+  occurred_at: string;
+  terminal: string | null;
+  site: string | null;
+  card_id: string | null;
+  recorded_offline: boolean;
+  face_result: 'not_checked' | 'match' | 'no_match' | 'no_face';
+  face_score: number | null;
+  clock_skew_seconds: number | null;
+  has_reference_photo: boolean;
+  own: boolean;
+  review: string;
+  reviewed_by: string | null;
+  review_note: string | null;
+}
+
+const FACE: Record<string, string> = {
+  not_checked: 'Not checked by the kiosk',
+  match: 'Kiosk: match',
+  no_match: 'Kiosk: no match',
+  no_face: 'Kiosk: no face found',
+};
+
+const REVIEW_BASE = '/attendance/api/v1/card-reviews';
+
+/**
+ * Card clock-ins whose photo check needs a person. The clock-in already counts; rejecting
+ * it (not them, or someone else's card) stops it counting.
+ */
+function CardReviews() {
+  const [items, setItems] = useState<CardClockIn[]>([]);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setItems((await api<{ clock_ins: CardClockIn[] }>('/card-reviews')).clock_ins);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function decide(c: CardClockIn, decision: 'accept' | 'reject') {
+    let note: string | null = null;
+    if (decision === 'reject') {
+      note = window.prompt(`Why is this not ${c.display_name}? (shown in the audit trail)`);
+      if (!note) return;
+    }
+    setBusy(c.id);
+    setError('');
+    setMessage('');
+    try {
+      await api(`/card-reviews/${c.id}/decision`, { method: 'POST', body: { decision, note } });
+      setMessage(decision === 'accept' ? `${c.display_name}: ${c.event_type} at ${c.occurred_at} kept.` : `${c.display_name}: ${c.event_type} at ${c.occurred_at} no longer counts.`);
+      load();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>
+        Card clock-ins: photo check {items.length > 0 && <span className="badge">{items.length} waiting</span>}
+      </h2>
+      <p className="hint">
+        Clock-ins with a printed QR card where the kiosk could not confirm the face. They already count. Compare the photo taken at
+        the kiosk with the approved photo: <strong>Same person</strong> keeps it, <strong>Not them</strong> stops it counting.
+      </p>
+      <Notice kind="error">{error}</Notice>
+      <Notice kind="success">{message}</Notice>
+      {items.length === 0 ? (
+        <p className="muted">Nothing to check.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Clock-in</th>
+                <th scope="col">At the kiosk</th>
+                <th scope="col">Approved photo</th>
+                <th scope="col">Details</th>
+                <th scope="col">Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    {c.display_name}
+                    <br />
+                    <small>{c.employee_id}</small>
+                    <br />
+                    <strong>{c.event_type}</strong> {c.occurred_at}
+                  </td>
+                  <td>
+                    <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Photo taken at the kiosk" loading="lazy" />
+                  </td>
+                  <td>
+                    {c.has_reference_photo ? (
+                      <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/reference-photo`} alt="Approved photo" loading="lazy" />
+                    ) : (
+                      <small>No approved photo</small>
+                    )}
+                  </td>
+                  <td>
+                    <small>
+                      {c.terminal} ({c.site})
+                      <br />
+                      {FACE[c.face_result]}
+                      {c.face_score !== null && ` (${Math.round(c.face_score * 100)}%)`}
+                      {c.recorded_offline && (
+                        <>
+                          <br />
+                          Recorded offline
+                        </>
+                      )}
+                      {c.clock_skew_seconds !== null && Math.abs(c.clock_skew_seconds) > 300 && (
+                        <>
+                          <br />
+                          <strong>Kiosk clock was {Math.round(c.clock_skew_seconds / 60)} min off</strong>
+                        </>
+                      )}
+                    </small>
+                  </td>
+                  <td>
+                    {c.own ? (
+                      <small>Your own clock-in: another reviewer must check it.</small>
+                    ) : (
+                      <div className="actions">
+                        <button className="primary small" disabled={!!busy} onClick={() => decide(c, 'accept')}>
+                          Same person
+                        </button>
+                        <button className="danger small" disabled={!!busy} onClick={() => decide(c, 'reject')}>
+                          Not them
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

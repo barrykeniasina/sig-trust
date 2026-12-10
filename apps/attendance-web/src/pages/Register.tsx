@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
+import CameraCapture from '../components/CameraCapture';
 import { LOGO_URL } from '../branding';
 
 const EMPTY = {
@@ -13,6 +14,7 @@ const EMPTY = {
   username: '',
   password: '',
   password_confirmation: '',
+  photo: '',
 };
 
 /** Self-registration: the request is checked and approved by HR before the account works. */
@@ -23,6 +25,7 @@ export default function Register() {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
   const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
   useEffect(() => {
@@ -39,9 +42,13 @@ export default function Register() {
       setErrors({ password_confirmation: ['The passwords do not match.'] });
       return;
     }
+    if (!form.photo) {
+      setErrors({ photo: ['Take a photo of yourself.'] });
+      return;
+    }
     setBusy(true);
     try {
-      await api('/registrations', { method: 'POST', body: { ...form, department_id: Number(form.department_id) } });
+      await api('/registrations', { method: 'POST', body: { ...form, department_id: Number(form.department_id), photo_consent: consent } });
       setDone(true);
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setErrors(e.fields);
@@ -68,7 +75,8 @@ export default function Register() {
           <>
             <Notice kind="success">
               Your request was sent. HR will check it against your employee record. Once it is approved you can sign in with the
-              username and password you chose, and get your SIG Employee Credential for the wallet.
+              username and password you chose, and get your SIG Employee Credential for the wallet. HR will also check your photo
+              with you in person before printing your QR card.
             </Notice>
             <p className="login-links">
               <Link to="/">Back to sign-in</Link>
@@ -126,6 +134,19 @@ export default function Register() {
               <input type="password" value={form.password_confirmation} onChange={set('password_confirmation')} required minLength={12} autoComplete="new-password" />
               {fieldError('password_confirmation')}
             </label>
+            <fieldset>
+              <legend>Your photo</legend>
+              <p className="hint">
+                Used only to check that it is you when you clock in with a printed QR card. HR will compare it with you in person.
+              </p>
+              <CameraCapture value={form.photo} onChange={(photo) => setForm({ ...form, photo })} />
+              {fieldError('photo')}
+              <label className="checkbox">
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
+                I agree that SIG may keep this photo and use it to confirm my identity when I record attendance.
+              </label>
+              {fieldError('photo_consent')}
+            </fieldset>
             <button type="submit" className="primary" disabled={busy}>
               {busy ? 'Sending…' : 'Send request'}
             </button>

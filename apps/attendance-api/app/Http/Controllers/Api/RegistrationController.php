@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
+use App\Models\EmployeePhoto;
 use App\Models\RegistrationRequest;
 use App\Models\User;
+use App\Services\Photos\PhotoStore;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,9 +18,15 @@ use Illuminate\Validation\Rule;
  * Self-registration for officers without an Entra ID account. A request creates
  * nothing usable: HR or an administrator checks the person against HR records and
  * approves it, which creates (or links) the employee record and an officer account.
+ *
+ * The request carries a photo of the officer, taken with consent. Approving the request
+ * attaches it to the employee as "pending": HR confirms it in person later (PhotoController).
+ * Rejecting the request deletes the image.
  */
 class RegistrationController extends Controller
 {
+    public function __construct(private PhotoStore $photos) {}
+
     public function store(Request $request)
     {
         if (! config('attendance.self_registration')) {
@@ -36,23 +44,40 @@ class RegistrationController extends Controller
             'department_id' => 'required|integer|exists:departments,id',
             'organisation' => 'nullable|string|max:200',
             'division' => 'nullable|string|max:200',
+            'photo' => 'required|string',
+            'photo_consent' => 'accepted',
         ], [
             'username.unique' => 'That username is not available.',
             'employee_id.regex' => 'Use letters, numbers, dot, dash or underscore only.',
+            'photo.required' => 'Take a photo of yourself.',
+            'photo_consent.accepted' => 'Agree to the use of your photo to continue.',
         ]);
-        $registration = RegistrationRequest::create([
-            'employee_id' => $data['employee_id'],
-            'display_name' => $data['display_name'],
-            'email' => $data['email'],
-            'username' => $data['username'],
-            'password_hash' => Hash::make($data['password']),
-            'department_id' => $data['department_id'],
-            'organisation' => ($data['organisation'] ?? null) ?: config('attendance.credential.default_organisation'),
-            'division' => $data['division'] ?? '',
-            'status' => 'pending',
-            'ip_address' => $request->ip(),
-        ]);
-        Audit::record('anonymous', 'registration.requested', 'registration:'.$registration->id, ['employee' => $data['employee_id']]);
+        $jpeg = $this->photos->normalise($data['photo']);
+        $registration = DB::transaction(function () use ($data, $jpeg, $request) {
+            $registration = RegistrationRequest::create([
+                'employee_id' => $data['employee_id'],
+                'display_name' => $data['display_name'],
+                'email' => $data['email'],
+                'username' => $data['username'],
+                'password_hash' => Hash::make($data['password']),
+                'department_id' => $data['department_id'],
+                'organisation' => ($data['organisation'] ?? null) ?: config('attendance.credential.default_organisation'),
+                'division' => $data['division'] ?? '',
+                'status' => 'pending',
+                'ip_address' => $request->ip(),
+            ]);
+            EmployeePhoto::create($this->photos->attributes($jpeg) + [
+                'registration_request_id' => $registration->id,
+                'status' => 'pending',
+                'source' => 'self_registration',
+                'captured_by' => 'registration:'.$registration->id,
+                'captured_at' => now(),
+            ]);
+
+            return $registration;
+        });
+        Audit::record('anonymous', 'registration.requested', 'registration:'.$registration->id,
+            ['employee' => $data['employee_id'], 'photo' => true, 'photo_consent' => true]);
 
         return response()->json(['status' => 'pending'], 201);
     }
@@ -70,8 +95,10 @@ class RegistrationController extends Controller
             ->orderByDesc('created_at')->limit(100)->get();
         $employees = Employee::whereIn('employee_id', $rows->pluck('employee_id'))->get()->keyBy('employee_id');
         $linked = User::whereIn('employee_id', $rows->pluck('employee_id'))->pluck('employee_id')->flip();
+        $photos = EmployeePhoto::whereIn('registration_request_id', $rows->pluck('id'))->whereNotNull('image')
+            ->pluck('registration_request_id')->flip();
 
-        return ['registrations' => $rows->map(function (RegistrationRequest $r) use ($employees, $linked) {
+        return ['registrations' => $rows->map(function (RegistrationRequest $r) use ($employees, $linked, $photos) {
             $match = $employees->get($r->employee_id);
 
             return [
@@ -94,6 +121,7 @@ class RegistrationController extends Controller
                     'employment_status' => $match->employment_status,
                 ] : null,
                 'employee_has_account' => $linked->has($r->employee_id),
+                'has_photo' => $photos->has($r->id),
             ];
         })];
     }
@@ -148,6 +176,13 @@ class RegistrationController extends Controller
                 ]);
                 Audit::record(Audit::actorFor($actor), 'user.created', 'user:'.$user->username,
                     ['role' => 'officer', 'via' => 'registration:'.$registration->id, 'new_employee' => ! $employee]);
+                // The photo now belongs to the employee, still pending HR's in-person check.
+                EmployeePhoto::where('registration_request_id', $registration->id)->where('status', 'pending')
+                    ->update(['employee_id' => $registration->employee_id]);
+            } else {
+                foreach (EmployeePhoto::where('registration_request_id', $registration->id)->get() as $photo) {
+                    PhotoStore::discard($photo, 'rejected', Audit::actorFor($actor), 'Registration rejected');
+                }
             }
             $registration->fill([
                 'status' => $data['decision'] === 'approve' ? 'approved' : 'rejected',

@@ -53,6 +53,11 @@ return [
         'self_service' => filter_var(env('ATTENDANCE_CREDENTIAL_SELF_SERVICE', true), FILTER_VALIDATE_BOOL),
     ],
 
+    // Printed QR cards (docs/qr-card-face-check-and-offline-kiosk.md): days a card stays valid.
+    'card' => [
+        'validity_days' => (int) env('ATTENDANCE_CARD_VALIDITY_DAYS', 730),
+    ],
+
     // Self-registration: officers request an account, HR or an administrator approves it.
     'self_registration' => filter_var(env('ATTENDANCE_SELF_REGISTRATION', true), FILTER_VALIDATE_BOOL),
 

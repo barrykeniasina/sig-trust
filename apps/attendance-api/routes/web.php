@@ -3,9 +3,12 @@
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CardController;
+use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
 use App\Http\Controllers\Api\PeopleController;
+use App\Http\Controllers\Api\PhotoController;
 use App\Http\Controllers\Api\RegistrationController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +37,11 @@ Route::prefix('attendance/api')->group(function () {
             Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
         });
         Route::middleware('role:supervisor,hr')->group(function () {
+            // Card clock-ins whose photo check needs a person.
+            Route::get('/card-reviews', [CardReviewController::class, 'index']);
+            Route::get('/card-reviews/{id}/photo', [CardReviewController::class, 'photo'])->whereUuid('id');
+            Route::get('/card-reviews/{id}/reference-photo', [CardReviewController::class, 'reference'])->whereUuid('id');
+            Route::post('/card-reviews/{id}/decision', [CardReviewController::class, 'decide'])->whereUuid('id');
             Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
             Route::post('/manual-events', [AttendanceController::class, 'storeManual']);
         });
@@ -51,6 +59,18 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])
                 ->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             Route::get('/registrations', [RegistrationController::class, 'index']);
+            Route::get('/registrations/{id}/photo', [PhotoController::class, 'registration'])->whereNumber('id');
+            // Employee photos for the face check at the kiosk (HR takes or confirms them in person).
+            Route::get('/people/{employeeId}/photo', [PhotoController::class, 'show'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::post('/people/{employeeId}/photo', [PhotoController::class, 'capture'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::post('/people/{employeeId}/photo/decision', [PhotoController::class, 'decide'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            // Printed QR cards.
+            Route::get('/people/{employeeId}/cards', [CardController::class, 'index'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::post('/people/{employeeId}/cards', [CardController::class, 'store'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
+                ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
+            Route::post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
+                ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
             Route::post('/registrations/{id}/decision', [RegistrationController::class, 'decide'])->whereNumber('id');
             Route::get('/entra/status', [PeopleController::class, 'entraStatus']);
             Route::post('/entra/sync', [PeopleController::class, 'entraSync']);

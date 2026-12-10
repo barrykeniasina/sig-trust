@@ -31,9 +31,14 @@ class AttendanceEvent extends Model
         return $this->belongsTo(Site::class);
     }
 
-    /** Events that have not been voided by an approved correction. */
+    /**
+     * Events that count: not voided by an approved correction, and not a card clock-in that
+     * HR rejected after the photo check (only the clock-in that created the event voids it).
+     */
     public function scopeEffective($query)
     {
-        return $query->whereNotIn('id', fn ($q) => $q->select('event_id')->from('attendance_event_voids'));
+        return $query->whereNotIn('id', fn ($q) => $q->select('event_id')->from('attendance_event_voids'))
+            ->whereNotIn('id', fn ($q) => $q->select('event_id')->from('card_clock_ins')
+                ->where('outcome', 'recorded')->where('review', 'rejected')->whereNotNull('event_id'));
     }
 }
