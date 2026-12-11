@@ -23,16 +23,22 @@ class OrganisationController extends Controller
 {
     public function __construct(private readonly OrgStructure $org) {}
 
-    /** GET /org: every unit with its staff count and supervisors, plus the lists the forms need. */
-    public function index()
+    /**
+     * GET /org: the units within the user's scope (HR and administrators: their ministry or
+     * division and everything below it) with staff counts and supervisors, plus the lists the
+     * forms need, and how many staff are not yet placed in any unit.
+     */
+    public function index(Request $request)
     {
+        $user = $request->user();
+        $units = $user->unitIds();
         $staff = Employee::where('employment_status', 'active')->whereNotNull('department_id')
             ->select('department_id', DB::raw('count(*) as n'))->groupBy('department_id')->pluck('n', 'department_id');
         $supervisors = User::whereIn('role', \App\Models\Role::where('scope', 'team')->pluck('code')->all() ?: [''])->where('active', true)->whereNotNull('department_id')
             ->orderBy('display_name')->get(['department_id', 'display_name', 'username'])->groupBy('department_id');
 
         return [
-            'units' => $this->org->units()->sortBy('name')->values()->map(fn (Department $d) => [
+            'units' => $this->org->units()->when($units !== null, fn ($c) => $c->only($units))->sortBy('name')->values()->map(fn (Department $d) => [
                 'id' => $d->id,
                 'name' => $d->name,
                 'code' => $d->code,
@@ -48,12 +54,20 @@ class OrganisationController extends Controller
             'schedules' => Shift::orderBy('name')->get()->map->toPublic(),
             'provinces' => Department::PROVINCES,
             'kinds' => Department::KINDS,
+            'unplaced' => $user->seesUnplaced()
+                ? Employee::where('employment_status', 'active')->whereNull('department_id')->count() : 0,
+            // The units at the top of what this user manages (null: the whole tree).
+            'roots' => $units === null ? null : array_values(array_filter($units, fn ($id) => ! in_array($this->org->units()->get($id)?->parent_id, $units, true))),
         ];
     }
 
     public function storeUnit(Request $request)
     {
         $data = $this->validateUnit($request);
+        // Ministries and other top-level units: super administrator only.
+        if (! $request->user()->coversUnit($data['parent_id'] ?? null)) {
+            return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
+        }
         $unit = Department::create($data);
         $this->org->forget();
         Audit::record(Audit::actorFor($request->user()), 'org.unit_created', 'unit:'.$unit->id, ['name' => $unit->name]);
@@ -64,7 +78,18 @@ class OrganisationController extends Controller
     public function updateUnit(Request $request, int $id)
     {
         $unit = Department::findOrFail($id);
+        $user = $request->user();
+        if (! $user->coversUnit($unit->id)) {
+            return response()->json(['error' => 'NOT_FOUND'], 404);
+        }
         $data = $this->validateUnit($request, $unit);
+        // Within an organisation units move only inside it; the organisation's own top unit
+        // stays where the super administrator put it.
+        $parent = $data['parent_id'] ?? null;
+        if ($user->unitIds() !== null && $parent !== $unit->parent_id
+            && ($unit->id === $user->department_id || ! $user->coversUnit($parent))) {
+            return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
+        }
         if ($this->org->wouldLoop($unit->id, $data['parent_id'] ?? null)) {
             return response()->json(['error' => 'UNIT_LOOP'], 422);
         }
@@ -90,6 +115,10 @@ class OrganisationController extends Controller
     public function staff(Request $request)
     {
         $data = $request->validate(['unit_id' => 'nullable|integer', 'include_inactive' => 'nullable|boolean']);
+        $user = $request->user();
+        if (isset($data['unit_id']) ? ! $user->coversUnit((int) $data['unit_id']) : ! $user->seesUnplaced()) {
+            return response()->json(['error' => 'NOT_FOUND'], 404);
+        }
         $today = Carbon::now(config('attendance.timezone'))->toDateString();
         $people = Employee::with('supervisor')
             ->when(isset($data['unit_id']), fn ($q) => $q->where('department_id', $data['unit_id']), fn ($q) => $q->whereNull('department_id'))
@@ -97,11 +126,11 @@ class OrganisationController extends Controller
             ->orderBy('display_name')->get();
         $ids = $people->pluck('employee_id')->map(fn ($id) => (string) $id)->all();
         $calendar = WorkCalendar::for($ids, $today, $today);
-        $own = $ids ? DB::table('shift_assignments')->whereIn('employee_id', $ids)
+        $own = $ids ? DB::table('shift_assignments')->whereInList('employee_id', $ids)
             ->where('effective_from', '<=', $today)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $today))
             ->get()->keyBy(fn ($a) => (string) $a->employee_id) : collect();
-        $next = $ids ? DB::table('shift_assignments')->whereIn('employee_id', $ids)->where('effective_from', '>', $today)
+        $next = $ids ? DB::table('shift_assignments')->whereInList('employee_id', $ids)->where('effective_from', '>', $today)
             ->orderBy('effective_from')->get()->groupBy(fn ($a) => (string) $a->employee_id) : collect();
         $schedules = Shift::all()->keyBy('id');
 
@@ -150,8 +179,20 @@ class OrganisationController extends Controller
         if ($actor->employee_id !== null && (string) $actor->employee_id === (string) $employee->employee_id) {
             return response()->json(['error' => 'OWN_RECORD_NOT_ALLOWED'], 403);
         }
-        if (array_key_exists('unit_id', $data) && $data['unit_id'] !== $employee->department_id && $employee->unitFromSource()) {
+        if (array_key_exists('unit_id', $data) && $data['unit_id'] !== $employee->department_id
+            && $employee->department_id !== null && $employee->unitFromSource()) {
             return response()->json(['error' => 'UNIT_FROM_SOURCE', 'source' => $employee->source], 409);
+        }
+        // New staff go into a unit of the user's organisation; moving someone out of it
+        // (unit null) hands them back to the not-placed list for another ministry to take on.
+        if (! empty($data['unit_id']) && ! $actor->coversUnit((int) $data['unit_id'])) {
+            return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
+        }
+        if ($employee->department_id === null && empty($data['unit_id']) && ! $actor->coversEmployee((string) $employee->employee_id)) {
+            return response()->json(['error' => 'PLACE_IN_A_UNIT_FIRST'], 422);
+        }
+        if (! empty($data['supervisor_id']) && ! $actor->coversEmployee((string) $data['supervisor_id'])) {
+            return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
         }
         if (! empty($data['supervisor_id']) && $this->org->supervisorWouldLoop((string) $employee->employee_id, (string) $data['supervisor_id'])) {
             return response()->json(['error' => 'SUPERVISOR_LOOP'], 422);

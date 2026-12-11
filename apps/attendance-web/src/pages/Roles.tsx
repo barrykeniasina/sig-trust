@@ -30,7 +30,8 @@ const ACTIONS: { key: Action; label: string }[] = [
 const SCOPE_LABEL: Record<Scope, string> = {
   own: 'Own records only',
   team: 'Their unit, units below it, and people who report to them',
-  all: 'Everyone',
+  organisation: 'Their ministry, division or unit and everything below it',
+  all: 'Everyone (super administrator, auditor)',
 };
 
 /** Roles: each one's scope and Create / Read / Update / Delete for every module. */
@@ -73,7 +74,7 @@ export default function Roles() {
     setError('');
   }
 
-  const isLocked = (module: string, action: Action) => draft?.code === 'admin' && (locked[module] ?? []).includes(action);
+  const isLocked = (module: string, action: Action) => draft?.code === 'super_admin' && (locked[module] ?? []).includes(action);
   const has = (module: string, action: Action) => draft?.grants[module]?.includes(action) ?? false;
   function toggle(module: string, action: Action) {
     if (!draft || isLocked(module, action)) return;
@@ -248,7 +249,7 @@ export default function Roles() {
               </label>
               <label>
                 Scope
-                <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as Scope })} disabled={!canEdit || draft.code === 'admin'}>
+                <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as Scope })} disabled={!canEdit || draft.code === 'super_admin'}>
                   {(Object.keys(SCOPE_LABEL) as Scope[]).map((s) => (
                     <option key={s} value={s}>
                       {SCOPE_LABEL[s]}
@@ -306,7 +307,7 @@ export default function Roles() {
                                       onChange={() => toggle(m.key, a.key)}
                                       aria-label={`${draft.name}: ${a.label} — ${m.actions[a.key]}`}
                                     />
-                                    {isLocked(m.key, a.key) && <Lock size={11} aria-label="always on for administrators" />}
+                                    {isLocked(m.key, a.key) && <Lock size={11} aria-label="always on for the super administrator" />}
                                   </label>
                                 ) : (
                                   <span className="muted" aria-label="does not apply">

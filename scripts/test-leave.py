@@ -47,13 +47,16 @@ def submit(portal, type_id, start, end, reason='Test leave'):
 
 
 def main():
-    hr = Portal('hr1', PASSWORD)
     admin = Portal('admin', ENV['ATTENDANCE_ADMIN_PASSWORD'])
+    # HR of the test ministry (assigned by the super administrator).
+    hr = t.test_hr(admin)
     check('HR signed in', hr.status == 200, hr.status)
 
-    # Setup: two units (one with a supervisor account), two officers with accounts, a second HR officer.
-    with_sup = unit_id(hr, 'TEST Leave Unit', {'kind': 'unit'})
-    no_sup = unit_id(hr, 'TEST Leave Unit B', {'kind': 'unit'})
+    # Setup: two units in the test ministry (one with a supervisor account), two officers
+    # with accounts, a second HR officer of the same ministry.
+    ministry = t.test_ministry(admin)
+    with_sup = t.ensure_unit_as(admin, 'TEST Leave Unit', {'kind': 'unit', 'parent_id': ministry})
+    no_sup = t.ensure_unit_as(admin, 'TEST Leave Unit B', {'kind': 'unit', 'parent_id': ministry})
     status, ref = hr.call('GET', '/reference')
     known = {e['employee_id'] for e in ref['employees']}
     for (number, name), unit in zip(PEOPLE.items(), [with_sup, no_sup]):
@@ -66,13 +69,17 @@ def main():
         ('test-lv-officer', {'display_name': 'Test Leave Officer', 'role': 'officer', 'employee_id': 'SIG-LVT-001'}),
         ('test-lv-officer2', {'display_name': 'Test Leave Officer Two', 'role': 'officer', 'employee_id': 'SIG-LVT-002'}),
         ('test-lv-sup', {'display_name': 'Test Leave Supervisor', 'role': 'supervisor', 'department_id': with_sup}),
-        ('test-lv-hr2', {'display_name': 'Test Second HR Officer', 'role': 'hr'}),
     ]:
         if username not in names:
             status, out = admin.call('POST', '/users', {'username': username, 'password': PASSWORD, **body})
             check(f'account {username} created', status == 201, f'{status} {out}')
     officer, officer2 = Portal('test-lv-officer', PASSWORD), Portal('test-lv-officer2', PASSWORD)
-    sup, hr2 = Portal('test-lv-sup', PASSWORD), Portal('test-lv-hr2', PASSWORD)
+    sup = Portal('test-lv-sup', PASSWORD)
+    hr2 = t.ensure_account(admin, 'test-lv-hr2', {'display_name': 'Test Second HR Officer', 'role': 'hr', 'department_id': ministry}, PASSWORD)
+    hr1 = Portal('hr1', PASSWORD)
+    status, out = hr1.call('PUT', '/leave/balances', {'employee_id': 'SIG-LVT-001', 'leave_type_id': 1, 'year': YEAR,
+                                                      'entitled_days': 1, 'adjusted_days': 0, 'note': 'Other ministry'})
+    check("HR of another ministry cannot set this ministry's balances (404)", status == 404, f'{status} {out}')
 
     # Clean slate: cancel earlier test leave in 2027.
     status, body = hr.call('GET', f'/leave-requests?status=all&year={YEAR}')
@@ -215,12 +222,14 @@ def main():
     row = next((p for p in body.get('people', []) if p['employee_id'] == 'SIG-LVT-001'), None)
     check('HR balance list shows entitlement and taken', row and row['balances'][str(annual['id'])]['taken'] == 2, row)
     status, out = hr.call('PUT', f'/leave/types/{annual["id"]}', {**original_annual, 'max_carry_over': 5})
+    check('leave types are system-wide: HR cannot change them (403)', status == 403, f'{status} {out}')
+    status, out = admin.call('PUT', f'/leave/types/{annual["id"]}', {**original_annual, 'max_carry_over': 5})
     check('HR sets the carry-over limit', status == 200, f'{status} {out}')
     status, out = hr.call('POST', '/leave/carry-over', {'year': YEAR + 1})
     check('year-end carry-over runs', status == 200 and out.get('balances', 0) >= 2, f'{status} {out}')
     balance, _ = annual_balance(officer, YEAR + 1)
     check('18 unused days carry over as 5 (the limit)', balance.get('carried_over') == 5, balance)
-    status, out = hr.call('PUT', f'/leave/types/{annual["id"]}', original_annual)
+    status, out = admin.call('PUT', f'/leave/types/{annual["id"]}', original_annual)
     check('annual leave settings restored', status == 200, f'{status} {out}')
 
     status, body = admin.call('GET', '/audit?action=leave.')

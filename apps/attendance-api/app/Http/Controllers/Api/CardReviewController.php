@@ -156,9 +156,8 @@ class CardReviewController extends Controller
     /** Rows this user may see: recorded clock-ins of employees in their scope. */
     private function scoped(Request $request)
     {
-        $scope = $request->user()->visibleEmployeeIds();
 
         return CardClockIn::query()->where('outcome', 'recorded')
-            ->when($scope !== null, fn ($q) => $q->whereIn('employee_id', $scope ?: ['']));
+            ->tap(fn ($q) => $request->user()->limitToVisible($q));
     }
 }

@@ -42,7 +42,7 @@ export default function Reports() {
 
   return (
     <>
-      <h1>{user.scope === 'team' ? `Team attendance${user.department ? ` — ${user.department}` : ''}` : 'Attendance reports'}</h1>
+      <h1>{user.scope === 'team' || user.scope === 'organisation' ? `${user.scope === 'team' ? 'Team' : 'Organisation'} attendance${user.department ? ` — ${user.department}` : ''}` : 'Attendance reports'}</h1>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">
         <label>

@@ -131,7 +131,7 @@ function Approvals() {
                 maxLength={1000}
               />
               <button type="button" className="small primary" onClick={() => decide(r, 'approve')}>
-                Approve{r.step === 'supervisor' && user.scope === 'all' ? ' (for supervisor)' : ''}
+                Approve{r.step === 'supervisor' && user.scope !== 'team' ? ' (for supervisor)' : ''}
               </button>
               <button type="button" className="small danger" onClick={() => decide(r, 'reject')}>
                 Reject
@@ -553,7 +553,8 @@ function Types() {
     }
   }
 
-  const canEdit = may('leave_admin', 'update');
+  // Leave types apply to everyone: set by the super administrator.
+  const canEdit = may('schedules', 'update');
 
   return (
     <>

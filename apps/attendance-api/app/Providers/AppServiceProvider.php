@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -21,6 +22,24 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        /*
+         * whereInList: "column in (list)" for employee numbers, however long the list. SQL Server
+         * allows at most 2100 parameters in one query, and a ministry can have thousands of staff,
+         * so a long list goes as one JSON parameter that OPENJSON unpacks. (The WITH column takes
+         * the database collation, so it compares with the column without a collation conflict.)
+         */
+        Builder::macro('whereInList', function (string $column, array $values, string $boolean = 'and') {
+            /** @var Builder $this */
+            $values = array_values(array_unique(array_map('strval', $values)));
+            if (count($values) <= 500 || $this->getConnection()->getDriverName() !== 'sqlsrv') {
+                return $this->whereIn($column, $values ?: [''], $boolean);
+            }
+
+            return $this->whereRaw($this->getGrammar()->wrap($column)
+                ." in (select [v] from openjson(?) with ([v] nvarchar(100) '$'))", [json_encode($values)], $boolean);
+        });
+        Builder::macro('orWhereInList', fn (string $column, array $values) => $this->whereInList($column, $values, 'or'));
+
         // Kiosk polling: per terminal (its bearer token), not per network address.
         RateLimiter::for('kiosk', fn (Request $request) => Limit::perMinute(120)
             ->by('kiosk|'.hash('sha256', (string) $request->bearerToken())));

@@ -196,11 +196,11 @@ function Shell({
     <div className={`ax-shell${drawer ? ' is-drawer' : ''}`}>
       <header className="ax-topbar">
         <div className="ax-topbar-inner">
-          <Link to="/" className="ax-brand-link" title="SIG Attendance">
+          <Link to="/" className="ax-brand-link" title="Attendance">
             <span className="ax-brand-mark">
               <img src={LOGO_URL} alt="" />
             </span>
-            <span className="ax-brand-name">SIG Attendance</span>
+            <span className="ax-brand-name">Attendance</span>
           </Link>
 
           <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
@@ -303,7 +303,7 @@ function Shell({
       <div className="ax-subbar">
         <div className="ax-subbar-inner">
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
-            <Link to="/">SIG Attendance</Link>
+            <Link to="/">Attendance</Link>
             <ChevronRight size={13} aria-hidden />
             <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
           </nav>

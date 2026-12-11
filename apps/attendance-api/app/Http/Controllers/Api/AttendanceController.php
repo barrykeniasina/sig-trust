@@ -80,12 +80,15 @@ class AttendanceController extends Controller
     /** GET /reference: departments, sites and employees visible to the user (filters and forms). */
     public function reference(Request $request)
     {
-        $scope = $request->user()->visibleEmployeeIds();
+        $user = $request->user();
+        // Units within scope; officers: their own unit only.
+        $units = $user->scope() === 'own' ? array_filter([$user->employee?->department_id]) : $user->unitIds();
 
         return [
-            'departments' => Department::orderBy('name')->get(['id', 'name', 'parent_id', 'kind', 'active']),
+            'departments' => Department::when($units !== null, fn ($q) => $q->whereIn('id', $units ?: [0]))
+                ->orderBy('name')->get(['id', 'name', 'parent_id', 'kind', 'active']),
             'sites' => Site::orderBy('name')->get(['id', 'name', 'active']),
-            'employees' => Employee::when($scope !== null, fn ($q) => $q->whereIn('employee_id', $scope ?: ['']))
+            'employees' => Employee::query()->tap(fn ($q) => $user->limitToVisible($q))
                 ->orderBy('display_name')->get(['employee_id', 'display_name', 'employment_status', 'department_id']),
             'timezone' => config('attendance.timezone'),
         ];

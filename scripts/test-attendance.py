@@ -224,6 +224,51 @@ class Portal:
         return http(method, API + path, body, headers=headers, opener=self.opener)
 
 
+def unit_by_name(admin, name):
+    status, body = admin.call('GET', '/org')
+    return next((u for u in body.get('units', []) if u['name'] == name), None)
+
+
+def ensure_unit_as(portal, name, body):
+    """Creates or updates a unit; returns its id (portal must be allowed to)."""
+    status, org = portal.call('GET', '/org')
+    existing = next((u for u in org.get('units', []) if u['name'] == name), None)
+    if existing:
+        status, out = portal.call('PUT', f'/org/units/{existing["id"]}', {'name': name, **body})
+        check(f'unit "{name}" updated', status == 200, f'{status} {out}')
+        return existing['id']
+    status, out = portal.call('POST', '/org/units', {'name': name, **body})
+    check(f'unit "{name}" created', status == 201, f'{status} {out}')
+    return out['id']
+
+
+def ensure_account(admin, username, body, password=None):
+    """The super administrator creates or corrects a test account (role, unit), then signs it in."""
+    password = password or DEMO_PASSWORD
+    status, users = admin.call('GET', '/users')
+    found = next((u for u in users.get('users', []) if u['username'] == username), None)
+    if not found:
+        status, out = admin.call('POST', '/users', {'username': username, 'password': password, **body})
+        check(f'account {username} created', status == 201, f'{status} {out}')
+    elif found['role'] != body['role'] or found.get('department_id') != body.get('department_id') or found.get('employee_id') != body.get('employee_id', found.get('employee_id')):
+        status, out = admin.call('PUT', f'/users/{found["id"]}', {'display_name': found['display_name'], 'employee_id': found.get('employee_id'), **body})
+        check(f'account {username} assigned', status == 200, f'{status} {out}')
+    return Portal(username, password)
+
+
+TEST_MINISTRY = 'TEST Ministry of Testing'
+
+
+def test_ministry(admin):
+    """The synthetic ministry all tests work in (created by the super administrator)."""
+    return ensure_unit_as(admin, TEST_MINISTRY, {'kind': 'ministry', 'parent_id': None, 'province': 'Western', 'code': 'TEST-MOT'})
+
+
+def test_hr(admin, username='test-hr-mot', display_name='Test HR Officer (Testing)'):
+    """An HR officer assigned to the test ministry: sees only the test units and staff."""
+    return ensure_account(admin, username, {'display_name': display_name, 'role': 'hr', 'department_id': test_ministry(admin)})
+
+
 def main():
     status, _ = http('GET', BASE + '/attendance/api/healthz')
     if not check('attendance API reachable through gateway', status == 200, status):

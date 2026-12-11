@@ -87,12 +87,10 @@ Route::prefix('attendance/api')->group(function () {
         });
         Route::middleware('perm:leave_admin,create')->group(function () {
             Route::post('/leave', [LeaveController::class, 'storeRecord']);
-            Route::post('/leave/types', [LeaveController::class, 'storeType']);
         });
         Route::middleware('perm:leave_admin,update')->group(function () {
             Route::put('/leave/balances', [LeaveController::class, 'updateBalance']);
             Route::post('/leave/carry-over', [LeaveController::class, 'carryOver']);
-            Route::put('/leave/types/{id}', [LeaveController::class, 'updateType'])->whereNumber('id');
         });
         Route::middleware('perm:leave_admin,delete')->post('/leave/{id}/cancel', [LeaveController::class, 'cancelRecord'])->whereNumber('id');
 
@@ -101,24 +99,24 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/people', [PeopleController::class, 'employees']);
             Route::get('/registry', [AdminController::class, 'registry']);
             Route::get('/people/unlinked-accounts', [PeopleController::class, 'unlinkedAccounts']);
-            Route::get('/people/{employeeId}/photo', [PhotoController::class, 'show'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::get('/people/{employeeId}/cards', [CardController::class, 'index'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->get('/people/{employeeId}/photo', [PhotoController::class, 'show'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->get('/people/{employeeId}/cards', [CardController::class, 'index'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             Route::get('/entra/status', [PeopleController::class, 'entraStatus']);
         });
         Route::middleware('perm:people,create')->group(function () {
             Route::post('/people', [PeopleController::class, 'store']);
-            Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::post('/people/{employeeId}/cards', [CardController::class, 'store'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->post('/people/{employeeId}/cards', [CardController::class, 'store'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
         Route::middleware('perm:people,update')->group(function () {
             // Employee photos for the face check at the kiosk (taken or confirmed in person).
-            Route::post('/people/{employeeId}/photo', [PhotoController::class, 'capture'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::post('/people/{employeeId}/photo/decision', [PhotoController::class, 'decide'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
+            Route::middleware('in_scope')->post('/people/{employeeId}/photo', [PhotoController::class, 'capture'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->post('/people/{employeeId}/photo/decision', [PhotoController::class, 'decide'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
                 ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
             Route::post('/entra/sync', [PeopleController::class, 'entraSync']);
         });
-        Route::middleware('perm:people,delete')->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
+        Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
             ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
 
         // Self-registrations
@@ -136,7 +134,7 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:organisation,create')->post('/org/units', [OrganisationController::class, 'storeUnit']);
         Route::middleware('perm:organisation,update')->group(function () {
             Route::put('/org/units/{id}', [OrganisationController::class, 'updateUnit'])->whereNumber('id');
-            Route::put('/people/{employeeId}/placement', [OrganisationController::class, 'updatePlacement'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope:unplaced')->put('/people/{employeeId}/placement', [OrganisationController::class, 'updatePlacement'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
 
         // Work schedules and public holidays
@@ -148,7 +146,11 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/schedules', [ScheduleController::class, 'store']);
             Route::post('/holidays', [ScheduleController::class, 'storeHoliday']);
         });
-        Route::middleware('perm:schedules,update')->put('/schedules/{id}', [ScheduleController::class, 'update'])->whereNumber('id');
+        Route::middleware('perm:schedules,create')->post('/leave/types', [LeaveController::class, 'storeType']);
+        Route::middleware('perm:schedules,update')->group(function () {
+            Route::put('/schedules/{id}', [ScheduleController::class, 'update'])->whereNumber('id');
+            Route::put('/leave/types/{id}', [LeaveController::class, 'updateType'])->whereNumber('id');
+        });
         Route::middleware('perm:schedules,delete')->delete('/holidays/{id}', [ScheduleController::class, 'destroyHoliday'])->whereNumber('id');
 
         // Payroll headcount check

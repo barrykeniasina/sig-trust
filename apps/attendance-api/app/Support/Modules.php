@@ -6,7 +6,9 @@ namespace App\Support;
  * The modules of SIG Smart Attendance and what Create, Read, Update and Delete mean in
  * each. A role holds any of the four actions per module (role_permissions). Which
  * people a role sees is its scope: own (only themselves), team (their unit, the units
- * below it, and everyone who reports to them), or all.
+ * below it, and everyone who reports to them), organisation (the ministry, division or
+ * unit assigned to the account and everything below it: HR and administrators), or all
+ * (the super administrator and auditors).
  */
 final class Modules
 {
@@ -31,9 +33,9 @@ final class Modules
             'update' => 'Give the supervisor decision (within scope)',
         ]],
         'leave_admin' => ['Leave administration', 'Workflows', [
-            'create' => 'Record leave directly, add leave types',
+            'create' => 'Record leave directly',
             'read' => 'See balances, leave records and leave types',
-            'update' => 'Give the HR decision, set balances, carry over, edit leave types',
+            'update' => 'Give the HR decision, set balances, carry over',
             'delete' => 'Cancel approved leave and leave records',
         ]],
         'people' => ['People and credentials', 'People', [
@@ -47,14 +49,14 @@ final class Modules
             'update' => 'Approve or reject registration requests',
         ]],
         'organisation' => ['Organisation', 'People', [
-            'create' => 'Add units',
-            'read' => 'See units and placements',
-            'update' => 'Change units and where people work',
+            'create' => 'Add units (within scope; ministries: everyone scope only)',
+            'read' => 'See units and placements (within scope)',
+            'update' => 'Change units, place new staff in a unit, move people (within scope)',
         ]],
-        'schedules' => ['Work schedules and holidays', 'People', [
-            'create' => 'Add schedules and public holidays',
+        'schedules' => ['Schedules, holidays and leave types', 'People', [
+            'create' => 'Add schedules, public holidays and leave types',
             'read' => 'See schedules and holidays',
-            'update' => 'Change schedules',
+            'update' => 'Change schedules and leave types',
             'delete' => 'Remove public holidays',
         ]],
         'payroll_check' => ['Payroll headcount check', 'People', [
@@ -69,9 +71,9 @@ final class Modules
             'update' => 'Enable or disable kiosks, change kiosk settings',
         ]],
         'users' => ['User accounts', 'Administration', [
-            'create' => 'Create accounts',
-            'read' => 'See accounts',
-            'update' => 'Change roles, enable or disable accounts',
+            'create' => 'Create accounts (within scope)',
+            'read' => 'See accounts (within scope)',
+            'update' => 'Change roles, enable or disable accounts (within scope)',
         ]],
         'roles' => ['Roles and permissions', 'Administration', [
             'create' => 'Add roles',
@@ -84,12 +86,23 @@ final class Modules
         ]],
     ];
 
-    public const SCOPES = ['own', 'team', 'all'];
+    public const SCOPES = ['own', 'team', 'organisation', 'all'];
+
+    /**
+     * Roles with these scopes are given only by someone whose own scope is "all" (the super
+     * administrator): HR and administrators are assigned to their ministry or division
+     * centrally. Organisation administrators give officer and supervisor roles.
+     */
+    public const CENTRALLY_ASSIGNED_SCOPES = ['organisation', 'all'];
+
+    /** The role that always keeps user and role management (see LOCKED). */
+    public const LOCKED_ROLE = 'super_admin';
 
     /**
      * Built-in roles: code => [name, scope, description, [module => 'CRUD letters']].
-     * Chosen so each role does its job and no more; administrators keep system set-up but
-     * do not decide leave or attendance, auditors only read.
+     * Chosen so each role does its job and no more. HR and administrators work within their
+     * organisation; only the super administrator sees everything and changes system-wide
+     * settings (schedules, holidays, leave types, kiosks, roles). Auditors only read.
      */
     public const DEFAULT_ROLES = [
         'officer' => ['Officer', 'own', 'Clocks in, sees own attendance, requests corrections and leave.', [
@@ -98,22 +111,27 @@ final class Modules
         'supervisor' => ['Supervisor', 'team', 'Reviews and approves for their unit and the people who report to them.', [
             'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'leave_approval' => 'RU',
         ]],
-        'hr' => ['HR officer', 'all', 'Runs people, leave, schedules and the payroll check for the whole organisation.', [
+        'hr' => ['HR officer', 'organisation', 'Runs people, leave, placements and the payroll check for their ministry or division.', [
             'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
-            'schedules' => 'CRUD', 'payroll_check' => 'CRUD',
+            'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
-        'admin' => ['Administrator', 'all', 'Sets up the system: accounts, roles, kiosks, structure. Does not decide leave or attendance.', [
+        'admin' => ['Administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Does not decide leave or attendance.', [
             'self_service' => 'CR', 'reports' => 'R', 'leave_approval' => 'R', 'leave_admin' => 'R',
-            'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'CRUD',
-            'payroll_check' => 'R', 'devices' => 'CRU', 'users' => 'CRU', 'roles' => 'CRUD', 'audit' => 'R',
+            'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',
+            'payroll_check' => 'R', 'users' => 'CRU',
+        ]],
+        'super_admin' => ['Super administrator', 'all', 'Sees everything. Sets up ministries, system-wide settings, kiosks and roles, and assigns HR and administrators to their ministry or division.', [
+            'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'leave_approval' => 'RU',
+            'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
+            'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRU', 'roles' => 'CRUD', 'audit' => 'R',
         ]],
         'auditor' => ['Auditor', 'all', 'Reads reports, the payroll check and the audit trail. Changes nothing.', [
             'self_service' => 'CR', 'reports' => 'R', 'leave_admin' => 'R', 'payroll_check' => 'R', 'audit' => 'R',
         ]],
     ];
 
-    /** Permissions the administrator role always keeps, so nobody can lock everyone out. */
+    /** Permissions the super administrator role always keeps, so nobody can lock everyone out. */
     public const ADMIN_LOCKED = ['users' => ['read', 'update'], 'roles' => ['read', 'update']];
 
     public static function applies(string $module, string $action): bool

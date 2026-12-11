@@ -41,12 +41,20 @@ class DatabaseSeeder extends Seeder
 
         $department = Department::where('name', 'Information Systems')->first();
         $accounts = [
-            ['admin', 'Attendance Administrator', 'admin', null, null, config('attendance.seed.admin_password')],
+            ['admin', 'Super Administrator', \App\Support\Modules::LOCKED_ROLE, null, null, config('attendance.seed.admin_password')],
             ['officer1', 'Example Officer One', 'officer', 'SIG-TEST-001', null, config('attendance.seed.demo_password')],
             ['supervisor1', 'Example Supervisor', 'supervisor', null, $department?->id, config('attendance.seed.demo_password')],
             ['hr1', 'Example HR Officer', 'hr', null, null, config('attendance.seed.demo_password')],
             ['auditor1', 'Example Auditor', 'auditor', null, null, config('attendance.seed.demo_password')],
         ];
+        // The development HR officer works for the Ministry of Finance and Treasury (where the
+        // registry's Information Systems unit sits); HR sees only their organisation.
+        $moft = Department::where('code', 'MOFT')->value('id');
+        if ($moft) {
+            \App\Models\User::where('username', 'hr1')->whereNull('department_id')->update(['department_id' => $moft]);
+        }
+        $accounts[3][4] = $moft;
+
         foreach ($accounts as [$username, $name, $role, $employeeId, $departmentId, $password]) {
             if (! $password || User::where('username', $username)->exists()) {
                 continue;

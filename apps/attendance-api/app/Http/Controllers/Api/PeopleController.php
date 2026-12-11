@@ -22,7 +22,8 @@ class PeopleController extends Controller
 {
     public function __construct(private CredentialOfferService $offers) {}
 
-    public function employees()
+    /** Employees within the user's scope (HR and administrators: their organisation). */
+    public function employees(Request $request)
     {
         $accounts = User::whereNotNull('employee_id')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
         $photos = EmployeePhoto::whereNotNull('employee_id')->whereIn('status', ['approved', 'pending'])
@@ -30,7 +31,9 @@ class PeopleController extends Controller
         $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
         $tz = config('attendance.timezone');
 
-        return ['employees' => Employee::with('department')->orderBy('display_name')->get()->map(fn (Employee $e) => [
+        return ['employees' => Employee::with('department')
+            ->tap(fn ($q) => $request->user()->limitToVisible($q))
+            ->orderBy('display_name')->get()->map(fn (Employee $e) => [
             'employee_id' => $e->employee_id,
             'display_name' => $e->display_name,
             'department' => $e->department?->name,
@@ -59,9 +62,13 @@ class PeopleController extends Controller
     }
 
     /** Accounts not linked to any employee record (any role: supervisors clock in too). */
-    public function unlinkedAccounts()
+    public function unlinkedAccounts(Request $request)
     {
-        return ['accounts' => User::whereNull('employee_id')->orderBy('username')
+        $units = $request->user()->unitIds();
+
+        return ['accounts' => User::whereNull('employee_id')
+            ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))
+            ->orderBy('username')
             ->get(['id', 'username', 'display_name', 'role', 'auth_source'])];
     }
 
@@ -85,6 +92,12 @@ class PeopleController extends Controller
             'account_id.exists' => 'That account is already linked to an employee.',
         ]);
         $actor = $request->user();
+        if (! $actor->coversUnit((int) $data['department_id'])) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['department_id' => ['Choose a unit in your organisation.']]], 422);
+        }
+        if (! empty($data['account_id']) && ! $actor->coversUnit(User::find($data['account_id'])?->department_id)) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['account_id' => ['That account is not in your organisation.']]], 422);
+        }
 
         return DB::transaction(function () use ($data, $actor) {
             $employee = Employee::create([
@@ -172,6 +185,10 @@ class PeopleController extends Controller
     {
         if (! EntraClient::enabled()) {
             return response()->json(['error' => 'ENTRA_DISABLED'], 409);
+        }
+        // The directory sync touches everyone: super administrator only.
+        if ($request->user()->scope() !== 'all') {
+            return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
         }
         try {
             return ['counts' => $sync->syncAll(Audit::actorFor($request->user()))];

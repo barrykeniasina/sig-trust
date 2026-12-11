@@ -135,6 +135,13 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   Custom roles can be added. The administrator role cannot lose user and role management;
   nobody changes their own role; a role change signs the person out. Every route checks
   the module permission; the web app hides what the role cannot use.
+- [x] Organisation scope (11 December 2026, all test scripts): HR and administrators work
+  within the ministry, division or unit assigned to their account and everything below it
+  (people, placements, registrations, leave, payroll runs, accounts). New staff with no unit
+  are listed as "not placed" for HR to add to a unit of their organisation. The super
+  administrator (the `admin` account) sees everything, keeps schedules, holidays, leave
+  types, kiosks, roles and the audit trail, and alone gives HR and administrator roles.
+  Payroll lines for staff of another organisation are flagged without their details.
 - [x] Payroll headcount check (11 December 2026, same script): HR uploads the pay
   period's CSV (employee number, name, unit; pay columns are ignored and never stored)
   and the check lists duplicates, people not in the registry or no longer employed,
@@ -149,6 +156,10 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   "Corporate Services (MAL)". The outline's [V]/[F]/[A] tags are not stored.
 - [ ] Half days; leave crossing a year end (one request per year for now); email
   notifications; supporting documents (medical certificates).
+- [x] Large ministries: lists of more than 500 employee numbers (reports, leave balances, the
+  work calendar, unit staff lists) go to SQL Server as one JSON parameter unpacked with
+  OPENJSON (`whereInList`), so the 2100-parameter limit no longer applies. Checked with 3,076
+  numbers.
 - [ ] Timesheet approval; acting supervisors; supervisor from Entra ID (`manager`).
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).

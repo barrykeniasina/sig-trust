@@ -18,10 +18,10 @@ return new class extends Migration
             $table->string('code', 20)->unique();
             $table->string('name', 100)->unique();
             $table->string('description', 300)->nullable();
-            $table->string('scope', 10);
+            $table->string('scope', 20);
             $table->boolean('built_in')->default(false);
         });
-        DB::statement("ALTER TABLE roles ADD CONSTRAINT ck_roles_scope CHECK (scope IN ('own','team','all'))");
+        DB::statement("ALTER TABLE roles ADD CONSTRAINT ck_roles_scope CHECK (scope IN ('own','team','organisation','all'))");
 
         Schema::create('role_permissions', function (Blueprint $table) {
             $table->id();

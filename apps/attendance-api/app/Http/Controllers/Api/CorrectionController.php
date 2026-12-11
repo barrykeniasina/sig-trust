@@ -31,10 +31,7 @@ class CorrectionController extends Controller
         if ($request->boolean('mine') || ! $user->may('attendance_review', 'read')) {
             $query->where('employee_id', $user->employee_id ?? '');
         } else {
-            $scope = $user->visibleEmployeeIds();
-            if ($scope !== null) {
-                $query->whereIn('employee_id', $scope ?: ['']);
-            }
+            $user->limitToVisible($query);
         }
 
         return ['requests' => $query->get()->map(fn (CorrectionRequest $c) => [

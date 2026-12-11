@@ -55,13 +55,13 @@ class LeaveService
         if (! $employeeIds || $types->isEmpty()) {
             return [];
         }
-        $rows = LeaveEntitlement::whereIn('employee_id', $employeeIds)->where('year', $year)->get()
+        $rows = LeaveEntitlement::whereInList('employee_id', $employeeIds)->where('year', $year)->get()
             ->keyBy(fn ($e) => $e->employee_id.'|'.$e->leave_type_id);
-        $taken = LeaveRecord::current()->whereIn('employee_id', $employeeIds)->whereYear('start_date', $year)
+        $taken = LeaveRecord::current()->whereInList('employee_id', $employeeIds)->whereYear('start_date', $year)
             ->whereIn('leave_type_id', $types->pluck('id'))
             ->select('employee_id', 'leave_type_id', DB::raw('sum(days) as days'))->groupBy('employee_id', 'leave_type_id')->get()
             ->mapWithKeys(fn ($r) => [$r->employee_id.'|'.$r->leave_type_id => (float) $r->days]);
-        $pending = LeaveRequest::whereIn('status', LeaveRequest::PENDING)->whereIn('employee_id', $employeeIds)->whereYear('start_date', $year)
+        $pending = LeaveRequest::whereIn('status', LeaveRequest::PENDING)->whereInList('employee_id', $employeeIds)->whereYear('start_date', $year)
             ->whereIn('leave_type_id', $types->pluck('id'))
             ->select('employee_id', 'leave_type_id', DB::raw('sum(days) as days'))->groupBy('employee_id', 'leave_type_id')->get()
             ->mapWithKeys(fn ($r) => [$r->employee_id.'|'.$r->leave_type_id => (float) $r->days]);
@@ -173,14 +173,15 @@ class LeaveService
             return null;
         }
         if ($request->status === 'pending_supervisor') {
-            // Supervisors for people in their scope; roles with scope "all" (HR) may stand in for
+            // Supervisors for people in their scope; HR roles (organisation scope) may stand in for
             // an absent supervisor, and another person then gives the HR decision.
             $scope = $user->visibleEmployeeIds();
             $inScope = $scope === null || in_array((string) $request->employee_id, array_map('strval', $scope), true);
 
             return $user->may('leave_approval', 'update') && $inScope ? 'supervisor' : null;
         }
-        if ($request->status === 'pending_hr' && $user->may('leave_admin', 'update') && $request->supervisor_decided_by !== $user->id) {
+        if ($request->status === 'pending_hr' && $user->may('leave_admin', 'update') && $request->supervisor_decided_by !== $user->id
+            && $user->coversEmployee((string) $request->employee_id)) {
             return 'hr';
         }
 
@@ -267,7 +268,10 @@ class LeaveService
     public function carryOver(User $actor, int $year): int
     {
         $types = LeaveType::where('tracks_balance', true)->whereNotNull('max_carry_over')->get();
-        $ids = Employee::where('employment_status', 'active')->pluck('employee_id')->map(fn ($id) => (string) $id)->all();
+        // Within the actor's scope (HR: their organisation).
+        $ids = Employee::where('employment_status', 'active')
+            ->tap(fn ($q) => $actor->limitToVisible($q))
+            ->pluck('employee_id')->map(fn ($id) => (string) $id)->all();
         $previous = $this->balances($ids, $year - 1);
         $count = 0;
         DB::transaction(function () use ($types, $ids, $previous, $year, $actor, &$count) {

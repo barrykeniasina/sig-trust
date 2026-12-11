@@ -41,19 +41,46 @@ def main():
     status, body = hr.call('GET', '/me')
     perms = body['user']['permissions']
     check('HR has full leave administration and the payroll check', perms.get('leave_admin') == ['create', 'read', 'update', 'delete'] and 'create' in perms.get('payroll_check', []), perms)
+    check('HR works within their organisation', body['user'].get('scope') == 'organisation' and body['user'].get('department_id'), body['user'])
+    check('system-wide settings stay with the super administrator', perms.get('schedules') == ['read'] and 'devices' not in perms, perms)
     check('HR cannot manage accounts or roles', 'users' not in perms and 'roles' not in perms, sorted(perms))
     status, _ = hr.call('GET', '/roles')
     check('HR cannot open roles (403)', status == 403, status)
     status, body = admin.call('GET', '/roles')
-    check('admin sees modules and the five built-in roles', status == 200 and {'officer', 'supervisor', 'hr', 'admin', 'auditor'} <= {r['code'] for r in body['roles'] if r['built_in']}, status)
+    check('the super administrator sees modules and the six built-in roles', status == 200 and {'officer', 'supervisor', 'hr', 'admin', 'super_admin', 'auditor'} <= {r['code'] for r in body['roles'] if r['built_in']}, status)
     modules = {m['key']: m for m in body['modules']}
     check('every module says what each action means', all(m['actions'] for m in modules.values()) and 'payroll_check' in modules, sorted(modules))
     roles = {r['code']: r for r in body['roles']}
     admin_role = roles['admin']
     check('administrators do not decide leave', 'update' not in admin_role['grants'].get('leave_admin', []) and 'update' not in admin_role['grants'].get('leave_approval', []), admin_role['grants'])
-    locked = {k: v for k, v in admin_role['grants'].items() if k not in ('users', 'roles')}
-    status, out = admin.call('PUT', f'/roles/{admin_role["id"]}', {'name': admin_role['name'], 'description': admin_role['description'], 'scope': 'all', 'grants': locked})
-    check('the administrator role keeps account and role management (409)', status == 409 and out.get('error') == 'ADMIN_LOCKED', f'{status} {out}')
+    check('administrators work within their organisation, without roles, kiosks or audit', admin_role['scope'] == 'organisation'
+          and not {'roles', 'devices', 'audit'} & set(admin_role['grants']), admin_role)
+    super_role = roles['super_admin']
+    locked = {k: v for k, v in super_role['grants'].items() if k not in ('users', 'roles')}
+    status, out = admin.call('PUT', f'/roles/{super_role["id"]}', {'name': super_role['name'], 'description': super_role['description'], 'scope': 'all', 'grants': locked})
+    check('the super administrator role keeps account and role management (409)', status == 409 and out.get('error') == 'ADMIN_LOCKED', f'{status} {out}')
+    status, out = admin.call('PUT', f'/roles/{super_role["id"]}', {'name': super_role['name'], 'description': super_role['description'], 'scope': 'organisation', 'grants': super_role['grants']})
+    check('… and keeps seeing everyone (409)', status == 409 and out.get('error') == 'ADMIN_LOCKED', f'{status} {out}')
+
+    # Organisation administrator: accounts within their ministry; HR and administrator roles
+    # are given only by the super administrator.
+    ministry = t.test_ministry(admin)
+    org_admin = t.ensure_account(admin, 'test-org-admin', {'display_name': 'Test Ministry Administrator', 'role': 'admin', 'department_id': ministry})
+    status, body = org_admin.call('GET', '/users')
+    check('an organisation administrator lists only accounts of their ministry', status == 200
+          and 'hr1' not in {u['username'] for u in body['users']} and 'admin' not in {u['username'] for u in body['users']}, status)
+    check('… and is offered only officer and supervisor roles', {r['code'] for r in body.get('roles', [])} >= {'officer', 'supervisor'}
+          and not {'hr', 'admin', 'super_admin', 'auditor'} & {r['code'] for r in body.get('roles', [])}, [r['code'] for r in body.get('roles', [])])
+    status, out = org_admin.call('POST', '/users', {'username': 'test-org-made-hr', 'display_name': 'x', 'role': 'hr', 'department_id': ministry, 'password': PASSWORD})
+    check('an organisation administrator cannot make HR officers (422)', status == 422 and 'role' in out.get('errors', {}), f'{status} {out}')
+    finance = t.unit_by_name(admin, 'Ministry of Finance and Treasury')
+    status, out = org_admin.call('POST', '/users', {'username': 'test-org-made-sup', 'display_name': 'x', 'role': 'supervisor', 'department_id': finance['id'], 'password': PASSWORD})
+    check("… nor accounts in another ministry (422)", status == 422 and 'department_id' in out.get('errors', {}), f'{status} {out}')
+    hr1_row = next(u for u in admin.call('GET', '/users')[1]['users'] if u['username'] == 'hr1')
+    status, out = org_admin.call('POST', f'/users/{hr1_row["id"]}/active', {'active': False})
+    check("… nor disable another ministry's accounts (404)", status == 404, f'{status} {out}')
+    status, _ = org_admin.call('GET', '/roles')
+    check('… nor open roles (403)', status == 403, status)
     status, out = admin.call('DELETE', f'/roles/{roles["auditor"]["id"]}')
     check('built-in roles cannot be removed (409)', status == 409 and out.get('error') == 'ROLE_BUILT_IN', f'{status} {out}')
 
@@ -111,11 +138,15 @@ def main():
     # Payroll headcount check
     status, _ = officer.call('GET', '/payroll/runs')
     check('officers cannot see the payroll check (403)', status == 403, status)
-    status, body = hr.call('GET', '/payroll/runs')
+    # HR of the test ministry uploads; the super administrator, the clerk (everyone) and HR
+    # of Finance and Treasury (hr1) look at it.
+    hr_fin = hr
+    hr = t.test_hr(admin)
+    status, body = admin.call('GET', '/payroll/runs')
     for run in body.get('runs', []):
         if run['label'].startswith('TEST '):
-            hr.call('DELETE', f'/payroll/runs/{run["id"]}')
-    status, people = hr.call('GET', '/people')
+            admin.call('DELETE', f'/payroll/runs/{run["id"]}')
+    status, people = admin.call('GET', '/people')
     inactive = next((e for e in people['employees'] if e['employment_status'] != 'active'), None)
     rows = [
         'Employee Number,Full Name,Cost Centre,Net Pay,Bank Account',
@@ -136,7 +167,7 @@ def main():
     check('a period over 62 days is refused (422)', status == 422, f'{status} {out}')
     status, out = hr.call('POST', '/payroll/runs', {**upload, 'csv': 'Name,Pay\nA,1\n'})
     check('a file without employee numbers is refused (422)', status == 422 and out.get('error') == 'PAYROLL_NO_NUMBER_COLUMN', f'{status} {out}')
-    status, out = admin.call('POST', '/payroll/runs', upload)
+    status, out = org_admin.call('POST', '/payroll/runs', upload)
     check('administrators only read the payroll check (403)', status == 403, status)
     status, out = hr.call('POST', '/payroll/runs', upload)
     check('HR uploads the payroll list', status == 201 and out.get('lines') == len(rows) - 1, f'{status} {out}')
@@ -166,6 +197,18 @@ def main():
     missing = {m['employee_id'] for m in result['not_on_payroll']}
     check('active staff missing from the payroll listed', 'SIG-ORGT-003' in missing and 'SIG-TEST-001' not in missing, len(missing))
     check('summary counts', result['summary']['lines'] == len(rows) - 1 and result['summary']['not_in_records'] == 1 and result['summary']['duplicate'] == 2, result['summary'])
+
+    # The uploading HR officer sees their own ministry only.
+    status, mine = hr.call('GET', f'/payroll/runs/{run_id}')
+    own = {l['employee_number'].upper(): l for l in mine.get('lines', [])}
+    check('staff of another ministry: flagged "other organisation", no details or attendance',
+          own['SIG-TEST-001']['findings'] == ['other_organisation'] and own['SIG-TEST-001']['employee'] is None and own['SIG-TEST-001']['stats'] is None, own.get('SIG-TEST-001'))
+    check("missing-from-payroll lists only the ministry's own staff",
+          mine['not_on_payroll'] and all(m['employee_id'].startswith(('SIG-ORGT', 'SIG-LVT')) for m in mine['not_on_payroll']), [m['employee_id'] for m in mine.get('not_on_payroll', [])][:5])
+    status, _ = hr_fin.call('GET', f'/payroll/runs/{run_id}')
+    check("HR of another ministry cannot open this run (404)", status == 404, status)
+    status, body = hr_fin.call('GET', '/payroll/runs')
+    check('… nor see it in the list', run_id not in {r['id'] for r in body.get('runs', [])}, status)
 
     ghost = lines['GHOST-999'][0]['id']
     status, out = clerk.call('POST', f'/payroll/runs/{run_id}/reviews', {'line_id': ghost, 'status': 'investigate', 'note': 'x'})

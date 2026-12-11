@@ -32,8 +32,12 @@ class PhotoController extends Controller
     }
 
     /** The photo sent with a registration request. */
-    public function registration(int $id)
+    public function registration(Request $request, int $id)
     {
+        $registration = \App\Models\RegistrationRequest::find($id);
+        if (! $registration || ! $request->user()->coversUnit($registration->department_id)) {
+            return response()->json(['error' => 'NO_PHOTO'], 404);
+        }
         $photo = EmployeePhoto::where('registration_request_id', $id)->orderByDesc('id')->first();
 
         return $photo ? $this->photos->response($photo) : response()->json(['error' => 'NO_PHOTO'], 404);

@@ -91,9 +91,8 @@ class LeaveController extends Controller
         $data = $request->validate(['status' => 'nullable|in:pending,approved,rejected,cancelled,all']);
         $status = $data['status'] ?? 'pending';
         $year = $this->year($request);
-        $scope = $user->visibleEmployeeIds();
         $requests = LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee'])
-            ->when($scope !== null, fn ($q) => $q->whereIn('employee_id', $scope ?: ['']))
+            ->tap(fn ($q) => $user->limitToVisible($q))
             ->when($status === 'pending', fn ($q) => $q->whereIn('status', LeaveRequest::PENDING))
             ->when(! in_array($status, ['pending', 'all'], true), fn ($q) => $q->where('status', $status))
             ->when($status !== 'pending', fn ($q) => $q->whereYear('start_date', $year))
@@ -128,6 +127,7 @@ class LeaveController extends Controller
         $year = $this->year($request);
         $types = LeaveType::where('tracks_balance', true)->orderBy('name')->get();
         $people = Employee::where('employment_status', 'active')
+            ->tap(fn ($q) => $request->user()->limitToVisible($q))
             ->when($data['unit_id'] ?? null, fn ($q, $unit) => $q->whereIn('department_id', $org->subtreeIds($unit)))
             ->orderBy('display_name')->get(['employee_id', 'display_name', 'department_id']);
         $balances = $this->leave->balances($people->pluck('employee_id')->map(fn ($id) => (string) $id)->all(), $year);
@@ -157,6 +157,9 @@ class LeaveController extends Controller
             'note' => 'required|string|min:3|max:500',
         ]);
         $user = $request->user();
+        if (! $user->coversEmployee((string) $data['employee_id'])) {
+            return response()->json(['error' => 'NOT_FOUND'], 404);
+        }
         if ($user->employee_id !== null && (string) $user->employee_id === (string) $data['employee_id']) {
             return response()->json(['error' => 'OWN_RECORD_NOT_ALLOWED'], 403);
         }
@@ -218,6 +221,7 @@ class LeaveController extends Controller
 
         return [
             'leave' => LeaveRecord::with(['employee', 'type'])->whereYear('start_date', $year)
+                ->tap(fn ($q) => $request->user()->limitToVisible($q))
                 ->orderByDesc('start_date')->limit(300)->get()->map(fn (LeaveRecord $l) => [
                     'id' => $l->id,
                     'employee_id' => $l->employee_id,
@@ -250,6 +254,9 @@ class LeaveController extends Controller
             'approval_reference' => 'required|string|max:100',
         ]);
         $user = $request->user();
+        if (! $user->coversEmployee((string) $data['employee_id'])) {
+            return response()->json(['error' => 'NOT_FOUND'], 404);
+        }
         if ($user->employee_id !== null && (string) $user->employee_id === (string) $data['employee_id']) {
             return response()->json(['error' => 'SELF_ENTRY_NOT_ALLOWED'], 403);
         }
@@ -273,6 +280,9 @@ class LeaveController extends Controller
     public function cancelRecord(Request $request, int $id)
     {
         $record = LeaveRecord::current()->findOrFail($id);
+        if (! $request->user()->coversEmployee((string) $record->employee_id)) {
+            return response()->json(['error' => 'NOT_FOUND'], 404);
+        }
         if ($record->leave_request_id) {
             return response()->json(['error' => 'CANCEL_THE_REQUEST'], 409);
         }

@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react';
 export type Role = 'officer' | 'supervisor' | 'hr' | 'admin' | 'auditor' | (string & {});
 export type Action = 'create' | 'read' | 'update' | 'delete';
 /** Whose records the role reaches: only their own, their team, or everyone. */
-export type Scope = 'own' | 'team' | 'all';
+export type Scope = 'own' | 'team' | 'organisation' | 'all';
 
 export interface User {
   username: string;

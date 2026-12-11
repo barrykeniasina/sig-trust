@@ -48,7 +48,7 @@ class DailySummaryService
         $to = $toLocal->copy()->setTimezone($tz)->startOfDay();
 
         $employees = Employee::with('department')
-            ->when($employeeIds !== null, fn ($q) => $q->whereIn('employee_id', $employeeIds ?: ['']))
+            ->when($employeeIds !== null, fn ($q) => $q->whereInList('employee_id', $employeeIds))
             // A unit includes the units below it.
             ->when($departmentId, fn ($q) => $q->whereIn('department_id', $this->org->subtreeIds($departmentId)))
             ->orderBy('display_name')
@@ -64,7 +64,7 @@ class DailySummaryService
         // One day either side: overnight shifts start the evening before or end the next morning.
         $calendar = new WorkCalendar($this->org, $ids, $from->copy()->subDay()->toDateString(), $to->copy()->addDay()->toDateString());
         $events = AttendanceEvent::effective()
-            ->whereIn('employee_id', $ids)
+            ->whereInList('employee_id', $ids)
             ->when($siteId, fn ($q) => $q->where('site_id', $siteId))
             ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
             ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
@@ -99,7 +99,7 @@ class DailySummaryService
                 ];
             });
 
-        $leave = LeaveRecord::current()->whereIn('employee_id', $ids)
+        $leave = LeaveRecord::current()->whereInList('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
             ->where('end_date', '>=', $from->toDateString())
             ->get()

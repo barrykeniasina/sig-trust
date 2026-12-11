@@ -102,14 +102,71 @@ class AdminController extends Controller
         return response()->json($site, 201);
     }
 
-    public function users()
+    /**
+     * Accounts within the user's scope: with a unit in their organisation, or linked to an
+     * employee in it. Only roles the user may give are offered.
+     */
+    public function users(Request $request)
     {
-        return ['users' => User::with(['department', 'roleRecord.permissions'])->orderBy('username')->get()->map(fn (User $u) => [
+        $actor = $request->user();
+
+        return ['users' => $this->accountsQuery($actor)->with(['department', 'roleRecord.permissions'])->orderBy('username')->get()->map(fn (User $u) => [
             'id' => $u->id, 'username' => $u->username, 'display_name' => $u->display_name, 'role' => $u->role,
             'role_name' => $u->roleRecord?->name ?? $u->role, 'scope' => $u->scope(), 'employee_id' => $u->employee_id,
             'department_id' => $u->department_id, 'department' => $u->department?->name, 'auth_source' => $u->auth_source ?? 'local',
             'active' => $u->active,
-        ]), 'roles' => Role::orderByDesc('built_in')->orderBy('name')->get(['code', 'name', 'scope', 'description'])];
+        ]), 'roles' => Role::orderByDesc('built_in')->orderBy('name')->get(['code', 'name', 'scope', 'description'])
+            ->filter(fn (Role $r) => $actor->mayAssignRole($r))->values()];
+    }
+
+    private function accountsQuery(User $actor)
+    {
+        $units = $actor->unitIds();
+        $people = $actor->visibleEmployeeIds();
+
+        return User::query()->when($units !== null, fn ($q) => $q->where(fn ($q) => $q
+            ->whereIn('department_id', $units ?: [0])
+            ->orWhereInList('employee_id', $people ?? [])));
+    }
+
+    /** The account must be in scope; returns a 404 response if not. */
+    private function accountInScope(User $actor, int $id): User
+    {
+        $user = $this->accountsQuery($actor)->find($id);
+        abort_unless($user, response()->json(['error' => 'NOT_FOUND'], 404));
+
+        return $user;
+    }
+
+    /**
+     * Role, unit and linked employee must be within what the actor may give: HR and
+     * administrator roles only from the super administrator; units and employees within the
+     * actor's organisation. Returns error messages by field.
+     */
+    private function assignmentErrors(User $actor, array $data): array
+    {
+        $errors = [];
+        $role = Role::where('code', $data['role'])->first();
+        if (! $actor->mayAssignRole($role)) {
+            $errors['role'] = ['Only the super administrator gives this role.'];
+        }
+        if (! empty($data['department_id']) && ! $actor->coversUnit((int) $data['department_id'])) {
+            $errors['department_id'] = ['Choose a unit in your organisation.'];
+        }
+        if ($actor->scope() !== 'all' && empty($data['department_id']) && empty($data['employee_id'])) {
+            $errors['department_id'] = ['Choose a unit or a linked employee in your organisation.'];
+        }
+        if (! empty($data['employee_id']) && ! $actor->coversEmployee((string) $data['employee_id'])) {
+            $errors['employee_id'] = ['That employee is not in your organisation.'];
+        }
+
+        return $errors;
+    }
+
+    /** Team and organisation roles work from a unit. */
+    private static function needsUnit(Request $request): bool
+    {
+        return in_array(Role::where('code', $request->input('role'))->value('scope'), ['team', 'organisation'], true);
     }
 
     public function storeUser(Request $request)
@@ -123,10 +180,12 @@ class AdminController extends Controller
             'display_name' => 'required|string|max:200',
             'role' => 'required|string|exists:roles,code',
             'employee_id' => 'nullable|string|exists:employees,employee_id',
-            'department_id' => [Rule::requiredIf(fn () => Role::where('code', $request->input('role'))->value('scope') === 'team'),
-                'nullable', 'integer', 'exists:departments,id'],
+            'department_id' => [Rule::requiredIf(fn () => self::needsUnit($request)), 'nullable', 'integer', 'exists:departments,id'],
             'password' => 'exclude_if:sign_in,entra|required|string|min:12|max:200',
         ]);
+        if ($errors = $this->assignmentErrors($request->user(), $data)) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => $errors], 422);
+        }
         $entra = ($data['sign_in'] ?? 'local') === 'entra';
         unset($data['sign_in']);
         $user = User::create($data + [
@@ -147,21 +206,28 @@ class AdminController extends Controller
      */
     public function updateUser(Request $request, int $id)
     {
-        $user = User::findOrFail($id);
+        $actor = $request->user();
+        $user = $this->accountInScope($actor, $id);
         $data = $request->validate([
             'display_name' => 'required|string|max:200',
             'role' => 'required|string|exists:roles,code',
-            'department_id' => [Rule::requiredIf(fn () => Role::where('code', $request->input('role'))->value('scope') === 'team'),
-                'nullable', 'integer', 'exists:departments,id'],
+            'department_id' => [Rule::requiredIf(fn () => self::needsUnit($request)), 'nullable', 'integer', 'exists:departments,id'],
             'employee_id' => ['nullable', 'string', 'exists:employees,employee_id', Rule::unique('users', 'employee_id')->ignore($user->id)],
         ], ['employee_id.unique' => 'Another account is already linked to this employee.']);
-        if ($user->id === $request->user()->id && $data['role'] !== $user->role) {
+        if ($user->id === $actor->id && ($data['role'] !== $user->role || (isset($data['department_id']) ? (int) $data['department_id'] : null) !== $user->department_id)) {
             return response()->json(['error' => 'CANNOT_CHANGE_OWN_ACCOUNT'], 409);
+        }
+        // An organisation administrator cannot change HR or administrator accounts either.
+        if ($user->id !== $actor->id && ! $actor->mayAssignRole($user->roleRecord)) {
+            return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
+        }
+        if ($errors = $this->assignmentErrors($actor, $data)) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => $errors], 422);
         }
         $user->fill($data);
         $changed = array_keys($user->getDirty());
         $user->save();
-        if (in_array('role', $changed, true)) {
+        if (array_intersect(['role', 'department_id'], $changed)) {
             // New permissions apply from the next sign-in.
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
@@ -173,9 +239,12 @@ class AdminController extends Controller
     public function setUserActive(Request $request, int $id)
     {
         $data = $request->validate(['active' => 'required|boolean']);
-        $user = User::findOrFail($id);
+        $user = $this->accountInScope($request->user(), $id);
         if ($user->id === $request->user()->id) {
             return response()->json(['error' => 'CANNOT_CHANGE_OWN_ACCOUNT'], 409);
+        }
+        if (! $request->user()->mayAssignRole($user->roleRecord)) {
+            return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
         }
         $user->active = $data['active'];
         $user->save();
@@ -210,13 +279,16 @@ class AdminController extends Controller
             ])];
     }
 
-    public function registry()
+    public function registry(Request $request)
     {
-        return ['employees' => Employee::with('department')->orderBy('employee_id')->get()->map(fn (Employee $e) => [
+        $units = $request->user()->unitIds();
+
+        return ['employees' => Employee::with('department')->tap(fn ($q) => $request->user()->limitToVisible($q))
+            ->orderBy('employee_id')->get()->map(fn (Employee $e) => [
             'employee_id' => $e->employee_id,
             'display_name' => $e->display_name,
             'department' => $e->department?->name,
             'employment_status' => $e->employment_status,
-        ]), 'departments' => Department::orderBy('name')->get(['id', 'name'])];
+        ]), 'departments' => Department::when($units !== null, fn ($q) => $q->whereIn('id', $units ?: [0]))->orderBy('name')->get(['id', 'name'])];
     }
 }

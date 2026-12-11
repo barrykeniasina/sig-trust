@@ -88,9 +88,12 @@ class RegistrationController extends Controller
         return ['departments' => DB::table('departments')->where('active', true)->orderBy('name')->get(['id', 'name'])];
     }
 
-    public function index()
+    /** Requests for units within the reviewer's organisation. */
+    public function index(Request $request)
     {
+        $units = $request->user()->unitIds();
         $rows = RegistrationRequest::with('department')
+            ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')->limit(100)->get();
         $employees = Employee::whereIn('employee_id', $rows->pluck('employee_id'))->get()->keyBy('employee_id');
@@ -136,6 +139,9 @@ class RegistrationController extends Controller
 
         return DB::transaction(function () use ($id, $data, $actor) {
             $registration = RegistrationRequest::lockForUpdate()->findOrFail($id);
+            if (! $actor->coversUnit($registration->department_id)) {
+                return response()->json(['error' => 'NOT_FOUND'], 404);
+            }
             if ($registration->status !== 'pending') {
                 return response()->json(['error' => 'ALREADY_DECIDED'], 409);
             }

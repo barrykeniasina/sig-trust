@@ -52,6 +52,7 @@ interface Result {
 /** What each finding means; most serious first. */
 const FINDINGS: { key: string; label: string; help: string; tone: 'danger' | 'warn' | 'info' }[] = [
   { key: 'not_in_records', label: 'Not in staff records', help: 'Paid, but no staff record has this number.', tone: 'danger' },
+  { key: 'other_organisation', label: 'Other organisation', help: 'The staff record belongs to another ministry or division: their HR checks this person.', tone: 'warn' },
   { key: 'inactive', label: 'Inactive record', help: 'Paid, but the staff record is not active.', tone: 'danger' },
   { key: 'duplicate', label: 'Paid twice', help: 'The same number appears more than once on the list.', tone: 'danger' },
   { key: 'no_attendance', label: 'No attendance', help: 'Expected at work, not on leave, and never clocked in during the period.', tone: 'warn' },

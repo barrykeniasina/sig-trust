@@ -85,7 +85,7 @@ class RoleController extends Controller
             }
             $grants[$module] = array_values(array_unique(array_filter($actions, fn ($a) => Modules::applies($module, $a))));
         }
-        if ($role->code === 'admin') {
+        if ($role->code === Modules::LOCKED_ROLE) {
             foreach (Modules::ADMIN_LOCKED as $module => $actions) {
                 if (array_diff($actions, $grants[$module] ?? [])) {
                     return response()->json(['error' => 'ADMIN_LOCKED'], 409);

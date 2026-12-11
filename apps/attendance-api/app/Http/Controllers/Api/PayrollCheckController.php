@@ -16,9 +16,29 @@ class PayrollCheckController extends Controller
 
     public function __construct(private readonly HeadcountCheck $check) {}
 
-    public function index()
+    /**
+     * Payroll runs belong to the organisation of the person who uploaded them (null: uploaded
+     * by someone who sees everyone). Users see the runs of their organisation and below.
+     */
+    private function runs(Request $request)
     {
-        return ['runs' => DB::table('payroll_runs')->leftJoin('users', 'users.id', '=', 'payroll_runs.created_by')
+        $units = $request->user()->unitIds();
+
+        return DB::table('payroll_runs')->when($units !== null, fn ($q) => $q->whereIn('payroll_runs.department_id', $units ?: [0]));
+    }
+
+    private function runOrFail(Request $request, int $id): object
+    {
+        $run = $this->runs($request)->leftJoin('users', 'users.id', '=', 'payroll_runs.created_by')
+            ->where('payroll_runs.id', $id)->first(['payroll_runs.*', 'users.display_name as uploaded_by']);
+        abort_unless($run, 404);
+
+        return $run;
+    }
+
+    public function index(Request $request)
+    {
+        return ['runs' => $this->runs($request)->leftJoin('users', 'users.id', '=', 'payroll_runs.created_by')
             ->orderByDesc('payroll_runs.period_to')->orderByDesc('payroll_runs.id')->limit(100)
             ->get(['payroll_runs.*', 'users.display_name as uploaded_by'])
             ->map(fn ($r) => $this->runSummary($r))];
@@ -43,7 +63,7 @@ class PayrollCheckController extends Controller
             return response()->json(['error' => $parsed['error'], 'errors' => ['csv' => [$parsed['message']]]], 422);
         }
         $sha = hash('sha256', $data['csv']);
-        if (DB::table('payroll_runs')->where('file_sha256', $sha)->where('period_from', $data['period_from'])->where('period_to', $data['period_to'])->exists()) {
+        if ($this->runs($request)->where('file_sha256', $sha)->where('period_from', $data['period_from'])->where('period_to', $data['period_to'])->exists()) {
             return response()->json(['error' => 'PAYROLL_DUPLICATE'], 409);
         }
         $user = $request->user();
@@ -52,6 +72,7 @@ class PayrollCheckController extends Controller
                 'label' => trim($data['label']), 'period_from' => $data['period_from'], 'period_to' => $data['period_to'],
                 'file_name' => $data['file_name'] ?? null, 'file_sha256' => $sha, 'line_count' => count($parsed['lines']),
                 'created_by' => $user->id, 'created_at' => now()->format('Y-m-d H:i:s.v'),
+                'department_id' => $user->scope() === 'all' ? null : $user->department_id,
             ]);
             foreach (array_chunk($parsed['lines'], 300) as $chunk) {
                 DB::table('payroll_lines')->insert(array_map(fn ($l) => $l + ['payroll_run_id' => $id], $chunk));
@@ -67,14 +88,13 @@ class PayrollCheckController extends Controller
         return response()->json(['id' => $id, 'lines' => count($parsed['lines']), 'ignored_columns' => $parsed['ignored']], 201);
     }
 
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
-        $run = DB::table('payroll_runs')->leftJoin('users', 'users.id', '=', 'payroll_runs.created_by')
-            ->where('payroll_runs.id', $id)->first(['payroll_runs.*', 'users.display_name as uploaded_by']);
-        abort_unless($run, 404);
+        $run = $this->runOrFail($request, $id);
         $lines = DB::table('payroll_lines')->leftJoin('users', 'users.id', '=', 'payroll_lines.reviewed_by')
             ->where('payroll_run_id', $id)->orderBy('line_no')->get(['payroll_lines.*', 'users.display_name as reviewer_name']);
-        $result = $this->check->compare($lines, substr((string) $run->period_from, 0, 10), substr((string) $run->period_to, 0, 10));
+        $result = $this->check->compare($lines, substr((string) $run->period_from, 0, 10), substr((string) $run->period_to, 0, 10),
+            $request->user()->visibleEmployeeIds());
 
         return ['run' => $this->runSummary($run)] + $result + ['low_attendance_below' => HeadcountCheck::LOW_ATTENDANCE];
     }
@@ -87,6 +107,7 @@ class PayrollCheckController extends Controller
             'status' => 'required|in:explained,investigate,clear',
             'note' => 'required_unless:status,clear|nullable|string|min:3|max:1000',
         ]);
+        $this->runOrFail($request, $id);
         $line = DB::table('payroll_lines')->where('payroll_run_id', $id)->where('id', $data['line_id'])->first();
         abort_unless($line, 404);
         $user = $request->user();
@@ -107,8 +128,7 @@ class PayrollCheckController extends Controller
 
     public function destroy(Request $request, int $id)
     {
-        $run = DB::table('payroll_runs')->find($id);
-        abort_unless($run, 404);
+        $run = $this->runOrFail($request, $id);
         DB::table('payroll_runs')->where('id', $id)->delete(); // lines go with it (cascade)
         Audit::record(Audit::actorFor($request->user()), 'payroll.removed', 'payroll-run:'.$id, ['lines' => (int) $run->line_count]);
 
@@ -117,7 +137,7 @@ class PayrollCheckController extends Controller
 
     public function exportCsv(Request $request, int $id)
     {
-        $data = $this->show($id);
+        $data = $this->show($request, $id);
         Audit::record(Audit::actorFor($request->user()), 'payroll.exported', 'payroll-run:'.$id);
         $safe = fn ($c) => is_string($c) && preg_match('/^[=+\-@\t\r]/', $c) ? "'".$c : $c;
 

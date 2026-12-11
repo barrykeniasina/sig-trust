@@ -259,8 +259,10 @@ def main():
 
     admin = Portal('admin', t.ENV['ATTENDANCE_ADMIN_PASSWORD'])
     reviewer, password = f'hr_test_{suffix.lower()}', secrets.token_urlsafe(18)
+    # A second HR officer of the same ministry as hr1 (HR works within their organisation).
+    hr_unit = hr.call('GET', '/me')[1]['user']['department_id']
     status, _ = admin.call('POST', '/users', {'username': reviewer, 'display_name': f'HR Test {suffix}',
-                                              'role': 'hr', 'password': password})
+                                              'role': 'hr', 'department_id': hr_unit, 'password': password})
     check('admin adds a second HR user', status == 201, status)
     hr2 = Portal(reviewer, password)
     status, body = hr2.call('POST', f"/card-reviews/{first['id']}/decision", {'decision': 'accept'})

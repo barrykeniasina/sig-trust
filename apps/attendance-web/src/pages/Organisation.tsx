@@ -50,8 +50,12 @@ const emptyUnit = (parent: Unit | null): UnitForm => ({
 });
 
 export default function Organisation() {
-  const { may } = useAuth();
+  const { may, user } = useAuth();
   const canCreate = may('organisation', 'create');
+  // Ministries (top-level units): super administrator only. HR and administrators work
+  // within the ministry or division assigned to them.
+  const everyone = user?.scope === 'all';
+  const [unplaced, setUnplaced] = useState(0);
   const canUpdate = may('organisation', 'update');
   const [units, setUnits] = useState<Unit[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -67,8 +71,9 @@ export default function Organisation() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api<{ units: Unit[]; schedules: Schedule[]; provinces: string[] }>('/org');
+      const result = await api<{ units: Unit[]; schedules: Schedule[]; provinces: string[]; unplaced: number }>('/org');
       setUnits(result.units);
+      setUnplaced(result.unplaced);
       setSchedules(result.schedules);
       setProvinces(result.provinces);
     } catch (e) {
@@ -170,7 +175,7 @@ export default function Organisation() {
         <section className="card tree-card">
           <h2>
             Units
-            {canCreate && (
+            {canCreate && everyone && (
               <button type="button" className="small secondary push-right" onClick={() => openNew(null)}>
                 <Plus size={14} aria-hidden /> Ministry
               </button>
@@ -189,14 +194,19 @@ export default function Organisation() {
                 </li>
               );
             })}
-            <li role="treeitem" aria-selected={selected === NO_UNIT}>
-              <button type="button" className={`tree-item is-muted${selected === NO_UNIT ? ' is-selected' : ''}`} onClick={() => { setSelected(NO_UNIT); setEditing(null); setPlacing(null); }}>
-                <Users size={15} aria-hidden />
-                <span className="tree-name">People with no unit</span>
-              </button>
-            </li>
+            {(everyone || user?.scope === 'organisation') && (
+              <li role="treeitem" aria-selected={selected === NO_UNIT}>
+                <button type="button" className={`tree-item is-muted${selected === NO_UNIT ? ' is-selected' : ''}`} onClick={() => { setSelected(NO_UNIT); setEditing(null); setPlacing(null); }}>
+                  <Users size={15} aria-hidden />
+                  <span className="tree-name">New staff, not placed</span>
+                  {unplaced > 0 && <span className="tree-count">{unplaced}</span>}
+                </button>
+              </li>
+            )}
           </ul>
-          {tree.length === 0 && <p className="empty">No units yet.</p>}
+          {tree.length === 0 && (
+            <p className="empty">{everyone ? 'No units yet.' : 'No ministry or division is assigned to your account yet. Ask the super administrator.'}</p>
+          )}
         </section>
 
         <div>
@@ -224,7 +234,7 @@ export default function Organisation() {
               <label>
                 Part of
                 <select value={form.parent_id} onChange={setF('parent_id')}>
-                  <option value="">— Top level —</option>
+                  {(everyone || !form.parent_id) && <option value="">— Top level —</option>}
                   {parentChoices.map((u) => (
                     <option key={u.id} value={u.id}>
                       {'  '.repeat(u.depth)}
@@ -335,11 +345,11 @@ export default function Organisation() {
           {selected !== null && staff && (
             <section className="card">
               <h2>
-                Staff {selected === NO_UNIT ? 'with no unit' : `in ${unit?.name ?? ''}`}
+                {selected === NO_UNIT ? 'New staff, not placed in any unit' : `Staff in ${unit?.name ?? ''}`}
                 <small className="muted">{staff.length} active</small>
               </h2>
               {staff.length === 0 ? (
-                <p className="empty">Nobody is placed directly in this unit.</p>
+                <p className="empty">{selected === NO_UNIT ? 'Everyone is placed in a unit.' : 'Nobody is placed directly in this unit.'}</p>
               ) : (
                 <div className="table-wrap">
                   <table>
@@ -418,6 +428,8 @@ function Placement({
   const [error, setError] = useState('');
   const originalSchedule = person.schedule_source === 'own' && person.schedule ? String(person.schedule.id) : '';
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  // Units from the HR registry or Entra ID are changed there, except for new staff who have none yet.
+  const unitEditable = !person.unit_from_source || person.unit_id === null;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -426,7 +438,7 @@ function Placement({
       position_title: form.position_title || null,
       supervisor_id: form.supervisor_id || null,
     };
-    if (!person.unit_from_source) body.unit_id = form.unit_id ? Number(form.unit_id) : null;
+    if (unitEditable) body.unit_id = form.unit_id ? Number(form.unit_id) : null;
     if (form.schedule_id !== originalSchedule) {
       body.schedule_id = form.schedule_id ? Number(form.schedule_id) : null;
       body.effective_from = form.effective_from;
@@ -447,7 +459,7 @@ function Placement({
       <Notice kind="error">{error}</Notice>
       <label>
         Unit
-        <select value={form.unit_id} onChange={set('unit_id')} disabled={person.unit_from_source}>
+        <select value={form.unit_id} onChange={set('unit_id')} disabled={!unitEditable}>
           <option value="">— No unit —</option>
           {units
             .filter((u) => u.active || String(u.id) === form.unit_id)
@@ -458,7 +470,7 @@ function Placement({
               </option>
             ))}
         </select>
-        {person.unit_from_source && <small className="hint">Kept in {person.source === 'entra' ? 'Microsoft Entra ID' : 'the HR registry'}: change it there.</small>}
+        {!unitEditable && <small className="hint">Kept in {person.source === 'entra' ? 'Microsoft Entra ID' : 'the HR registry'}: change it there.</small>}
       </label>
       <label>
         Position

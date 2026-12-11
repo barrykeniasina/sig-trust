@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'kiosk' => AuthenticateTerminal::class,
             'role' => RequireRole::class,
             'perm' => \App\Http\Middleware\RequirePermission::class,
+            'in_scope' => \App\Http\Middleware\EmployeeInScope::class,
         ]);
         $middleware->append(CorrelationId::class);
         // JSON API: never redirect unauthenticated requests.

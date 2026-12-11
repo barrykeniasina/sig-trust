@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
  * Per payroll line:
  * - duplicate        the employee number appears more than once on the list
  * - not_in_records   no staff record with this number
+ * - other_organisation  the person works in another organisation (details not shown)
  * - inactive         the staff record is not active
  * - name_differs     the name on the list does not match the staff record
  * - not_enrolled     no card, no wallet credential and never clocked in: attendance cannot show anything yet
@@ -87,8 +88,11 @@ class HeadcountCheck
      * @param  iterable<object>  $lines  payroll_lines rows
      * @return array{lines: list<array>, not_on_payroll: list<array>, summary: array<string, int>}
      */
-    public function compare(iterable $lines, string $from, string $to): array
+    public function compare(iterable $lines, string $from, string $to, ?array $scope = null): array
     {
+        // $scope: employee ids the viewer may see (null: everyone). A payroll line for someone
+        // in another organisation is flagged as such, without their details or attendance.
+        $inScope = $scope === null ? null : array_flip(array_map('strval', $scope));
         $tz = config('attendance.timezone');
         $employees = Employee::all();
         $byNumber = [];
@@ -152,7 +156,10 @@ class HeadcountCheck
             if ($counts[strtoupper($line->employee_number)] > 1) {
                 $findings[] = 'duplicate';
             }
-            if (! $employee) {
+            if ($employee && $inScope !== null && ! isset($inScope[(string) $employee->employee_id])) {
+                $findings[] = 'other_organisation';
+                $employee = null;
+            } elseif (! $employee) {
                 $findings[] = 'not_in_records';
             } else {
                 $onPayroll[(string) $employee->employee_id] = true;
@@ -195,7 +202,8 @@ class HeadcountCheck
 
         $missing = [];
         foreach ($employees as $e) {
-            if ($e->isActive() && ! isset($onPayroll[(string) $e->employee_id])) {
+            if ($e->isActive() && ! isset($onPayroll[(string) $e->employee_id])
+                && ($inScope === null || isset($inScope[(string) $e->employee_id]))) {
                 $missing[] = [
                     'employee_id' => $e->employee_id,
                     'display_name' => $e->display_name,
@@ -208,7 +216,7 @@ class HeadcountCheck
         }
 
         $summary = ['lines' => count($out), 'matched' => count(array_filter($out, fn ($l) => $l['employee'])), 'clear' => 0, 'not_on_payroll' => count($missing)];
-        foreach (['duplicate', 'not_in_records', 'inactive', 'name_differs', 'not_enrolled', 'no_attendance', 'low_attendance'] as $f) {
+        foreach (['duplicate', 'not_in_records', 'other_organisation', 'inactive', 'name_differs', 'not_enrolled', 'no_attendance', 'low_attendance'] as $f) {
             $summary[$f] = count(array_filter($out, fn ($l) => in_array($f, $l['findings'], true)));
         }
         $summary['clear'] = count(array_filter($out, fn ($l) => ! $l['findings']));

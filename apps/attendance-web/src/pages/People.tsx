@@ -292,7 +292,7 @@ export default function People() {
                 {entra.employees} employees from Entra ID.{' '}
                 {entra.last_sync ? `Last sync ${entra.last_sync.at} by ${entra.last_sync.by}.` : 'Not synchronised yet.'}
               </p>
-              {may('people', 'update') ? (
+              {may('people', 'update') && user?.scope === 'all' ? (
                 <button className="primary" onClick={sync} disabled={!!busy}>
                   {busy === 'sync' ? 'Synchronising…' : 'Sync employees from Entra ID'}
                 </button>

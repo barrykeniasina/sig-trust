@@ -53,7 +53,8 @@ class RegistrySync extends Command
                 $employee->fill([
                     'hr_reference' => $record['id'],
                     'display_name' => $record['fullName'],
-                    'department_id' => $department?->id,
+                    // No unit in the registry: keep the one HR placed the person in.
+                    'department_id' => $department?->id ?? $employee->department_id,
                     'employment_status' => strtolower($record['employmentStatus']) ?: 'unknown',
                     'source' => 'registry',
                     'organisation' => ($record['organisation'] ?? '') ?: null,

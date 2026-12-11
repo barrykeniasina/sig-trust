@@ -59,10 +59,11 @@ def report(portal, employee_id):
 
 
 def main():
-    hr = Portal('hr1', ENV['ATTENDANCE_DEMO_PASSWORD'])
     admin = Portal('admin', ENV['ATTENDANCE_ADMIN_PASSWORD'])
     officer = Portal('officer1', ENV['ATTENDANCE_DEMO_PASSWORD'])
-    check('HR signed in', hr.status == 200, hr.status)
+    # HR works within the ministry the super administrator assigned to them.
+    hr = t.test_hr(admin)
+    check('HR of the test ministry signed in', hr.status == 200, hr.status)
 
     status, _ = officer.call('GET', '/org')
     check('officers cannot open the organisation structure (403)', status == 403, status)
@@ -72,33 +73,47 @@ def main():
     # Work schedules
     status, body = hr.call('GET', '/schedules?year=2026')
     check('HR lists schedules', status == 200 and any(s['is_default'] for s in body['schedules']), body)
-    night = ensure_schedule(hr, body['schedules'], NIGHT, {'start': '22:00', 'end': '06:00', 'work_days': [1, 2, 3, 4, 5],
+    status, out = hr.call('POST', '/schedules', {'name': 'TEST by HR', 'start': '08:00', 'end': '16:00', 'work_days': [1], 'break_minutes': 0, 'grace_minutes': 0})
+    check('schedules are system-wide: HR cannot add one (403)', status == 403, f'{status} {out}')
+    night = ensure_schedule(admin, body['schedules'], NIGHT, {'start': '22:00', 'end': '06:00', 'work_days': [1, 2, 3, 4, 5],
                                                            'break_minutes': 30, 'grace_minutes': 10})
-    four = ensure_schedule(hr, body['schedules'], FOUR_DAY, {'start': '08:00', 'end': '17:00', 'work_days': [4, 3, 2, 1],
+    four = ensure_schedule(admin, body['schedules'], FOUR_DAY, {'start': '08:00', 'end': '17:00', 'work_days': [4, 3, 2, 1],
                                                              'break_minutes': 60, 'grace_minutes': 10})
     status, body = hr.call('GET', '/schedules')
     by_id = {s['id']: s for s in body['schedules']}
     check('overnight schedule recognised, 7h30 without the break',
           by_id[night]['overnight'] and by_id[night]['scheduled_minutes'] == 450, by_id[night])
     check('working days stored in order', by_id[four]['work_days'] == [1, 2, 3, 4], by_id[four])
-    status, out = hr.call('POST', '/schedules', {'name': 'TEST bad', 'start': '08:00', 'end': '08:20', 'work_days': [1],
+    status, out = admin.call('POST', '/schedules', {'name': 'TEST bad', 'start': '08:00', 'end': '08:20', 'work_days': [1],
                                                  'break_minutes': 60, 'grace_minutes': 0})
     check('a break longer than the day is refused (422)', status == 422, f'{status} {out}')
     default = next(s for s in body['schedules'] if s['is_default'])
-    status, out = hr.call('PUT', f'/schedules/{default["id"]}', {**{k: default[k] for k in ('name', 'start', 'end', 'work_days', 'break_minutes', 'grace_minutes')}, 'is_default': False})
+    status, out = admin.call('PUT', f'/schedules/{default["id"]}', {**{k: default[k] for k in ('name', 'start', 'end', 'work_days', 'break_minutes', 'grace_minutes')}, 'is_default': False})
     check('the default schedule cannot be un-set (409)', status == 409 and out.get('error') == 'DEFAULT_REQUIRED', f'{status} {out}')
 
     # Organisation units
     status, body = hr.call('GET', '/org')
     check('HR lists units, provinces and kinds', status == 200 and 'Western' in body['provinces'] and body['kinds'] == ['ministry', 'division', 'unit'], status)
     units = body['units']
-    ministry = ensure_unit(hr, units, MINISTRY, {'kind': 'ministry', 'parent_id': None, 'province': 'Western', 'code': 'TEST-MOT'})
+    ministry = t.test_ministry(admin)
+    check('HR sees only their ministry and the units below it', {u['id'] for u in units} >= {ministry}
+          and all(u['name'].startswith('TEST ') for u in units) and body.get('roots') == [ministry], [u['name'] for u in units][:5])
     division = ensure_unit(hr, units, DIVISION, {'kind': 'division', 'parent_id': ministry, 'province': None})
     unit = ensure_unit(hr, units, UNIT, {'kind': 'unit', 'parent_id': division, 'schedule_id': night})
+    status, out = hr.call('POST', '/org/units', {'name': 'TEST HR ministry', 'kind': 'ministry', 'parent_id': None})
+    check('HR cannot add a ministry (403)', status == 403 and out.get('error') == 'OUTSIDE_YOUR_ORGANISATION', f'{status} {out}')
     status, out = hr.call('PUT', f'/org/units/{ministry}', {'name': MINISTRY, 'kind': 'ministry', 'parent_id': unit, 'province': 'Western', 'code': 'TEST-MOT'})
+    check('HR cannot move their own ministry (403)', status == 403 and out.get('error') == 'OUTSIDE_YOUR_ORGANISATION', f'{status} {out}')
+    status, out = admin.call('PUT', f'/org/units/{ministry}', {'name': MINISTRY, 'kind': 'ministry', 'parent_id': unit, 'province': 'Western', 'code': 'TEST-MOT'})
     check('a unit cannot be placed under its own sub-unit (422)', status == 422 and out.get('error') == 'UNIT_LOOP', f'{status} {out}')
-    status, out = hr.call('POST', '/org/units', {'name': 'TEST duplicate code', 'kind': 'unit', 'code': 'test-mot'})
+    status, out = hr.call('POST', '/org/units', {'name': 'TEST duplicate code', 'kind': 'unit', 'parent_id': division, 'code': 'test-mot'})
     check('unit codes are unique (422)', status == 422, f'{status} {out}')
+    finance = t.unit_by_name(admin, 'Ministry of Finance and Treasury')
+    if finance:
+        status, out = hr.call('GET', f'/org/staff?unit_id={finance["id"]}')
+        check("HR cannot list another ministry's staff (404)", status == 404, status)
+        status, out = hr.call('POST', '/org/units', {'name': 'TEST under Finance', 'kind': 'unit', 'parent_id': finance['id']})
+        check('HR cannot add units to another ministry (403)', status == 403, f'{status} {out}')
     status, body = hr.call('GET', '/org')
     night_unit = next(u for u in body['units'] if u['id'] == unit)
     check('province is inherited from the ministry', night_unit['province'] is None and night_unit['province_inherited'] == 'Western', night_unit)
@@ -133,19 +148,28 @@ def main():
     check('own schedule assignment wins over the unit', officer4 and officer4['schedule_source'] == 'own' and officer4['schedule']['id'] == four, officer4)
 
     status, body = hr.call('GET', '/people')
-    registry = next((e for e in body['employees'] if e['source'] == 'registry'), None)
-    if registry:
-        status, out = hr.call('PUT', f'/people/{registry["employee_id"]}/placement', {'unit_id': ministry})
+    check("HR's people list holds only their ministry's staff", {e['employee_id'] for e in body['employees']} >= {'SIG-ORGT-001'}
+          and all(e['employee_id'].startswith(('SIG-ORGT', 'SIG-LV', 'SIG-PC', 'SIG-SCOPE')) for e in body['employees']),
+          sorted({e['employee_id'] for e in body['employees']})[:5])
+    status, out = hr.call('PUT', '/people/SIG-TEST-001/placement', {'unit_id': ministry})
+    check('HR cannot move staff of another ministry (404)', status == 404, f'{status} {out}')
+    hr1 = Portal('hr1', ENV['ATTENDANCE_DEMO_PASSWORD'])
+    status, body = hr1.call('GET', '/people')
+    registry = next((e for e in body.get('employees', []) if e['source'] == 'registry'), None)
+    status, org = hr1.call('GET', '/org')
+    target = next((u['id'] for u in org.get('units', []) if registry and u['name'] != registry['department']), None)
+    if registry and target:
+        status, out = hr1.call('PUT', f'/people/{registry["employee_id"]}/placement', {'unit_id': target})
         check('units of registry records are changed in the registry (409)', status == 409 and out.get('error') == 'UNIT_FROM_SOURCE', f'{status} {out}')
 
     # Public holiday in Western Province (the test ministry's province)
-    status, body = hr.call('GET', '/schedules?year=2026')
+    status, body = admin.call('GET', '/schedules?year=2026')
     for h in body['holidays']:
         if h['name'].startswith('TEST '):
-            hr.call('DELETE', f'/holidays/{h["id"]}')
-    status, created = hr.call('POST', '/holidays', {'date': HOLIDAY, 'name': 'TEST Western Province Day', 'province': 'Western'})
+            admin.call('DELETE', f'/holidays/{h["id"]}')
+    status, created = admin.call('POST', '/holidays', {'date': HOLIDAY, 'name': 'TEST Western Province Day', 'province': 'Western'})
     check('provincial holiday added', status == 201, f'{status} {created}')
-    status, out = hr.call('POST', '/holidays', {'date': HOLIDAY, 'name': 'TEST again', 'province': 'Western'})
+    status, out = admin.call('POST', '/holidays', {'date': HOLIDAY, 'name': 'TEST again', 'province': 'Western'})
     check('the same holiday cannot be added twice (409)', status == 409, f'{status} {out}')
 
     # Clock-ins (manual entries by HR), added once
@@ -180,21 +204,14 @@ def main():
     check('overnight: Thursday shift expected (no record)', days.get('2026-03-05', {}).get('status') == 'no_record', days.get('2026-03-05'))
 
     # Supervisor scope: units below their own, and everyone reporting to them
-    status, users = admin.call('GET', '/users')
-    names = {u['username'] for u in users['users']}
-    for username, body in [
-        ('test-orgsup-ministry', {'display_name': 'Test Ministry Supervisor', 'role': 'supervisor', 'department_id': ministry}),
-        ('test-orgsup-leader', {'display_name': 'Test Team Leader', 'role': 'supervisor', 'department_id': 1, 'employee_id': 'SIG-ORGT-003'}),
-    ]:
-        if username not in names:
-            status, out = admin.call('POST', '/users', {'username': username, 'password': ENV['ATTENDANCE_DEMO_PASSWORD'], **body})
-            check(f'account {username} created', status == 201, f'{status} {out}')
-    ministry_sup = Portal('test-orgsup-ministry', ENV['ATTENDANCE_DEMO_PASSWORD'])
-    status, body = ministry_sup.call('GET', '/reference')
+    # (The division supervisor: the ministry itself has no supervisor account, so the leave
+    # test can use a unit directly under the ministry as "no supervisor".)
+    division_sup = t.ensure_account(admin, 'test-orgsup-ministry', {'display_name': 'Test Division Supervisor', 'role': 'supervisor', 'department_id': division})
+    status, body = division_sup.call('GET', '/reference')
     seen = {e['employee_id'] for e in body['employees']}
-    check('ministry supervisor sees staff in units below the ministry', {'SIG-ORGT-001', 'SIG-ORGT-002', 'SIG-ORGT-003'} <= seen, seen)
-    check('ministry supervisor does not see other units', 'SIG-TEST-001' not in seen, seen)
-    leader = Portal('test-orgsup-leader', ENV['ATTENDANCE_DEMO_PASSWORD'])
+    check('division supervisor sees staff in the division and the units below it', {'SIG-ORGT-001', 'SIG-ORGT-002'} <= seen, seen)
+    check('division supervisor does not see the ministry above or other units', not {'SIG-ORGT-003', 'SIG-TEST-001'} & seen, seen)
+    leader = t.ensure_account(admin, 'test-orgsup-leader', {'display_name': 'Test Team Leader', 'role': 'supervisor', 'department_id': 1, 'employee_id': 'SIG-ORGT-003'})
     status, days = report(leader, 'SIG-ORGT-001')
     check('a supervisor sees the people who report to them, wherever they are placed', status == 200 and days.get('2026-03-02'), status)
     status, days = report(leader, 'SIG-ORGT-002')
@@ -207,10 +224,10 @@ def main():
     # Audit and clean-up
     status, body = admin.call('GET', '/audit?action=org.')
     check('organisation changes are audited', {'org.placement_updated'} <= {e['action'] for e in body.get('events', [])}, status)
-    status, body = hr.call('GET', '/schedules?year=2026')
+    status, body = admin.call('GET', '/schedules?year=2026')
     for h in body['holidays']:
         if h['name'].startswith('TEST '):
-            status, _ = hr.call('DELETE', f'/holidays/{h["id"]}')
+            status, _ = admin.call('DELETE', f'/holidays/{h["id"]}')
             check('test holiday removed', status == 204, status)
 
     print(f'\n{"All checks passed" if not t.failures else f"{len(t.failures)} check(s) failed"}')

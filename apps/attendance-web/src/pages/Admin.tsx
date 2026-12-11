@@ -35,7 +35,7 @@ interface UserRow {
 interface RoleOption {
   code: string;
   name: string;
-  scope: 'own' | 'team' | 'all';
+  scope: 'own' | 'team' | 'organisation' | 'all';
   description: string | null;
 }
 interface RegistryRow {
@@ -190,7 +190,7 @@ export default function Admin() {
               <th scope="col">Name</th>
               <th scope="col">Role</th>
               <th scope="col">Employee</th>
-              <th scope="col">Unit (team roles)</th>
+              <th scope="col">Unit</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
@@ -205,7 +205,7 @@ export default function Admin() {
                 <td>
                   {u.role_name}
                   <br />
-                  <small className="muted">{u.scope === 'all' ? 'Everyone' : u.scope === 'team' ? 'Team' : 'Own records'}</small>
+                  <small className="muted">{u.scope === 'all' ? 'Everyone' : u.scope === 'organisation' ? 'Organisation' : u.scope === 'team' ? 'Team' : 'Own records'}</small>
                 </td>
                 <td>{u.employee_id ?? '—'}</td>
                 <td>{u.department ?? '—'}</td>
@@ -343,9 +343,9 @@ function EditUser({ user, roles, registry, departments, self, onDone, onError }:
         </select>
         {self ? <small className="hint">You cannot change your own role.</small> : role?.description && <small className="hint">{role.description}</small>}
       </label>
-      {role?.scope === 'team' && (
+      {(role?.scope === 'team' || role?.scope === 'organisation') && (
         <label>
-          Unit they supervise
+          {role.scope === 'team' ? 'Unit they supervise' : 'Ministry, division or unit they work for'}
           <select value={form.department_id} onChange={set('department_id')} required>
             <option value="">Choose…</option>
             {treeOrder(departments).map((d) => (
@@ -455,9 +455,9 @@ function UserForm({ roles, registry, departments, onSaved, onError }: {
           ))}
         </select>
       </label>
-      {roles.find((r) => r.code === form.role)?.scope === 'team' && (
+      {['team', 'organisation'].includes(roles.find((r) => r.code === form.role)?.scope ?? '') && (
         <label>
-          Unit they supervise
+          {roles.find((r) => r.code === form.role)?.scope === 'team' ? 'Unit they supervise' : 'Ministry, division or unit they work for'}
           <select value={form.department_id} onChange={set('department_id')} required>
             <option value="">Choose…</option>
             {departments.map((d) => (

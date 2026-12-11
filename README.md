@@ -75,24 +75,29 @@ python3 scripts/test-leave.py          # leave balances, requests, supervisor an
 python3 scripts/test-permissions-payroll.py  # roles, module permissions, payroll headcount check
 ```
 
-Roles and permissions (Administration → Roles; C = create, R = read, U = update, D = delete):
+Roles and permissions (Administration → Roles; C = create, R = read, U = update, D = delete).
+HR and administrators work within the ministry, division or unit assigned to their account
+(and everything below it). Only the super administrator sees everything, keeps the
+system-wide settings and assigns HR and administrators to their ministry or division. New
+staff with no unit appear under Organisation → "New staff, not placed"; HR places them in a
+unit of their organisation, and from then on only that organisation sees them.
 
-| Module | Officer (own) | Supervisor (team) | HR (all) | Administrator (all) | Auditor (all) |
-| --- | --- | --- | --- | --- | --- |
-| My attendance and leave | CR | CR | CR | CR | CR |
-| Reports | | R | R | R | R |
-| Attendance review (corrections, manual entries) | | CRU | CRU | | |
-| Leave approval (supervisor step) | | RU | RU | R | |
-| Leave administration (HR step, entitlements) | | | CRUD | R | R |
-| People | | | CRUD | CRUD | |
-| Registrations | | | RU | RU | |
-| Organisation | | | CRU | CRU | |
-| Schedules and holidays | | | CRUD | CRUD | |
-| Payroll headcount check | | | CRUD | R | R |
-| Kiosks and sites | | | | CRU | |
-| Accounts | | | | CRU | |
-| Roles | | | | CRUD | |
-| Audit log | | | | R | R |
+| Module | Officer (own) | Supervisor (team) | HR (organisation) | Administrator (organisation) | Super administrator (all) | Auditor (all) |
+| --- | --- | --- | --- | --- | --- | --- |
+| My attendance and leave | CR | CR | CR | CR | CR | CR |
+| Reports | | R | R | R | R | R |
+| Attendance review (corrections, manual entries) | | CRU | CRU | | CRU | |
+| Leave approval (supervisor step) | | RU | RU | R | RU | |
+| Leave administration (HR step, balances) | | | CRUD | R | CRUD | R |
+| People | | | CRUD | CRUD | CRUD | |
+| Registrations | | | RU | RU | RU | |
+| Organisation (ministries: super administrator only) | | | CRU | CRU | CRU | |
+| Schedules, holidays and leave types | | | R | R | CRUD | |
+| Payroll headcount check | | | CRUD | R | CRUD | R |
+| Kiosks and sites | | | | | CRU | |
+| Accounts (administrators: officer and supervisor accounts only) | | | | CRU | CRU | |
+| Roles | | | | | CRUD | |
+| Audit log | | | | | R | R |
 
 Two-person rules stay in place whatever the permissions: nobody approves their own
 correction, leave or payroll line, and the same person cannot give both leave decisions.
