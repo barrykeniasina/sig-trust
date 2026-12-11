@@ -28,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
             ->by('registration|'.$request->ip()));
         RateLimiter::for('credential-offer', fn (Request $request) => Limit::perMinutes(10, 5)
             ->by('credential-offer|'.($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('payroll-upload', fn (Request $request) => Limit::perHour(30)->by($request->user()?->id ?: $request->ip()));
         RateLimiter::for('entra', fn (Request $request) => Limit::perMinute(20)
             ->by('entra|'.$request->ip()));
     }

@@ -70,7 +70,32 @@ certificate; `scripts/test-attendance.py` shows that the attendance API refuses 
 ```bash
 python3 scripts/test-attendance.py   # software wallet end to end, plus refusal cases
 python3 scripts/test-identity.py     # self-registration to clock-in, Entra ID self-test
+python3 scripts/test-org-schedules.py  # organisation tree, schedules, holidays, supervisor scope
+python3 scripts/test-leave.py          # leave balances, requests, supervisor and HR approvals
+python3 scripts/test-permissions-payroll.py  # roles, module permissions, payroll headcount check
 ```
+
+Roles and permissions (Administration → Roles; C = create, R = read, U = update, D = delete):
+
+| Module | Officer (own) | Supervisor (team) | HR (all) | Administrator (all) | Auditor (all) |
+| --- | --- | --- | --- | --- | --- |
+| My attendance and leave | CR | CR | CR | CR | CR |
+| Reports | | R | R | R | R |
+| Attendance review (corrections, manual entries) | | CRU | CRU | | |
+| Leave approval (supervisor step) | | RU | RU | R | |
+| Leave administration (HR step, entitlements) | | | CRUD | R | R |
+| People | | | CRUD | CRUD | |
+| Registrations | | | RU | RU | |
+| Organisation | | | CRU | CRU | |
+| Schedules and holidays | | | CRUD | CRUD | |
+| Payroll headcount check | | | CRUD | R | R |
+| Kiosks and sites | | | | CRU | |
+| Accounts | | | | CRU | |
+| Roles | | | | CRUD | |
+| Audit log | | | | R | R |
+
+Two-person rules stay in place whatever the permissions: nobody approves their own
+correction, leave or payroll line, and the same person cannot give both leave decisions.
 
 Officers get into the system in three ways (details in
 [docs/identity-and-onboarding.md](docs/identity-and-onboarding.md)):
@@ -85,13 +110,15 @@ Precedence: registry over Entra ID over self-registration. Entra ID is off until
 `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_CLIENT_SECRET` are set in `.env`.
 
 Implemented: kiosk sessions, duplicate-punch guard, daily summaries (pairing, lateness
-against the default 08:00–16:30 shift, missing punches; "no record" never means absent),
+against each person's work schedule, overnight shifts, public holidays, missing punches;
+"no record" never means absent), organisation structure (units, positions, supervisors), leave balances and approvals,
 officer view, corrections (supervisor/HR approval; originals never changed), manual
 entries, leave and duty, reports with CSV export, terminals, sites, accounts, audit
 trail, self-registration, Entra ID sign-in and directory sync, credential issuance from
-the attendance app. Not yet: timesheet approval, holidays, overnight shifts, shift
-assignment UI, MFA for local accounts, managed-device kiosk identity, least-privilege SQL login.
+the attendance app. Not yet: timesheet approval, acting supervisors, MFA for local accounts, managed-device kiosk identity, least-privilege SQL login.
 The registry is synchronised from `deploy/config/employees.csv` when the API starts.
+Optional registry column `positionTitle` fills the position; Entra ID fills it from
+`jobTitle`. A person's unit is changed in the registry or Entra ID when it comes from there.
 
 ## Development issuance (Phase 1B)
 

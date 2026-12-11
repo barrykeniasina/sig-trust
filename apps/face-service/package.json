@@ -1,0 +1,10 @@
+{
+  "name": "sig-face-service",
+  "private": true,
+  "type": "module",
+  "description": "Internal face template service for SIG attendance (not exposed outside the compose network).",
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.31.1"
+  }
+}

@@ -48,6 +48,56 @@ def event(token, action, at, face='not_checked', photo=ident.PHOTO, **extra):
             'photo': photo, 'face_result': face, 'offline': False, **extra}
 
 
+def jpeg_data_url(path):
+    return 'data:image/jpeg;base64,' + base64.b64encode(path.read_bytes()).decode()
+
+
+def face_checks(hr, registry):
+    """The server's face check, with real faces (OpenCV's sample images, see
+    scripts/fetch-face-models.sh). Skipped when they are not there."""
+    faces = siglib.ROOT / '.local/face-test'
+    same, other = faces / 'lena.jpg', faces / 'messi-face.jpg'
+    if not (same.exists() and other.exists()):
+        print('SKIP face checks: run scripts/fetch-face-models.sh for the sample faces')
+        return
+    suffix = secrets.token_hex(3).upper()
+    employee = f'SIG-CARD-F{suffix}'
+    hr.call('POST', '/people', {'employee_id': employee, 'display_name': f'Face Check {suffix}',
+                                'department_id': registry['departments'][0]['id']})
+    status, body = hr.call('POST', f'/people/{employee}/photo', {'photo': jpeg_data_url(same)})
+    check('HR takes a photo with a face: a face template is made', status == 201 and body.get('face') == 'found', (status, body))
+    _, people = hr.call('GET', '/people')
+    row = next((p for p in people['employees'] if p['employee_id'] == employee), {})
+    check('People shows the photo has a usable face', row.get('photo', {}).get('face') == 'found', row.get('photo'))
+    _, card = hr.call('POST', f'/people/{employee}/cards')
+    status, trust = http('GET', API + '/cards/trust', headers=KIOSK)
+    template = (trust or {}).get('faces', {}).get(employee)
+    check('the kiosk trust list carries their face template (not the photo)',
+          isinstance(template, str) and len(base64.b64decode(template)) == 512, len(template or ''))
+    check('the trust list says the match threshold', (trust or {}).get('face_threshold') == 0.363, (trust or {}).get('face_threshold'))
+    at = now() + datetime.timedelta(seconds=5)
+    status, body = send([event(card['token'], 'IN', at, face='match', face_score=0.9, photo=jpeg_data_url(same))])
+    result = body['results'][0]
+    check('same face at the kiosk: the server confirms the match, no review',
+          result.get('outcome') == 'recorded' and result.get('review') == 'none', body)
+    # A tablet claiming "match" for someone else's face is overruled by the server.
+    status, body = send([event(card['token'], 'OUT', at + datetime.timedelta(minutes=5), face='match', face_score=0.9,
+                               photo=jpeg_data_url(other))])
+    result = body['results'][0]
+    check('a different face at the kiosk: recorded, but the server says no match: review',
+          result.get('outcome') == 'recorded' and result.get('review') == 'needs_review', body)
+    _, listing = hr.call('GET', '/card-reviews')
+    row = next((c for c in (listing or {}).get('clock_ins', []) if c['id'] == result['id']), {})
+    check('the reviewer sees the tablet\'s and the server\'s face results',
+          row.get('face_result') == 'match' and row.get('server_face_result') == 'no_match'
+          and row.get('server_face_score') is not None and row['server_face_score'] < 0.363, row)
+    status, body = send([event(card['token'], 'IN', at + datetime.timedelta(hours=1), face='no_face', photo=ident.PHOTO)])
+    check('no face in the kiosk photo: recorded for review', body['results'][0].get('review') == 'needs_review', body)
+    hr.call('POST', f"/people/{employee}/cards/{card['card_id']}/cancel", {'reason': 'Test finished'})
+    _, trust = http('GET', API + '/cards/trust', headers=KIOSK)
+    check('a cancelled card\'s face template leaves the trust list', employee not in (trust or {}).get('faces', {}), None)
+
+
 def main():
     hr = Portal('hr1', t.DEMO_PASSWORD)
     officer = Portal('officer1', t.DEMO_PASSWORD)
@@ -89,8 +139,10 @@ def main():
     # Cards are only valid from when they were printed, so the other times are later today.
     out_at = start + datetime.timedelta(hours=4)
     status, body = send([event(token, 'OUT', out_at, face='match', face_score=0.91, offline=True)])
-    check('clock-in recorded offline, face matched: recorded, no review',
-          body['results'][0].get('outcome') == 'recorded' and body['results'][0].get('review') == 'none', body)
+    # The tablet says "match", but this employee's photo is a test pattern without a face, so
+    # the server cannot confirm it: the server's own check decides, and a person reviews it.
+    check('clock-in recorded offline; the tablet says "match" but the server cannot confirm it: review',
+          body['results'][0].get('outcome') == 'recorded' and body['results'][0].get('review') == 'needs_review', body)
 
     skewed_at = start + datetime.timedelta(hours=6)
     status, body = send([event(token, 'IN', skewed_at, face='match', face_score=0.95)],
@@ -178,6 +230,7 @@ def main():
           'photo_rejected' in day.get('flags', []) and day.get('status') == 'exception', (day.get('flags'), day.get('status')))
     check('the rejected clock-in is still shown, as not counted', ('IN', local) in rejected, rejected)
     check('card clock-ins appear in attendance with source "card"', any(s == 'card' for _, _, s in times), times)
+    face_checks(hr, registry)
 
     # --- Reopening a rejection made in error ---------------------------------------------------
     status, listing = hr.call('GET', '/card-reviews?status=rejected')

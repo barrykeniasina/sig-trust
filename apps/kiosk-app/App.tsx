@@ -23,6 +23,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { ApiError, call, describe } from './src/api';
 import { checkCard, REFUSAL_TEXT } from './src/card';
 import { takeFacePhoto } from './src/photo';
+import { checkFace, loadFaceModels, type FaceResult } from './src/face';
 import { counts, enqueue, getTrust, getValue, loadSettings, result as storedResult, saveSettings, wipe, type Settings } from './src/store';
 import { syncNow, type SyncState, type Terminal } from './src/sync';
 
@@ -65,6 +66,7 @@ export default function App() {
       setSettings(s);
       setScreen(s ? { name: 'home' } : { name: 'setup' });
       if (s) {
+        loadFaceModels().catch(() => {}); // ready before the first clock-in
         setTerminal(await getValue<Terminal>('terminal'));
         setSync(await getValue<SyncState>('sync'));
         refresh();
@@ -116,7 +118,8 @@ export default function App() {
     case 'photo':
       body = (
         <Photo
-          onPhoto={async (photo) => {
+          employeeId={screen.employeeId}
+          onPhoto={async (photo, face) => {
             const id = Crypto.randomUUID();
             await enqueue({
               id,
@@ -124,8 +127,8 @@ export default function App() {
               action: screen.action,
               occurred_at: new Date().toISOString(),
               photo,
-              face_result: 'not_checked', // face matching on the tablet comes with stage 5
-              face_score: null,
+              face_result: face.result,
+              face_score: face.score,
               offline: sync?.online ? 0 : 1,
               employee_id: screen.employeeId,
             });
@@ -297,39 +300,88 @@ function ScanCard({ action, online, onCard, onRefused, onWallet, onCancel }: {
   );
 }
 
-function Photo({ onPhoto, onCancel }: { onPhoto: (dataUrl: string) => void; onCancel: () => void }) {
+const FACE_TRIES = 3;
+
+/**
+ * Countdown, photo, face check against the card holder's template. A match is recorded at
+ * once; no face or no match asks to try again (up to 3 photos), then records it anyway for
+ * HR to check: the agreed rule is "needs review", never "refuse".
+ */
+function Photo({
+  employeeId,
+  onPhoto,
+  onCancel,
+}: {
+  employeeId: string;
+  onPhoto: (dataUrl: string, face: { result: FaceResult; score: number | null }) => void;
+  onCancel: () => void;
+}) {
   const camera = useRef<CameraView>(null);
   const [count, setCount] = useState(3);
   const [ready, setReady] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const taken = useRef(false);
+  const tries = useRef(0);
+  const done = useRef(onPhoto);
+  done.current = onPhoto;
 
   useEffect(() => {
     if (!ready) return;
     if (count === 0) {
       if (taken.current) return;
       taken.current = true;
-      takeFacePhoto(camera.current)
-        .then(onPhoto)
-        .catch(() => {
+      (async () => {
+        let photo: string;
+        try {
+          photo = await takeFacePhoto(camera.current);
+        } catch {
           setError('The photo could not be taken. Try again.');
           taken.current = false;
           setCount(3);
-        });
+          return;
+        }
+        setChecking(true);
+        let face: { result: FaceResult; score: number | null };
+        try {
+          face = await checkFace(photo, employeeId, await getTrust());
+        } catch {
+          face = { result: 'not_checked', score: null }; // the server checks it anyway
+        }
+        setChecking(false);
+        tries.current += 1;
+        if (face.result === 'match' || face.result === 'not_checked' || tries.current >= FACE_TRIES) {
+          done.current(photo, face);
+          return;
+        }
+        setError(
+          face.result === 'no_face'
+            ? 'No face found. Come a little closer and look straight at the camera.'
+            : 'Your face does not match the card. Remove glasses or a cap, look straight at the camera.',
+        );
+        taken.current = false;
+        setCount(3);
+      })();
       return;
     }
     const timer = setTimeout(() => setCount((c) => c - 1), 1000);
     return () => clearTimeout(timer);
-  }, [count, ready, onPhoto]);
+  }, [count, ready, employeeId]);
 
   return (
     <View style={styles.center}>
-      <Text style={styles.title}>Look at the camera</Text>
+      <Text style={styles.title}>{checking ? 'Checking your face…' : 'Look at the camera'}</Text>
       <View>
         <CameraView ref={camera} style={styles.camera} facing="front" onCameraReady={() => setReady(true)} />
-        {count > 0 && <Text style={styles.countdown}>{count}</Text>}
+        {count > 0 && !checking && <Text style={styles.countdown}>{count}</Text>}
       </View>
-      {error ? <Text style={[styles.hint, { color: RED }]}>{error}</Text> : <Text style={styles.hint}>Your photo is checked by HR against your card.</Text>}
+      {error ? (
+        <Text style={[styles.hint, { color: RED }]}>
+          {error} (try {tries.current + 1} of {FACE_TRIES})
+        </Text>
+      ) : (
+        <Text style={styles.hint}>Your face is compared with the photo HR took for your card.</Text>
+      )}
       <Button label="Cancel" kind="secondary" onPress={onCancel} />
     </View>
   );
@@ -527,9 +579,11 @@ function SettingsScreen({ settings, sync, queue, terminal, onSync, onUnregister,
 }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [keys, setKeys] = useState<{ keys: number; refused: number; at: string | null }>({ keys: 0, refused: 0, at: null });
+  const [keys, setKeys] = useState<{ keys: number; refused: number; faces: number; at: string | null }>({ keys: 0, refused: 0, faces: 0, at: null });
   useEffect(() => {
-    getTrust().then((t) => setKeys({ keys: t?.keys.length ?? 0, refused: t?.refused_cards.length ?? 0, at: t?.generated_at ?? null }));
+    getTrust().then((t) =>
+      setKeys({ keys: t?.keys.length ?? 0, refused: t?.refused_cards.length ?? 0, faces: Object.keys(t?.faces ?? {}).length, at: t?.generated_at ?? null }),
+    );
   }, [sync]);
   const rows: [string, string][] = [
     ['Server', settings.server],
@@ -540,6 +594,7 @@ function SettingsScreen({ settings, sync, queue, terminal, onSync, onUnregister,
     ['Waiting to send', String(queue.queued)],
     ['Sent (last 7 days)', `${queue.sent} (${queue.refused} refused by the server)`],
     ['Card keys', `${keys.keys} key(s), ${keys.refused} refused card(s), from ${keys.at ? new Date(keys.at).toLocaleString() : 'never'}`],
+    ['Face check', `${keys.faces} card holder(s) with a face template`],
   ];
   return (
     <ScrollView contentContainerStyle={styles.form}>

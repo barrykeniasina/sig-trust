@@ -11,7 +11,7 @@ interface Report {
 }
 
 export default function Reports() {
-  const { user } = useAuth();
+  const { user, may } = useAuth();
   const [ref, setRef] = useState<Reference | null>(null);
   const [filters, setFilters] = useState({ from: localToday(-6), to: localToday(), department_id: '', site_id: '', employee_id: '' });
   const [report, setReport] = useState<Report | null>(null);
@@ -38,11 +38,11 @@ export default function Reports() {
   }, [load]);
 
   const set = (key: keyof typeof filters) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
-  const canEnterManual = user.role === 'supervisor' || user.role === 'hr';
+  const canEnterManual = may('attendance_review', 'create');
 
   return (
     <>
-      <h1>{user.role === 'supervisor' ? `Team attendance${user.department ? ` — ${user.department}` : ''}` : 'Attendance reports'}</h1>
+      <h1>{user.scope === 'team' ? `Team attendance${user.department ? ` — ${user.department}` : ''}` : 'Attendance reports'}</h1>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">
         <label>
@@ -51,7 +51,7 @@ export default function Reports() {
         <label>
           To <input type="date" value={filters.to} min={filters.from} onChange={set('to')} />
         </label>
-        {user.role !== 'supervisor' && (
+        {user.scope !== 'team' && (
           <label>
             Department
             <select value={filters.department_id} onChange={set('department_id')}>

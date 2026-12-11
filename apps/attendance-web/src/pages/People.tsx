@@ -17,7 +17,8 @@ interface Person {
   email: string | null;
   entra_linked: boolean;
   account: { username: string; auth_source: string } | null;
-  photo: { approved: boolean; pending: boolean };
+  /** face: the approved photo has a usable face for the kiosk's face check (null: not computed yet). */
+  photo: { approved: boolean; pending: boolean; face: 'found' | 'not_found' | null };
   card: { card_id: string; number: string; expires_on: string } | null;
 }
 interface Registration {
@@ -50,7 +51,7 @@ interface EntraStatus {
 const SOURCE_LABELS: Record<string, string> = { registry: 'HR registry', entra: 'Entra ID', self: 'Self-registered', manual: 'Entered by HR' };
 
 export default function People() {
-  const { user } = useAuth();
+  const { user, may } = useAuth();
   const [people, setPeople] = useState<Person[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [entra, setEntra] = useState<EntraStatus | null>(null);
@@ -291,7 +292,7 @@ export default function People() {
                 {entra.employees} employees from Entra ID.{' '}
                 {entra.last_sync ? `Last sync ${entra.last_sync.at} by ${entra.last_sync.by}.` : 'Not synchronised yet.'}
               </p>
-              {user.role === 'admin' || user.role === 'hr' ? (
+              {may('people', 'update') ? (
                 <button className="primary" onClick={sync} disabled={!!busy}>
                   {busy === 'sync' ? 'Synchronising…' : 'Sync employees from Entra ID'}
                 </button>
@@ -356,6 +357,10 @@ export default function People() {
                         <span className="status status-pending">To confirm</span>
                       ) : !p.photo.approved ? (
                         <span className="status status-inactive">No photo</span>
+                      ) : p.photo.face === 'not_found' ? (
+                        <span className="status status-exception" title="The kiosk cannot check this person's face: retake the photo, facing the camera">
+                          No face found
+                        </span>
                       ) : null}
                       <br />
                       <button className="secondary small" disabled={!!busy || p.employment_status !== 'active'} onClick={() => { setPhotoFor(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
@@ -590,9 +595,16 @@ function PhotoPanel({ person, version, own, onDone, onClose }: {
     setBusy(true);
     setError('');
     try {
-      await action();
+      const result = (await action()) as { face?: string } | null;
       setPhoto('');
-      onDone(message);
+      onDone(
+        message +
+          (result?.face === 'not_found'
+            ? ' Warning: no face was found in this photo, so the kiosk cannot check it. Retake it with the person facing the camera, close up, in good light.'
+            : result?.face === 'found'
+              ? ' The kiosk can now check their face.'
+              : ''),
+      );
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'OWN_PHOTO_NOT_ALLOWED' ? 'You cannot take or confirm your own photo.' : describeError(e));
     } finally {

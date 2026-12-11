@@ -1,14 +1,29 @@
 import { createContext, useContext } from 'react';
 
-export type Role = 'officer' | 'supervisor' | 'hr' | 'admin' | 'auditor';
+/** Built-in role codes; administrators can add more, so any string is possible. */
+export type Role = 'officer' | 'supervisor' | 'hr' | 'admin' | 'auditor' | (string & {});
+export type Action = 'create' | 'read' | 'update' | 'delete';
+/** Whose records the role reaches: only their own, their team, or everyone. */
+export type Scope = 'own' | 'team' | 'all';
 
 export interface User {
   username: string;
   display_name: string;
   role: Role;
+  role_name?: string;
+  scope?: Scope;
+  /** module => actions the role grants (see Roles & permissions). */
+  permissions?: Record<string, Action[]> | [];
   employee_id: string | null;
   department: string | null;
   auth_source?: 'local' | 'entra';
+}
+
+/** May this user do $action in $module? */
+export function may(user: User | null | undefined, module: string, action: Action = 'read'): boolean {
+  const grants = user?.permissions;
+  if (!grants || Array.isArray(grants)) return false;
+  return grants[module]?.includes(action) ?? false;
 }
 
 export const AuthContext = createContext<{ user: User; logout: () => void } | null>(null);
@@ -16,5 +31,6 @@ export const AuthContext = createContext<{ user: User; logout: () => void } | nu
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth outside AuthContext');
-  return ctx;
+  const { user } = ctx;
+  return { ...ctx, may: (module: string, action: Action = 'read') => may(user, module, action) };
 }

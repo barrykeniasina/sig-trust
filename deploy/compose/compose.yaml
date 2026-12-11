@@ -191,6 +191,8 @@ services:
       # Wallet credential offers (HR issuance and officer self-service).
       CERTIFY_INTERNAL_URL: http://certify:8090/v1/certify
       SIG_CREDENTIAL_CONFIG_ID: SIGEmployeeCredential_sd_jwt_dev
+      # Face templates (photo check of QR card clock-ins); see apps/face-service.
+      FACE_SERVICE_URL: http://face-service:8080
       ATTENDANCE_SELF_REGISTRATION: ${ATTENDANCE_SELF_REGISTRATION:-true}
       ATTENDANCE_CREDENTIAL_SELF_SERVICE: ${ATTENDANCE_CREDENTIAL_SELF_SERVICE:-true}
       # Microsoft Entra ID (optional; disabled while the three values below are empty).
@@ -203,13 +205,32 @@ services:
       ENTRA_AUTO_PROVISION: ${ENTRA_AUTO_PROVISION:-true}
     volumes:
       - ../config/employees.csv:/config/employees.csv:ro
+    networks: [default, face]
     depends_on:
       attendance-db:
+        condition: service_healthy
+      face-service:
         condition: service_healthy
       certify:
         condition: service_healthy
       verify-service:
         condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+  # Face templates for the photo check of QR card clock-ins (internal only: no port).
+  face-service:
+    build:
+      context: ../../apps/face-service
+      additional_contexts:
+        core: ../../apps/kiosk-app/src
+        models: ../../.local/face-models/out
+    image: sig-face-service:dev
+    read_only: true
+    environment:
+      ORT_DISABLE_TELEMETRY: "1"
+    # No route out: photos and templates never leave this machine.
+    networks: [face]
     logging: *logging
     restart: unless-stopped
 
@@ -258,3 +279,9 @@ volumes:
   certify-keys:
   issuer-portal-data:
   attendance-db-data:
+
+networks:
+  default: {}
+  # Internal only (no internet): the attendance API and the face service.
+  face:
+    internal: true

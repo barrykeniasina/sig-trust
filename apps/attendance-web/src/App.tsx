@@ -1,28 +1,75 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import {
+  BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
+  Scale, ScrollText, Settings, ShieldCheck, X, type LucideIcon,
+} from 'lucide-react';
 import { api, ApiError } from './api';
-import { AuthContext, type Role, type User } from './auth';
+import { AuthContext, may, type User } from './auth';
 import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
 import Reports from './pages/Reports';
 import Corrections from './pages/Corrections';
 import Leave from './pages/Leave';
+import MyLeave from './pages/MyLeave';
 import Admin from './pages/Admin';
 import Audit from './pages/Audit';
 import Kiosk from './pages/Kiosk';
 import People from './pages/People';
+import Payroll from './pages/Payroll';
+import Roles from './pages/Roles';
+import Organisation from './pages/Organisation';
+import Schedules from './pages/Schedules';
 import Register from './pages/Register';
 import { LOGO_URL } from './branding';
 
-const NAV: { to: string; label: string; roles: Role[] }[] = [
-  { to: '/me', label: 'My attendance', roles: ['officer', 'supervisor', 'hr', 'admin', 'auditor'] },
-  { to: '/reports', label: 'Reports', roles: ['supervisor', 'hr', 'admin', 'auditor'] },
-  { to: '/corrections', label: 'Corrections', roles: ['officer', 'supervisor', 'hr'] },
-  { to: '/leave', label: 'Leave & duty', roles: ['hr', 'admin'] },
-  { to: '/people', label: 'People & credentials', roles: ['hr', 'admin'] },
-  { to: '/admin', label: 'Administration', roles: ['admin'] },
-  { to: '/audit', label: 'Audit trail', roles: ['admin', 'auditor'] },
+type Item = { to: string; label: string; short?: string; icon: LucideIcon; show: (u: User) => boolean };
+
+/** Pages, grouped; each shown only when the user's role grants the module (see Roles & permissions). */
+const NAV: { group: string; items: Item[] }[] = [
+  {
+    group: 'Overview',
+    items: [
+      { to: '/me', label: 'My attendance', icon: CalendarCheck, show: (u) => may(u, 'self_service') },
+      { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'self_service') && !!u.employee_id },
+      { to: '/reports', label: 'Reports', icon: BarChart3, show: (u) => may(u, 'reports') },
+    ],
+  },
+  {
+    group: 'Workflows',
+    items: [
+      { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
+      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') },
+    ],
+  },
+  {
+    group: 'People',
+    items: [
+      { to: '/people', label: 'People & credentials', short: 'People', icon: IdCard, show: (u) => may(u, 'people') },
+      { to: '/organisation', label: 'Organisation', icon: Network, show: (u) => may(u, 'organisation') },
+      { to: '/schedules', label: 'Work schedules', short: 'Schedules', icon: Clock, show: (u) => may(u, 'schedules') },
+      { to: '/payroll', label: 'Payroll headcount check', short: 'Payroll check', icon: Scale, show: (u) => may(u, 'payroll_check') },
+    ],
+  },
+  {
+    group: 'Administration',
+    items: [
+      { to: '/admin', label: 'Kiosks & accounts', short: 'Admin', icon: Settings, show: (u) => may(u, 'devices') || may(u, 'users') },
+      { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
+      { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
+    ],
+  },
 ];
+
+const showFor = (to: string) => (u: User) => NAV.flatMap((g) => g.items).find((i) => i.to === to)!.show(u);
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || 'U';
 
 export default function App() {
   return (
@@ -64,56 +111,230 @@ function Portal() {
     );
   }
 
-  const links = NAV.filter((item) => item.roles.includes(user.role));
-  const home = { officer: '/me', admin: '/admin', hr: '/people' }[user.role as string] ?? '/reports';
+  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.show(user)) })).filter((g) => g.items.length);
+  const home = groups[0]?.items[0]?.to ?? '/me';
 
   return (
     <AuthContext.Provider value={{ user, logout }}>
-      <header className="topbar">
-        <img src={LOGO_URL} alt="" className="topbar-logo" />
-        <div className="topbar-title">
-          <strong>Attendance</strong>
-          <span className="badge">Development</span>
-        </div>
-        <nav aria-label="Main">
-          {links.map((item) => (
-            <NavLink key={item.to} to={item.to}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="topbar-user">
-          <span>
-            {user.display_name} <small>({user.role})</small>
-          </span>
-          <button className="link" onClick={logout}>
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main className="page">
+      <Shell user={user} groups={groups} logout={logout}>
         <Routes>
-          <Route path="/me" element={<MyAttendance />} />
-          <Route path="/reports" element={<Guard roles={['supervisor', 'hr', 'admin', 'auditor']}><Reports /></Guard>} />
-          <Route path="/corrections" element={<Guard roles={['officer', 'supervisor', 'hr']}><Corrections /></Guard>} />
-          <Route path="/leave" element={<Guard roles={['hr', 'admin']}><Leave /></Guard>} />
-          <Route path="/people" element={<Guard roles={['hr', 'admin']}><People /></Guard>} />
-          <Route path="/admin" element={<Guard roles={['admin']}><Admin /></Guard>} />
-          <Route path="/audit" element={<Guard roles={['admin', 'auditor']}><Audit /></Guard>} />
+          <Route path="/me" element={<Guard show={showFor('/me')}><MyAttendance /></Guard>} />
+          <Route path="/my-leave" element={<Guard show={showFor('/my-leave')}><MyLeave /></Guard>} />
+          <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
+          <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
+          <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
+          <Route path="/people" element={<Guard show={showFor('/people')}><People /></Guard>} />
+          <Route path="/organisation" element={<Guard show={showFor('/organisation')}><Organisation /></Guard>} />
+          <Route path="/schedules" element={<Guard show={showFor('/schedules')}><Schedules /></Guard>} />
+          <Route path="/payroll" element={<Guard show={showFor('/payroll')}><Payroll /></Guard>} />
+          <Route path="/admin" element={<Guard show={showFor('/admin')}><Admin /></Guard>} />
+          <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
+          <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
-      </main>
-      <footer className="footer">
-        Development environment with synthetic data only. Times are Solomon Islands time (Pacific/Guadalcanal).
-      </footer>
+      </Shell>
     </AuthContext.Provider>
   );
 }
 
-function Guard({ roles, children }: { roles: Role[]; children: JSX.Element }) {
+/**
+ * The SIG AMIS app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
+ * a 64 px header with the breadcrumb and the user menu, the page, and a footer bar.
+ * The sidebar folds to icons on wide screens and slides in on small ones.
+ */
+function Shell({
+  user,
+  groups,
+  logout,
+  children,
+}: {
+  user: User;
+  groups: typeof NAV;
+  logout: () => void;
+  children: ReactNode;
+}) {
+  const location = useLocation();
+  const [drawer, setDrawer] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const links = groups.flatMap((g) => g.items);
+  const current = links.find((i) => location.pathname.startsWith(i.to));
+
+  useEffect(() => {
+    setDrawer(false);
+    setMenu(false);
+    setOpenGroup(null);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!openGroup) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !navRef.current?.contains(e.target as Node)) setOpenGroup(null);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [openGroup]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [menu]);
+
+  return (
+    <div className={`ax-shell${drawer ? ' is-drawer' : ''}`}>
+      <header className="ax-topbar">
+        <div className="ax-topbar-inner">
+          <Link to="/" className="ax-brand-link" title="SIG Attendance">
+            <span className="ax-brand-mark">
+              <img src={LOGO_URL} alt="" />
+            </span>
+            <span className="ax-brand-name">SIG Attendance</span>
+          </Link>
+
+          <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
+            {groups.map((g) =>
+              g.group === 'Overview' || g.items.length === 1 ? (
+                g.items.map(({ to, label, short, icon: Icon }) => (
+                  <NavLink key={to} to={to} className="ax-topnav-link" title={label}>
+                    <Icon size={15} aria-hidden />
+                    <span>{short ?? label}</span>
+                  </NavLink>
+                ))
+              ) : (
+                <div key={g.group} className="ax-topnav-group">
+                  <button
+                    type="button"
+                    className={`ax-topnav-link${g.items.some((i) => location.pathname.startsWith(i.to)) ? ' active' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={openGroup === g.group}
+                    onClick={() => setOpenGroup(openGroup === g.group ? null : g.group)}
+                  >
+                    <span>{g.group}</span>
+                    <ChevronDown size={13} aria-hidden />
+                  </button>
+                  {openGroup === g.group && (
+                    <div className="ax-topnav-menu" role="menu">
+                      {g.items.map(({ to, label, icon: Icon }) => (
+                        <NavLink key={to} to={to} className="ax-topnav-menu-item" role="menuitem">
+                          <Icon size={15} aria-hidden />
+                          <span>{label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ),
+            )}
+          </nav>
+
+          <div className="ax-header-right">
+            <span className="ax-env-pill" title="Development environment with synthetic data only">
+              <span className="ax-dot is-pending" />
+              Development
+            </span>
+            <div className="ax-user" ref={menuRef}>
+              <button type="button" className="ax-user-button" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
+                <span className="ax-avatar" aria-hidden>
+                  {initials(user.display_name)}
+                </span>
+                <span className="ax-user-button-text">
+                  <span className="ax-user-name">{user.display_name}</span>
+                  <span className="ax-user-role">{user.role_name ?? user.role}</span>
+                </span>
+                <ChevronDown size={14} aria-hidden />
+              </button>
+              {menu && (
+                <div className="ax-menu" role="menu">
+                  <div className="ax-user-card">
+                    <span className="ax-avatar ax-avatar-lg" aria-hidden>
+                      {initials(user.display_name)}
+                    </span>
+                    <span>
+                      <span className="ax-user-name">{user.display_name}</span>
+                      <span className="ax-user-email">
+                        {user.username}
+                        {user.auth_source === 'entra' ? ' (Microsoft)' : ''}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="ax-menu-divider" />
+                  <button type="button" className="ax-menu-item" role="menuitem" onClick={logout}>
+                    <LogOut size={14} aria-hidden />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+            <button type="button" className="ax-icon-btn ax-menu-toggle" onClick={() => setDrawer(!drawer)} aria-label={drawer ? 'Close menu' : 'Open menu'} aria-expanded={drawer}>
+              {drawer ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
+            </button>
+          </div>
+        </div>
+
+        {drawer && (
+          <nav className="ax-drawer" aria-label="Main navigation">
+            {groups.map((g) => (
+              <div key={g.group} className="ax-drawer-group">
+                <div className="ax-nav-caption">{g.group}</div>
+                {g.items.map(({ to, label, icon: Icon }) => (
+                  <NavLink key={to} to={to} className="ax-drawer-link">
+                    <Icon size={16} aria-hidden />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
+        )}
+      </header>
+
+      <div className="ax-subbar">
+        <div className="ax-subbar-inner">
+          <nav aria-label="Breadcrumb" className="ax-breadcrumb">
+            <Link to="/">SIG Attendance</Link>
+            <ChevronRight size={13} aria-hidden />
+            <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
+          </nav>
+          <span className="ax-context-chip" title="Your access">
+            <span className="ax-dot is-live" />
+            {user.department ?? 'All departments'} · {user.role_name ?? user.role}
+          </span>
+        </div>
+      </div>
+
+      <main className="ax-main page">{children}</main>
+      <footer className="ax-footer">
+        <span className="ax-footer-group">
+          <strong>SIG Smart Attendance</strong>
+          <span className="ax-footer-sep">·</span>
+          <span>Solomon Islands Government</span>
+        </span>
+        <span className="ax-footer-group">
+          <span>Times in Solomon Islands time (Pacific/Guadalcanal)</span>
+          <span className="ax-footer-sep">·</span>
+          <span className="ax-mono">Synthetic data only</span>
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+function Guard({ show, children }: { show: (u: User) => boolean; children: JSX.Element }) {
   return (
     <AuthContext.Consumer>
-      {(ctx) => (ctx && roles.includes(ctx.user.role) ? children : <Navigate to="/me" replace />)}
+      {(ctx) => (ctx && show(ctx.user) ? children : <Navigate to="/" replace />)}
     </AuthContext.Consumer>
   );
 }

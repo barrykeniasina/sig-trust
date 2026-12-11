@@ -8,6 +8,7 @@ use App\Models\EmployeeCard;
 use App\Models\Terminal;
 use App\Services\Cards\CardRejected;
 use App\Services\Cards\CardTokens;
+use App\Services\Faces\FaceService;
 use App\Services\Photos\PhotoStore;
 use App\Support\Audit;
 use Illuminate\Support\Carbon;
@@ -19,8 +20,12 @@ use Illuminate\Validation\ValidationException;
  *
  * The card is judged at the moment it was shown (occurred_at), so a clock-in recorded
  * offline before a card was cancelled still counts. A clock-in is recorded, but marked for
- * review, unless the tablet's face check reported a match and its clock looked right:
- * the agreed rule is "needs review", never "refuse", when the face is in doubt.
+ * review, unless the face matched and the tablet's clock looked right: the agreed rule is
+ * "needs review", never "refuse", when the face is in doubt.
+ *
+ * The server checks the photo itself against the approved photo (same models and code as
+ * the tablet); its result decides. The tablet's own result is kept and only used when the
+ * face service cannot be reached.
  */
 final class CardClockInService
 {
@@ -30,7 +35,7 @@ final class CardClockInService
     /** How old an offline clock-in may be when it finally arrives. */
     private const MAX_AGE_DAYS = 30;
 
-    public function __construct(private CardTokens $cards, private PhotoStore $photos) {}
+    public function __construct(private CardTokens $cards, private PhotoStore $photos, private FaceService $faces) {}
 
     /** @param array $item one validated event from the tablet */
     public function record(Terminal $terminal, array $item, ?int $skew): array
@@ -90,7 +95,10 @@ final class CardClockInService
             return $refuse('PHOTO_INVALID', $card);
         }
 
-        $needsReview = $item['face_result'] !== 'match' || ($skew !== null && abs($skew) > self::CLOCK_TOLERANCE);
+        $server = $this->faces->check($jpeg, $card->employee_id);
+        $base += ['server_face_result' => $server['result'] ?? null, 'server_face_score' => $server['score'] ?? null];
+        $face = $server['result'] ?? $item['face_result'];
+        $needsReview = $face !== 'match' || ($skew !== null && abs($skew) > self::CLOCK_TOLERANCE);
 
         return DB::transaction(function () use ($base, $card, $terminal, $at, $now, $jpeg, $needsReview) {
             $employeeId = $card->employee_id;
@@ -122,7 +130,8 @@ final class CardClockInService
                 'event_id' => $event->id,
             ]);
             Audit::record('terminal:'.$terminal->id, 'card_clock.'.$row->outcome, 'card_clock:'.$row->id,
-                ['card' => $card->card_id, 'employee' => $employeeId, 'review' => $row->review, 'offline' => $base['recorded_offline']]);
+                ['card' => $card->card_id, 'employee' => $employeeId, 'review' => $row->review, 'offline' => $base['recorded_offline'],
+                    'face' => ['tablet' => $base['face_result'], 'server' => $base['server_face_result']]]);
 
             return $this->describe($row->load('employee'));
         });

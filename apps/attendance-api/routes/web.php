@@ -7,9 +7,14 @@ use App\Http\Controllers\Api\CardController;
 use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
+use App\Http\Controllers\Api\LeaveController;
+use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\PeopleController;
 use App\Http\Controllers\Api\PhotoController;
 use App\Http\Controllers\Api\RegistrationController;
+use App\Http\Controllers\Api\ScheduleController;
+use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\PayrollCheckController;
 use Illuminate\Support\Facades\Route;
 
 // Portal API, served by the gateway under https://localhost:9443/attendance/api/ (loopback
@@ -28,68 +33,163 @@ Route::prefix('attendance/api')->group(function () {
         Route::get('/registrations/departments', [RegistrationController::class, 'departments']);
         Route::middleware('throttle:registration')->post('/registrations', [RegistrationController::class, 'store']);
 
+        // Signed in (any active account). Everything else is guarded by module and action:
+        // perm:module,action (see App\Support\Modules and the Roles and permissions screen).
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
-            Route::get('/me/attendance', [AttendanceController::class, 'mine']);
+            // Filters and forms: limited to the people in the user's scope.
             Route::get('/reference', [AttendanceController::class, 'reference']);
-            Route::get('/corrections', [CorrectionController::class, 'index']);
+        });
+
+        // My attendance and leave
+        Route::middleware('perm:self_service,read')->group(function () {
+            Route::get('/me/attendance', [AttendanceController::class, 'mine']);
+            Route::get('/me/leave', [LeaveController::class, 'mine']);
+            Route::get('/leave/days', [LeaveController::class, 'preview']);
+        });
+        Route::middleware('perm:self_service,create')->group(function () {
             Route::post('/corrections', [CorrectionController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
+            Route::post('/me/leave-requests', [LeaveController::class, 'store']);
         });
-        Route::middleware('role:supervisor,hr')->group(function () {
-            // Card clock-ins whose photo check needs a person.
-            Route::get('/card-reviews', [CardReviewController::class, 'index']);
-            Route::get('/card-reviews/{id}/photo', [CardReviewController::class, 'photo'])->whereUuid('id');
-            Route::get('/card-reviews/{id}/reference-photo', [CardReviewController::class, 'reference'])->whereUuid('id');
-            Route::post('/card-reviews/{id}/decision', [CardReviewController::class, 'decide'])->whereUuid('id');
-            Route::post('/card-reviews/{id}/reopen', [CardReviewController::class, 'reopen'])->whereUuid('id');
-            Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
-            Route::post('/manual-events', [AttendanceController::class, 'storeManual']);
-        });
-        Route::middleware('role:supervisor,hr,admin,auditor')->group(function () {
+        // Own or team corrections (the list is limited to what the user may see).
+        Route::middleware('role')->get('/corrections', [CorrectionController::class, 'index']);
+        // Cancel a leave request: own pending ones, or (leave administration) anyone's.
+        Route::middleware('role')->post('/leave-requests/{id}/cancel', [LeaveController::class, 'cancel'])->whereNumber('id');
+
+        // Attendance reports
+        Route::middleware('perm:reports,read')->group(function () {
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
             Route::get('/reports/attendance.csv', [AttendanceController::class, 'exportCsv']);
         });
-        Route::middleware('role:hr,admin')->group(function () {
-            Route::get('/leave', [AdminController::class, 'leave']);
-            Route::get('/registry', [AdminController::class, 'registry']);
-            Route::get('/shifts', [AdminController::class, 'shifts']);
+
+        // Corrections and photo checks
+        Route::middleware('perm:attendance_review,read')->group(function () {
+            Route::get('/card-reviews', [CardReviewController::class, 'index']);
+            Route::get('/card-reviews/{id}/photo', [CardReviewController::class, 'photo'])->whereUuid('id');
+            Route::get('/card-reviews/{id}/reference-photo', [CardReviewController::class, 'reference'])->whereUuid('id');
+        });
+        Route::middleware('perm:attendance_review,update')->group(function () {
+            Route::post('/card-reviews/{id}/decision', [CardReviewController::class, 'decide'])->whereUuid('id');
+            Route::post('/card-reviews/{id}/reopen', [CardReviewController::class, 'reopen'])->whereUuid('id');
+            Route::post('/corrections/{id}/decision', [CorrectionController::class, 'decide'])->whereNumber('id');
+        });
+        Route::middleware('perm:attendance_review,create')->post('/manual-events', [AttendanceController::class, 'storeManual']);
+
+        // Leave approvals (supervisor decision) and leave administration (HR)
+        Route::middleware('perm:leave_approval,read')->get('/leave-requests', [LeaveController::class, 'index']);
+        // The decision step (supervisor or HR) is checked in LeaveService.
+        Route::middleware('role')->post('/leave-requests/{id}/decision', [LeaveController::class, 'decide'])->whereNumber('id');
+        Route::middleware('perm:leave_admin,read')->group(function () {
+            Route::get('/leave', [LeaveController::class, 'records']);
+            Route::get('/leave/balances', [LeaveController::class, 'balances']);
+            Route::get('/leave/types', [LeaveController::class, 'types']);
+        });
+        Route::middleware('perm:leave_admin,create')->group(function () {
+            Route::post('/leave', [LeaveController::class, 'storeRecord']);
+            Route::post('/leave/types', [LeaveController::class, 'storeType']);
+        });
+        Route::middleware('perm:leave_admin,update')->group(function () {
+            Route::put('/leave/balances', [LeaveController::class, 'updateBalance']);
+            Route::post('/leave/carry-over', [LeaveController::class, 'carryOver']);
+            Route::put('/leave/types/{id}', [LeaveController::class, 'updateType'])->whereNumber('id');
+        });
+        Route::middleware('perm:leave_admin,delete')->post('/leave/{id}/cancel', [LeaveController::class, 'cancelRecord'])->whereNumber('id');
+
+        // People and credentials
+        Route::middleware('perm:people,read')->group(function () {
             Route::get('/people', [PeopleController::class, 'employees']);
-            Route::post('/people', [PeopleController::class, 'store']);
+            Route::get('/registry', [AdminController::class, 'registry']);
             Route::get('/people/unlinked-accounts', [PeopleController::class, 'unlinkedAccounts']);
-            Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])
-                ->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::get('/registrations', [RegistrationController::class, 'index']);
-            Route::get('/registrations/{id}/photo', [PhotoController::class, 'registration'])->whereNumber('id');
-            // Employee photos for the face check at the kiosk (HR takes or confirms them in person).
             Route::get('/people/{employeeId}/photo', [PhotoController::class, 'show'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::get('/people/{employeeId}/cards', [CardController::class, 'index'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::get('/entra/status', [PeopleController::class, 'entraStatus']);
+        });
+        Route::middleware('perm:people,create')->group(function () {
+            Route::post('/people', [PeopleController::class, 'store']);
+            Route::post('/people/{employeeId}/credential-offer', [PeopleController::class, 'issue'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::post('/people/{employeeId}/cards', [CardController::class, 'store'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+        });
+        Route::middleware('perm:people,update')->group(function () {
+            // Employee photos for the face check at the kiosk (taken or confirmed in person).
             Route::post('/people/{employeeId}/photo', [PhotoController::class, 'capture'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             Route::post('/people/{employeeId}/photo/decision', [PhotoController::class, 'decide'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            // Printed QR cards.
-            Route::get('/people/{employeeId}/cards', [CardController::class, 'index'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-            Route::post('/people/{employeeId}/cards', [CardController::class, 'store'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             Route::post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
                 ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
-            Route::post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
-                ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
-            Route::post('/registrations/{id}/decision', [RegistrationController::class, 'decide'])->whereNumber('id');
-            Route::get('/entra/status', [PeopleController::class, 'entraStatus']);
             Route::post('/entra/sync', [PeopleController::class, 'entraSync']);
         });
-        Route::middleware('role:hr')->post('/leave', [AdminController::class, 'storeLeave']);
-        Route::middleware('role:admin')->group(function () {
+        Route::middleware('perm:people,delete')->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
+            ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
+
+        // Self-registrations
+        Route::middleware('perm:registrations,read')->group(function () {
+            Route::get('/registrations', [RegistrationController::class, 'index']);
+            Route::get('/registrations/{id}/photo', [PhotoController::class, 'registration'])->whereNumber('id');
+        });
+        Route::middleware('perm:registrations,update')->post('/registrations/{id}/decision', [RegistrationController::class, 'decide'])->whereNumber('id');
+
+        // Organisation
+        Route::middleware('perm:organisation,read')->group(function () {
+            Route::get('/org', [OrganisationController::class, 'index']);
+            Route::get('/org/staff', [OrganisationController::class, 'staff']);
+        });
+        Route::middleware('perm:organisation,create')->post('/org/units', [OrganisationController::class, 'storeUnit']);
+        Route::middleware('perm:organisation,update')->group(function () {
+            Route::put('/org/units/{id}', [OrganisationController::class, 'updateUnit'])->whereNumber('id');
+            Route::put('/people/{employeeId}/placement', [OrganisationController::class, 'updatePlacement'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+        });
+
+        // Work schedules and public holidays
+        Route::middleware('perm:schedules,read')->group(function () {
+            Route::get('/schedules', [ScheduleController::class, 'index']);
+            Route::get('/shifts', [AdminController::class, 'shifts']);
+        });
+        Route::middleware('perm:schedules,create')->group(function () {
+            Route::post('/schedules', [ScheduleController::class, 'store']);
+            Route::post('/holidays', [ScheduleController::class, 'storeHoliday']);
+        });
+        Route::middleware('perm:schedules,update')->put('/schedules/{id}', [ScheduleController::class, 'update'])->whereNumber('id');
+        Route::middleware('perm:schedules,delete')->delete('/holidays/{id}', [ScheduleController::class, 'destroyHoliday'])->whereNumber('id');
+
+        // Payroll headcount check
+        Route::middleware('perm:payroll_check,read')->group(function () {
+            Route::get('/payroll/runs', [PayrollCheckController::class, 'index']);
+            Route::get('/payroll/runs/{id}', [PayrollCheckController::class, 'show'])->whereNumber('id');
+            Route::get('/payroll/runs/{id}/findings.csv', [PayrollCheckController::class, 'exportCsv'])->whereNumber('id');
+        });
+        Route::middleware(['perm:payroll_check,create', 'throttle:payroll-upload'])->post('/payroll/runs', [PayrollCheckController::class, 'store']);
+        Route::middleware('perm:payroll_check,update')->post('/payroll/runs/{id}/reviews', [PayrollCheckController::class, 'review'])->whereNumber('id');
+        Route::middleware('perm:payroll_check,delete')->delete('/payroll/runs/{id}', [PayrollCheckController::class, 'destroy'])->whereNumber('id');
+
+        // Kiosks, sites and kiosk settings
+        Route::middleware('perm:devices,read')->group(function () {
             Route::get('/terminals', [AdminController::class, 'terminals']);
-            Route::post('/terminals', [AdminController::class, 'storeTerminal']);
-            Route::post('/terminals/{id}/{status}', [AdminController::class, 'setTerminalStatus'])
-                ->whereUuid('id')->whereIn('status', ['disable', 'enable']);
             Route::get('/sites', [AdminController::class, 'sites']);
             Route::get('/settings/kiosk-shared-fields', [AdminController::class, 'kioskSharedFields']);
-            Route::put('/settings/kiosk-shared-fields', [AdminController::class, 'updateKioskSharedFields']);
+        });
+        Route::middleware('perm:devices,create')->group(function () {
+            Route::post('/terminals', [AdminController::class, 'storeTerminal']);
             Route::post('/sites', [AdminController::class, 'storeSite']);
-            Route::get('/users', [AdminController::class, 'users']);
-            Route::post('/users', [AdminController::class, 'storeUser']);
+        });
+        Route::middleware('perm:devices,update')->group(function () {
+            Route::post('/terminals/{id}/{status}', [AdminController::class, 'setTerminalStatus'])
+                ->whereUuid('id')->whereIn('status', ['disable', 'enable']);
+            Route::put('/settings/kiosk-shared-fields', [AdminController::class, 'updateKioskSharedFields']);
+        });
+
+        // User accounts, roles and permissions
+        Route::middleware('perm:users,read')->get('/users', [AdminController::class, 'users']);
+        Route::middleware('perm:users,create')->post('/users', [AdminController::class, 'storeUser']);
+        Route::middleware('perm:users,update')->group(function () {
+            Route::put('/users/{id}', [AdminController::class, 'updateUser'])->whereNumber('id');
             Route::post('/users/{id}/active', [AdminController::class, 'setUserActive'])->whereNumber('id');
         });
-        Route::middleware('role:admin,auditor')->get('/audit', [AdminController::class, 'audit']);
+        Route::middleware('perm:roles,read')->get('/roles', [RoleController::class, 'index']);
+        Route::middleware('perm:roles,create')->post('/roles', [RoleController::class, 'store']);
+        Route::middleware('perm:roles,update')->put('/roles/{id}', [RoleController::class, 'update'])->whereNumber('id');
+        Route::middleware('perm:roles,delete')->delete('/roles/{id}', [RoleController::class, 'destroy'])->whereNumber('id');
+
+        // Audit trail
+        Route::middleware('perm:audit,read')->get('/audit', [AdminController::class, 'audit']);
     });
 });

@@ -8,6 +8,8 @@ if [ "$1" = "php-fpm" ]; then
   php artisan migrate --force --no-interaction
   php artisan sig:registry-sync
   php artisan db:seed --force --no-interaction
+  # Face templates for approved photos that have none yet (never blocks the start).
+  php artisan sig:face-templates || true
   php artisan config:cache >/dev/null
   php artisan route:cache >/dev/null
 fi

@@ -66,10 +66,10 @@ class AttendanceController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_minutes', 'shift', 'leave', 'flags'], escape: '');
+            fputcsv($out, ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_minutes', 'scheduled_minutes', 'shift', 'leave', 'holiday', 'flags'], escape: '');
             foreach ($data['days'] as $row) {
                 $cells = [$row['date'], $row['employee_id'], $row['display_name'], $row['department'], $row['status'],
-                    $row['first_in'], $row['last_out'], $row['worked_minutes'], $row['shift'], $row['leave'], implode(' ', $row['flags'])];
+                    $row['first_in'], $row['last_out'], $row['worked_minutes'], $row['scheduled_minutes'], $row['shift'], $row['leave'], $row['holiday'], implode(' ', $row['flags'])];
                 // Neutralise spreadsheet formulas in text cells.
                 fputcsv($out, array_map(fn ($c) => is_string($c) && preg_match('/^[=+\-@\t\r]/', $c) ? "'".$c : $c, $cells), escape: '');
             }
@@ -83,7 +83,7 @@ class AttendanceController extends Controller
         $scope = $request->user()->visibleEmployeeIds();
 
         return [
-            'departments' => Department::orderBy('name')->get(['id', 'name']),
+            'departments' => Department::orderBy('name')->get(['id', 'name', 'parent_id', 'kind', 'active']),
             'sites' => Site::orderBy('name')->get(['id', 'name', 'active']),
             'employees' => Employee::when($scope !== null, fn ($q) => $q->whereIn('employee_id', $scope ?: ['']))
                 ->orderBy('display_name')->get(['employee_id', 'display_name', 'employment_status', 'department_id']),

@@ -12,9 +12,9 @@ class EmployeePhoto extends Model
     protected $dateFormat = 'Y-m-d H:i:s.v';
 
     protected $fillable = ['employee_id', 'registration_request_id', 'status', 'source', 'image', 'sha256',
-        'captured_by', 'captured_at', 'reviewed_by', 'reviewed_at', 'review_note'];
+        'captured_by', 'captured_at', 'reviewed_by', 'reviewed_at', 'review_note', 'face_template', 'face_model'];
 
-    protected $hidden = ['image'];
+    protected $hidden = ['image', 'face_template'];
 
     protected function casts(): array
     {

@@ -1,6 +1,6 @@
 # QR card, face check and offline kiosk: design
 
-Status: agreed 2026-12-10. Stages 1 to 3 are built (stage 3 without face matching); stages 4 and 5 are planned.
+Status: agreed 2026-12-10. Stages 1 to 3 are built; face matching (from stage 5) is built 2026-12-11; field testing and live-face detection are still to do.
 
 ## Goal
 
@@ -93,10 +93,10 @@ with `scripts/build-kiosk-apk.sh`, output `dist/SIG-Kiosk-<version>.apk`):
   Results: `recorded`, `duplicate` (an event in the duplicate window covers it) or
   `refused` with a reason (forged or unknown card, cancelled/replaced, expired, inactive
   employee, missing or invalid photo, time more than a day ahead or 30 days old).
-- Recorded clock-ins are attendance events with source `card`. Unless the tablet reports
-  a face **match** and its clock is within 5 minutes of the server's, the clock-in is
-  marked **needs review**. Until face matching exists on the tablet (stage 5), that is
-  every card clock-in.
+- Recorded clock-ins are attendance events with source `card`. Unless the face **matches**
+  and the tablet's clock is within 5 minutes of the server's, the clock-in is marked
+  **needs review**. The server's own face check decides (see "Face matching" below); the
+  tablet's result is kept and only used when the face service cannot be reached.
 - **Corrections → Card clock-ins: photo check** (supervisors for their department, HR for
   everyone): kiosk photo next to the approved photo. **Same person** keeps it; **Not
   them** stops it counting (the event stays in the database, excluded like a voided one).
@@ -119,6 +119,47 @@ tablet clock, cancelled card, forged cards, reviews, reports);
 `node --experimental-strip-types apps/kiosk-app/scripts/check-card.test.ts` (the
 tablet's offline card check against cards from the server).
 
+## Face matching (built 2026-12-11)
+
+Models (OpenCV Zoo, open licences): **YuNet** 2023mar finds the face and 5 landmarks (MIT);
+**SFace** 2021dec turns the aligned 112 x 112 face into a 128-number **face template**
+(Apache-2.0). Two photos of the same person give templates with a cosine similarity of at
+least **0.363** (OpenCV's recommended threshold); faces smaller than 48 px on the 640 px
+canvas count as "no face" (too far away).
+
+One pipeline, two places: `apps/kiosk-app/src/face-core.ts` (detection decoding,
+alignment, comparison; no dependencies) is used unchanged by
+- the **tablet** (`src/face.ts`): TFLite models via react-native-fast-tflite, bundled in the
+  APK (about 39 MB); and
+- the **face service** (`apps/face-service`, Node + ONNX Runtime): internal only, on a
+  compose network with no internet access, telemetry off, no published port.
+
+`scripts/fetch-face-models.sh` downloads the ONNX models (pinned SHA-256), converts them to
+TFLite and checks that TFLite equals ONNX Runtime and ONNX Runtime equals OpenCV.
+`scripts/test-face.sh` checks face-core.ts against OpenCV: on identical pixels the face
+boxes and landmarks are equal and the templates have a cosine of 0.9999.
+
+Flow:
+- **Approved photo → template.** When HR takes or confirms a photo, the API asks the face
+  service for its template and stores it encrypted (like the photo). People shows **No face
+  found** when the photo has no usable face: retake it, facing the camera, close up.
+  `php artisan sig:face-templates` (run on every API start) fills in missing templates.
+- **Templates to the tablets.** The trust list (`/cards/trust`, every 10 minutes) carries
+  the templates of employees with an active card, never the photos. Cancelling a card or an
+  employee leaving removes the template from the next trust list.
+- **At the kiosk.** After the photo the tablet compares the face with the card holder's
+  template, offline too. Match: recorded. No face or no match: "try again" (up to 3 photos),
+  then recorded anyway for review. No template on the tablet: recorded as `not_checked`.
+- **On the server.** Each card clock-in's photo is checked again against the approved
+  photo's template; `server_face_result` and `server_face_score` are stored next to the
+  tablet's `face_result`/`face_score`, and the server's result decides the review (a
+  tablet cannot skip the review by reporting "match"). Reviewers see both results.
+
+Limits: no live-face (anti-spoofing) check yet, so a printed photo of the card holder could
+match; the review of the kiosk photo remains the safeguard, and the next step is a
+live-face model. The threshold should be confirmed with real staff, cameras and lighting
+during the pilot.
+
 ## Stage 4: offline mode (largely in place)
 
 Already working from stage 3: the tablet keeps the card keys and refused-card list
@@ -127,20 +168,21 @@ SQLite and sends them when back online; the server judges each card at the time 
 shown, ignores resends, and flags a tablet clock more than 5 minutes off.
 
 Still to do:
-- **Face profiles** on the tablet for the staff at its site (numbers computed from the
-  approved photo, not the photo), stored encrypted, so the tablet can report `match` and
-  most card clock-ins skip the review. Needs the face model from stage 5.
+- Face templates on the tablet: done (see "Face matching"); they come for all active card
+  holders, not only the tablet's site, and are kept in the app's private storage.
 - Wallet clock-ins offline (Bluetooth sharing, as Inji supports): later.
 
 ## Stage 5: field testing
 
-- Choose the face-matching and live-face (blink or head-turn) models for the chosen
-  tablets; set the match threshold from tests with real staff, lighting and cameras.
+- Face matching: built (YuNet + SFace). Still to do: a live-face (blink or head-turn)
+  check, and confirming the match threshold with real staff, lighting and cameras.
 - Pilot at one site; review the "needs review" rate and adjust.
 
 ## Privacy
 
-Face photos and face profiles are sensitive personal data. Before the pilot, agree with
+Face photos and face templates are sensitive (biometric) personal data. Templates are
+encrypted on the server, sent only to authenticated kiosks over TLS, and the face service
+cannot reach the internet. Before the pilot, agree with
 the SIG data protection owner: the consent wording, who may see photos (today: HR and
 administrators), how long kiosk photos taken at clock-in are kept, and what happens to
 photos when an employee leaves.

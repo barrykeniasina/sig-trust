@@ -28,7 +28,7 @@ class CorrectionController extends Controller
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderByDesc('created_at')
             ->limit(200);
-        if ($request->boolean('mine') || $user->role === 'officer') {
+        if ($request->boolean('mine') || ! $user->may('attendance_review', 'read')) {
             $query->where('employee_id', $user->employee_id ?? '');
         } else {
             $scope = $user->visibleEmployeeIds();
@@ -158,19 +158,17 @@ class CorrectionController extends Controller
         return $result;
     }
 
-    /** Supervisors decide for their department, HR for anyone; nobody decides their own request. */
+    /** Anyone who may decide attendance reviews, for people in their scope; never their own request. */
     private function canDecide($user, CorrectionRequest $correction): bool
     {
         if ($correction->requested_by === $user->id || $correction->employee_id === $user->employee_id) {
             return false;
         }
-        if ($user->hasRole('hr')) {
-            return true;
+        if (! $user->may('attendance_review', 'update')) {
+            return false;
         }
-        if ($user->hasRole('supervisor')) {
-            return in_array($correction->employee_id, $user->visibleEmployeeIds() ?? [], true);
-        }
+        $scope = $user->visibleEmployeeIds();
 
-        return false;
+        return $scope === null || in_array($correction->employee_id, $scope, true);
     }
 }

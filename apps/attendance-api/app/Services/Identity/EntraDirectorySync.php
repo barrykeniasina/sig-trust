@@ -95,6 +95,7 @@ class EntraDirectorySync
             'email' => $email ? mb_substr($email, 0, 254) : null,
             'department_id' => $department?->id ?? $employee->department_id,
             'organisation' => filled($user['companyName'] ?? null) ? mb_substr($user['companyName'], 0, 200) : $employee->organisation,
+            'position_title' => filled($user['jobTitle'] ?? null) ? mb_substr(trim($user['jobTitle']), 0, 200) : $employee->position_title,
             'employment_status' => ($user['accountEnabled'] ?? true) ? 'active' : 'inactive',
         ]);
         if (! $isNew && ! $employee->isDirty()) {

@@ -1,0 +1,6 @@
+# One-off tool: converts the ONNX face models to TFLite for the kiosk tablet app and checks
+# that the TFLite outputs match ONNX Runtime. Not part of the running stack.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir 'onnx2tf[tensorflow]==2.6.9'
+WORKDIR /work

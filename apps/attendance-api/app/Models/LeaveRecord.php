@@ -12,13 +12,23 @@ class LeaveRecord extends Model
 
     protected $dateFormat = 'Y-m-d H:i:s.v';
 
-    public const CATEGORIES = ['annual', 'sick', 'official_duty', 'remote', 'other'];
-
-    protected $fillable = ['employee_id', 'start_date', 'end_date', 'category', 'approval_reference', 'created_by'];
+    protected $fillable = ['employee_id', 'start_date', 'end_date', 'category', 'approval_reference', 'created_by',
+        'leave_type_id', 'days', 'leave_request_id', 'cancelled_by', 'cancelled_at'];
 
     protected function casts(): array
     {
-        return ['start_date' => 'date', 'end_date' => 'date'];
+        return ['start_date' => 'date', 'end_date' => 'date', 'days' => 'float', 'leave_type_id' => 'integer', 'cancelled_at' => 'datetime'];
+    }
+
+    /** Records that count (not cancelled). */
+    public function scopeCurrent($query)
+    {
+        return $query->whereNull('cancelled_at');
+    }
+
+    public function type()
+    {
+        return $this->belongsTo(LeaveType::class, 'leave_type_id');
     }
 
     public function employee()

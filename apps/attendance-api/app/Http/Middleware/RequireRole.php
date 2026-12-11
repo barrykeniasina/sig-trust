@@ -13,7 +13,7 @@ class RequireRole
         if (! $user || ! $user->active) {
             return response()->json(['error' => 'UNAUTHENTICATED'], 401);
         }
-        if ($roles && ! $user->hasRole(...$roles)) {
+        if ($roles && ! in_array($user->role, $roles, true)) {
             return response()->json(['error' => 'FORBIDDEN'], 403);
         }
 

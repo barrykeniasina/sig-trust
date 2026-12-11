@@ -17,7 +17,7 @@ class Employee extends Model
     protected $dateFormat = 'Y-m-d H:i:s.v';
 
     protected $fillable = ['employee_id', 'hr_reference', 'display_name', 'department_id', 'employment_status',
-        'source', 'email', 'entra_object_id', 'organisation', 'division'];
+        'source', 'email', 'entra_object_id', 'organisation', 'division', 'position_title', 'supervisor_id'];
 
     protected function casts(): array
     {
@@ -27,6 +27,17 @@ class Employee extends Model
     public function department()
     {
         return $this->belongsTo(Department::class);
+    }
+
+    public function supervisor()
+    {
+        return $this->belongsTo(Employee::class, 'supervisor_id', 'employee_id');
+    }
+
+    /** Records kept by the HR registry or Entra ID: their unit is changed there, not here. */
+    public function unitFromSource(): bool
+    {
+        return in_array($this->source, ['registry', 'entra'], true);
     }
 
     public function isActive(): bool

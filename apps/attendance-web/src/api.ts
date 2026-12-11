@@ -101,6 +101,23 @@ const MESSAGES: Record<string, string> = {
   PHOTO_REQUIRED: 'This employee needs an approved photo before a card can be printed.',
   CARD_NOT_ACTIVE: 'This card is no longer active.',
   CARD_KEY_RETIRED: 'This card was signed with a retired key. Print a new card instead.',
+  // Organisation and schedules
+  UNIT_LOOP: 'A unit cannot be placed under itself or one of its own sub-units.',
+  UNIT_IN_USE: 'This unit still has active staff or sub-units. Move them first.',
+  UNIT_FROM_SOURCE: "This person's unit comes from the HR registry or Microsoft Entra ID. Change it there.",
+  SUPERVISOR_LOOP: 'That would make a loop: the chosen supervisor already reports to this person.',
+  OWN_RECORD_NOT_ALLOWED: 'You cannot change your own placement. Ask another HR officer.',
+  DEFAULT_REQUIRED: 'There must be a default schedule. Make another schedule the default instead.',
+  SCHEDULE_IN_USE: 'This schedule is in use (or is the default), so it cannot be switched off.',
+  HOLIDAY_EXISTS: 'This holiday is already in the list.',
+  // Leave
+  NO_WORKING_DAYS: 'Those dates have no working days in your schedule (days off and public holidays do not count).',
+  LEAVE_OVERLAP: 'You already have leave, or a request waiting, on some of those days.',
+  INSUFFICIENT_BALANCE: 'Not enough leave left for those dates.',
+  LEAVE_TYPE_INACTIVE: 'This kind of leave is no longer offered.',
+  SAME_DECIDER: 'You gave the supervisor decision on this request. Another HR officer must give the HR decision.',
+  CANCEL_BY_HR: 'Approved leave can only be cancelled by HR. Ask HR to cancel it.',
+  CANCEL_THE_REQUEST: 'This leave came from a request. Cancel the request instead.',
   // Microsoft Entra ID
   ENTRA_DISABLED: 'Microsoft sign-in is not configured yet.',
   ENTRA_CANCELLED: 'Microsoft sign-in was cancelled.',

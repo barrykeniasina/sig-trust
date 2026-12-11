@@ -6,6 +6,7 @@ use App\Models\AttendanceEvent;
 use App\Models\Employee;
 use App\Models\LeaveRecord;
 use App\Models\Shift;
+use App\Services\Organisation\OrgStructure;
 use Illuminate\Support\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Facades\DB;
@@ -14,11 +15,15 @@ use Illuminate\Support\Facades\DB;
  * Daily attendance summaries (ATT-03, ATT-04, ATT-09). Pairs IN/OUT events into
  * worked time and flags anomalies for review. A day without events is reported as
  * "no record", never as absence: missing punches do not imply absence or misconduct.
- * Overnight shifts and public holidays are not modelled yet.
+ * Each person's working days, hours and public holidays come from the WorkCalendar; days
+ * off appear only when something was recorded. Overnight schedules count the morning
+ * clock-out towards the evening the shift started.
  */
 class DailySummaryService
 {
     public const MAX_DAYS = 62;
+
+    public function __construct(private readonly OrgStructure $org) {}
 
     /** Event IDs of card clock-ins still waiting for a photo check (set by summarise()). */
     private array $awaitingReview = [];
@@ -44,7 +49,8 @@ class DailySummaryService
 
         $employees = Employee::with('department')
             ->when($employeeIds !== null, fn ($q) => $q->whereIn('employee_id', $employeeIds ?: ['']))
-            ->when($departmentId, fn ($q) => $q->where('department_id', $departmentId))
+            // A unit includes the units below it.
+            ->when($departmentId, fn ($q) => $q->whereIn('department_id', $this->org->subtreeIds($departmentId)))
             ->orderBy('display_name')
             ->get()
             ->keyBy('employee_id');
@@ -55,29 +61,31 @@ class DailySummaryService
         // convert the whole nvarchar column to int and fail on "SIG-TEST-001". Keep them strings.
         $ids = array_map('strval', $employees->keys()->all());
 
+        // One day either side: overnight shifts start the evening before or end the next morning.
+        $calendar = new WorkCalendar($this->org, $ids, $from->copy()->subDay()->toDateString(), $to->copy()->addDay()->toDateString());
         $events = AttendanceEvent::effective()
             ->whereIn('employee_id', $ids)
             ->when($siteId, fn ($q) => $q->where('site_id', $siteId))
-            ->where('occurred_at', '>=', $from->copy()->utc())
-            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->orderBy('occurred_at')
             ->get()
-            ->groupBy(fn ($e) => $e->employee_id.'|'.$e->occurred_at->copy()->setTimezone($tz)->toDateString());
+            ->groupBy(fn ($e) => $e->employee_id.'|'.$calendar->workDateOf($employees[(string) $e->employee_id], $e->occurred_at->copy()->setTimezone($tz)));
 
         // Card clock-ins whose photo check is still open: the day needs review.
         // (By date range, not by event ID: SQL Server allows at most 2100 parameters.)
         $this->awaitingReview = DB::table('card_clock_ins')->where('review', 'needs_review')
-            ->where('occurred_at', '>=', $from->copy()->utc())
-            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->pluck('event_id')->filter()->flip()->all();
         $this->accepted = DB::table('card_clock_ins')->where('review', 'accepted')
-            ->where('occurred_at', '>=', $from->copy()->utc())
-            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->pluck('event_id')->filter()->flip()->all();
         $this->rejected = [];
         DB::table('card_clock_ins')->where('outcome', 'recorded')->where('review', 'rejected')
-            ->where('occurred_at', '>=', $from->copy()->utc())
-            ->where('occurred_at', '<', $to->copy()->addDay()->utc())
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->orderBy('occurred_at')
             ->get(['id', 'employee_id', 'event_type', 'occurred_at', 'reviewed_by', 'review_note'])
             ->each(function ($r) use ($tz) {
@@ -91,17 +99,9 @@ class DailySummaryService
                 ];
             });
 
-        $leave = LeaveRecord::whereIn('employee_id', $ids)
+        $leave = LeaveRecord::current()->whereIn('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
             ->where('end_date', '>=', $from->toDateString())
-            ->get()
-            ->groupBy('employee_id');
-
-        $defaultShift = Shift::where('is_default', true)->first();
-        $assignments = DB::table('shift_assignments')
-            ->join('shifts', 'shifts.id', '=', 'shift_assignments.shift_id')
-            ->whereIn('employee_id', $ids)
-            ->select('shift_assignments.*', 'shifts.start_local', 'shifts.end_local', 'shifts.grace_minutes', 'shifts.name')
             ->get()
             ->groupBy('employee_id');
 
@@ -113,24 +113,20 @@ class DailySummaryService
                 $dayEvents = $events->get($employeeId.'|'.$date, collect());
                 $leaveToday = ($leave->get($employeeId) ?? collect())
                     ->first(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
-                $weekend = $day->isWeekend();
-                if ($dayEvents->isEmpty() && $weekend && ! $leaveToday && ! isset($this->rejected[$employeeId.'|'.$date])) {
-                    continue; // no expectation on weekends; holidays are not modelled yet
+                $holiday = $calendar->holidayFor($employee, $date);
+                $workDay = $calendar->isWorkDay($employee, $date);
+                if (! $workDay && $dayEvents->isEmpty() && ! isset($this->rejected[$employeeId.'|'.$date])) {
+                    continue; // day off or public holiday: nothing expected, nothing recorded
                 }
-                $shift = $this->shiftFor($assignments->get($employeeId), $date) ?? $defaultShift;
-                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $leaveToday, $tz);
+                $shift = $calendar->scheduleFor($employee, $date);
+                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday);
             }
         }
 
         return $rows;
     }
 
-    private function shiftFor($assignments, string $date): ?object
-    {
-        return ($assignments ?? collect())->first(fn ($a) => $a->effective_from <= $date && (! $a->effective_to || $a->effective_to >= $date));
-    }
-
-    private function summariseDay(Employee $employee, string $date, array $events, $shift, ?LeaveRecord $leave, string $tz): array
+    private function summariseDay(Employee $employee, string $date, array $events, ?Shift $shift, ?LeaveRecord $leave, string $tz, bool $workDay, ?string $holiday): array
     {
         $flags = [];
         $worked = 0;
@@ -160,10 +156,10 @@ class DailySummaryService
             $flags['missing_out'] = true;
         }
 
-        if ($shift && $events) {
+        if ($shift && $events && $workDay) {
             $grace = (int) $shift->grace_minutes;
-            $start = Carbon::parse($date.' '.substr((string) $shift->start_local, 0, 8), $tz)->addMinutes($grace);
-            $end = Carbon::parse($date.' '.substr((string) $shift->end_local, 0, 8), $tz)->subMinutes($grace);
+            $start = Carbon::parse($date.' '.$shift->start(), $tz)->addMinutes($grace);
+            $end = Carbon::parse($date.' '.$shift->end(), $tz)->addDays($shift->isOvernight() ? 1 : 0)->subMinutes($grace);
             if ($firstIn && $firstIn->greaterThan($start)) {
                 $flags['late'] = true;
             }
@@ -183,10 +179,14 @@ class DailySummaryService
         if ($manual) {
             $flags['manual_or_corrected'] = true;
         }
+        if ($events && ! $workDay) {
+            // Worked on a public holiday or a day off: shown, not an exception.
+            $flags[$holiday ? 'holiday' : 'off_day'] = true;
+        }
 
         $status = match (true) {
             (bool) $rejected => 'exception',
-            (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected']) ? 'exception' : 'recorded',
+            (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
             default => 'no_record',
         };
@@ -201,6 +201,9 @@ class DailySummaryService
             'last_out' => $lastOut?->format('H:i'),
             'worked_minutes' => $worked,
             'shift' => $shift?->name,
+            // Expected working time (without the unpaid break); 0 on days off and holidays.
+            'scheduled_minutes' => $workDay && $shift ? $shift->scheduledMinutes() : 0,
+            'holiday' => $holiday,
             'leave' => $leave?->category,
             'flags' => array_keys($flags),
             'events' => array_map(fn ($e) => [

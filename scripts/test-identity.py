@@ -154,7 +154,8 @@ def main():
 
     def photo_state():
         _, people = hr.call('GET', '/people')
-        return next((p['photo'] for p in (people or {}).get('employees', []) if p['employee_id'] == employee), None)
+        photo = next((p['photo'] for p in (people or {}).get('employees', []) if p['employee_id'] == employee), None)
+        return photo and {'approved': photo['approved'], 'pending': photo['pending']}
     check('after approval the photo waits for HR to confirm it', photo_state() == {'approved': False, 'pending': True}, photo_state())
     status, _, _ = fetch_raw(hr, f'/people/{employee}/photo')
     check('no approved photo yet (404)', status == 404, status)

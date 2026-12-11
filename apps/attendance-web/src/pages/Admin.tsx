@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
+import { useAuth } from '../auth';
+import { treeOrder } from '../types';
 import QRCode from 'qrcode';
 
 interface Terminal {
@@ -22,10 +24,19 @@ interface UserRow {
   username: string;
   display_name: string;
   role: string;
+  role_name: string;
+  scope: string;
   employee_id: string | null;
+  department_id: number | null;
   department: string | null;
   active: boolean;
   auth_source?: string;
+}
+interface RoleOption {
+  code: string;
+  name: string;
+  scope: 'own' | 'team' | 'all';
+  description: string | null;
 }
 interface RegistryRow {
   employee_id: string;
@@ -34,9 +45,11 @@ interface RegistryRow {
   employment_status: string;
 }
 
-const ROLES = ['officer', 'supervisor', 'hr', 'admin', 'auditor'];
 
 export default function Admin() {
+  const { may, user: me } = useAuth();
+  const [roles, setRoles] = useState<RoleOption[]>([]);
+  const [editing, setEditing] = useState<UserRow | null>(null);
   const [terminals, setTerminals] = useState<Terminal[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -47,20 +60,24 @@ export default function Admin() {
 
   const load = useCallback(async () => {
     try {
-      const [t, s, u, r] = await Promise.all([
-        api<{ terminals: Terminal[] }>('/terminals'),
-        api<{ sites: Site[] }>('/sites'),
-        api<{ users: UserRow[] }>('/users'),
-        api<{ employees: RegistryRow[]; departments: { id: number; name: string }[] }>('/registry'),
-      ]);
-      setTerminals(t.terminals);
-      setSites(s.sites);
-      setUsers(u.users);
-      setRegistry(r.employees);
-      setDepartments(r.departments);
+      // Each section only when the role may read it.
+      if (may('devices')) {
+        const [t, s] = await Promise.all([api<{ terminals: Terminal[] }>('/terminals'), api<{ sites: Site[] }>('/sites')]);
+        setTerminals(t.terminals);
+        setSites(s.sites);
+      }
+      if (may('users')) {
+        const u = await api<{ users: UserRow[]; roles: RoleOption[] }>('/users');
+        setUsers(u.users);
+        setRoles(u.roles);
+      }
+      const ref = await api<{ employees: RegistryRow[]; departments: { id: number; name: string }[] }>('/reference');
+      setRegistry(ref.employees.map((e) => ({ ...e, department: null })));
+      setDepartments(ref.departments);
     } catch (e) {
       setError(describeError(e));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -82,6 +99,8 @@ export default function Admin() {
       <h1>Administration</h1>
       <Notice kind="error">{error}</Notice>
 
+      {may('devices') && (
+      <>
       <section className="card">
         <h2>Kiosk terminals</h2>
         {newToken && (
@@ -127,7 +146,7 @@ export default function Admin() {
             ))}
           </tbody>
         </table>
-        <TerminalForm sites={sites} onCreated={(token) => { setNewToken(token); load(); }} onError={setError} />
+        {may('devices', 'create') && <TerminalForm sites={sites} onCreated={(token) => { setNewToken(token); load(); }} onError={setError} />}
       </section>
 
       <SharedFieldsSettings onError={setError} />
@@ -141,11 +160,29 @@ export default function Admin() {
             </li>
           ))}
         </ul>
-        <SiteForm onSaved={load} onError={setError} />
+        {may('devices', 'create') && <SiteForm onSaved={load} onError={setError} />}
       </section>
+      </>
+      )}
 
+      {may('users') && (
       <section className="card">
         <h2>Accounts</h2>
+        {editing && (
+          <EditUser
+            user={editing}
+            roles={roles}
+            registry={registry}
+            departments={departments}
+            self={editing.username === me.username}
+            onDone={() => {
+              setEditing(null);
+              load();
+            }}
+            onError={setError}
+          />
+        )}
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
@@ -153,7 +190,7 @@ export default function Admin() {
               <th scope="col">Name</th>
               <th scope="col">Role</th>
               <th scope="col">Employee</th>
-              <th scope="col">Department scope</th>
+              <th scope="col">Unit (team roles)</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
@@ -165,23 +202,36 @@ export default function Admin() {
                   {u.auth_source === 'entra' && <small> (Microsoft)</small>}
                 </td>
                 <td>{u.display_name}</td>
-                <td>{u.role}</td>
+                <td>
+                  {u.role_name}
+                  <br />
+                  <small className="muted">{u.scope === 'all' ? 'Everyone' : u.scope === 'team' ? 'Team' : 'Own records'}</small>
+                </td>
                 <td>{u.employee_id ?? '—'}</td>
                 <td>{u.department ?? '—'}</td>
                 <td>
-                  <button
-                    className={u.active ? 'danger small' : 'secondary small'}
-                    onClick={() => run(() => api(`/users/${u.id}/active`, { method: 'POST', body: { active: !u.active } }))}
-                  >
-                    {u.active ? 'Disable' : 'Enable'}
-                  </button>
+                  {may('users', 'update') && (
+                    <div className="actions">
+                      <button className="secondary small" onClick={() => setEditing(u)}>
+                        Edit
+                      </button>
+                      <button
+                        className={u.active ? 'danger small' : 'secondary small'}
+                        onClick={() => run(() => api(`/users/${u.id}/active`, { method: 'POST', body: { active: !u.active } }))}
+                      >
+                        {u.active ? 'Disable' : 'Enable'}
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <UserForm registry={registry} departments={departments} onSaved={load} onError={setError} />
+        </div>
+        {may('users', 'create') && <UserForm roles={roles} registry={registry} departments={departments} onSaved={load} onError={setError} />}
       </section>
+      )}
 
       <section className="card">
         <h2>Employees and credentials</h2>
@@ -246,7 +296,93 @@ function SiteForm({ onSaved, onError }: { onSaved: () => void; onError: (m: stri
   );
 }
 
-function UserForm({ registry, departments, onSaved, onError }: {
+function EditUser({ user, roles, registry, departments, self, onDone, onError }: {
+  user: UserRow;
+  roles: RoleOption[];
+  registry: RegistryRow[];
+  departments: { id: number; name: string }[];
+  self: boolean;
+  onDone: () => void;
+  onError: (m: string) => void;
+}) {
+  const [form, setForm] = useState({
+    display_name: user.display_name,
+    role: user.role,
+    department_id: user.department_id ? String(user.department_id) : '',
+    employee_id: user.employee_id ?? '',
+  });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const role = roles.find((r) => r.code === form.role);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await api(`/users/${user.id}`, {
+        method: 'PUT',
+        body: { ...form, department_id: form.department_id ? Number(form.department_id) : null, employee_id: form.employee_id || null },
+      });
+      onDone();
+    } catch (e) {
+      onError(describeError(e));
+    }
+  }
+  return (
+    <form className="form-grid photo-panel" onSubmit={submit}>
+      <h3 className="wide">Edit {user.username}</h3>
+      <label>
+        Display name
+        <input value={form.display_name} onChange={set('display_name')} required maxLength={200} />
+      </label>
+      <label>
+        Role
+        <select value={form.role} onChange={set('role')} disabled={self}>
+          {roles.map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        {self ? <small className="hint">You cannot change your own role.</small> : role?.description && <small className="hint">{role.description}</small>}
+      </label>
+      {role?.scope === 'team' && (
+        <label>
+          Unit they supervise
+          <select value={form.department_id} onChange={set('department_id')} required>
+            <option value="">Choose…</option>
+            {treeOrder(departments).map((d) => (
+              <option key={d.id} value={d.id}>
+                {'\u00a0\u00a0'.repeat(d.depth)}
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Linked employee
+        <select value={form.employee_id} onChange={set('employee_id')}>
+          <option value="">None</option>
+          {registry.map((r) => (
+            <option key={r.employee_id} value={r.employee_id}>
+              {r.display_name} ({r.employee_id})
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="wide hint">Changing the role signs the person out; the new permissions apply when they sign in again.</p>
+      <div className="wide actions">
+        <button type="submit" className="primary">
+          Save
+        </button>
+        <button type="button" className="secondary" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function UserForm({ roles, registry, departments, onSaved, onError }: {
+  roles: RoleOption[];
   registry: RegistryRow[];
   departments: { id: number; name: string }[];
   onSaved: () => void;
@@ -301,8 +437,10 @@ function UserForm({ registry, departments, onSaved, onError }: {
       <label>
         Role
         <select value={form.role} onChange={set('role')}>
-          {ROLES.map((r) => (
-            <option key={r}>{r}</option>
+          {roles.map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.name}
+            </option>
           ))}
         </select>
       </label>
@@ -317,9 +455,9 @@ function UserForm({ registry, departments, onSaved, onError }: {
           ))}
         </select>
       </label>
-      {form.role === 'supervisor' && (
+      {roles.find((r) => r.code === form.role)?.scope === 'team' && (
         <label>
-          Supervises department
+          Unit they supervise
           <select value={form.department_id} onChange={set('department_id')} required>
             <option value="">Choose…</option>
             {departments.map((d) => (

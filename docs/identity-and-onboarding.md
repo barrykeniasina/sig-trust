@@ -50,6 +50,10 @@ Needed for the face check when an officer clocks in with a printed QR card (desi
   makes them unreadable. Rejected and replaced photos are deleted; the record of who did
   what stays in the audit trail.
 - The browser needs camera permission. Without a camera, a photo file can be chosen.
+- When a photo is approved, a **face template** is made from it for the face check at the
+  kiosk. If the photo has no usable face, the employee list shows **No face found**:
+  retake it with the person facing the camera, close up, in good light. Until then their
+  card clock-ins always go to a reviewer.
 
 ## Printed QR cards
 

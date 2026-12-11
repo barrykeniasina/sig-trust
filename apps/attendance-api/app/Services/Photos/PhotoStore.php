@@ -163,6 +163,7 @@ final class PhotoStore
         $photo->fill([
             'status' => $status,
             'image' => null,
+            'face_template' => null,
             'reviewed_by' => $photo->reviewed_by ?? $actor,
             'reviewed_at' => $photo->reviewed_at ?? now(),
             'review_note' => $note ?? $photo->review_note,

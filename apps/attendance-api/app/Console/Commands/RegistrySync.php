@@ -58,6 +58,7 @@ class RegistrySync extends Command
                     'source' => 'registry',
                     'organisation' => ($record['organisation'] ?? '') ?: null,
                     'division' => ($record['division'] ?? '') ?: null,
+                    'position_title' => ($record['positionTitle'] ?? '') ?: $employee->position_title,
                 ]);
                 if ($employee->isDirty() || ! $employee->exists) {
                     $counts[$employee->exists ? 'updated' : 'created']++;

@@ -114,7 +114,42 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   separate approval and void/add records; manual entries; leave and duty; reports and
   CSV export; terminals, sites and accounts; redacted audit trail.
 - [ ] Real-device test with SIG Trust Wallet (Inji Wallet SD-JWT presentation).
-- [ ] Timesheet approval, public holidays, overnight shifts, shift assignment UI.
+- [x] Organisation structure and work schedules (11 December 2026,
+  `scripts/test-org-schedules.py`, 46 checks): units in a tree (ministry > division >
+  unit) with a province and a default schedule; each person's unit, position, supervisor
+  and own schedule (from a date); supervisors see the units below theirs and everyone who
+  reports to them; schedules with working days, unpaid break, grace and overnight hours;
+  national and provincial public holidays; reports expect people only on their working
+  days, show scheduled time, and flag work on days off without making it an exception.
+- [x] Leave balances and approvals (11 December 2026, `scripts/test-leave.py`, 52
+  checks): leave types (balance, days a year, carry-over limit, HR approval); yearly
+  entitlements per person with adjustments; requests counted in working days of the
+  person's own schedule; supervisor then HR approval (straight to HR when no supervisor
+  account covers the person; HR may stand in, a second HR officer then decides);
+  approval writes the leave record the reports use; cancellation gives days back;
+  year-end carry-over. No entitlements are assumed: HR enters them from the General Orders.
+- [x] Roles and module permissions (11 December 2026, `scripts/test-permissions-payroll.py`):
+  each account has one role; each role has a scope (own records, team, everyone) and
+  create/read/update/delete on each of 14 modules, edited under Administration → Roles.
+  Built-in roles: officer, supervisor, HR, administrator, auditor (matrix in the README).
+  Custom roles can be added. The administrator role cannot lose user and role management;
+  nobody changes their own role; a role change signs the person out. Every route checks
+  the module permission; the web app hides what the role cannot use.
+- [x] Payroll headcount check (11 December 2026, same script): HR uploads the pay
+  period's CSV (employee number, name, unit; pay columns are ignored and never stored)
+  and the check lists duplicates, people not in the registry or no longer employed,
+  name mismatches, people without attendance enrolment, no or low attendance on
+  scheduled days (leave counted), and active staff missing from the payroll. HR records
+  "explained" or "needs investigation" per line; findings export to CSV. The audit log
+  holds counts only. Nobody reviews their own line.
+- [x] Government organisation tree (11 December 2026): 24 ministries, 150 divisions and
+  76 units from `Ministry.md` (copy in `apps/attendance-api/database/data/sig-organisation.md`),
+  loaded once by the seeder; `php artisan org:import [file] [--dry-run]` re-applies an edited
+  file (matches by name, never removes). Repeated names carry the ministry code, e.g.
+  "Corporate Services (MAL)". The outline's [V]/[F]/[A] tags are not stored.
+- [ ] Half days; leave crossing a year end (one request per year for now); email
+  notifications; supporting documents (medical certificates).
+- [ ] Timesheet approval; acting supervisors; supervisor from Entra ID (`manager`).
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).
 

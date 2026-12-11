@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Face models: made by scripts/fetch-face-models.sh, copied by scripts/build-kiosk-apk.sh
+/assets/models/

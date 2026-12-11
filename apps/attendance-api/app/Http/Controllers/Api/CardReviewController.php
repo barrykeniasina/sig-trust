@@ -48,6 +48,8 @@ class CardReviewController extends Controller
             'clock_skew_seconds' => $c->clock_skew_seconds,
             'has_reference_photo' => $withPhoto->has($c->employee_id),
             'own' => $request->user()->employee_id === $c->employee_id,
+            'server_face_result' => $c->server_face_result,
+            'server_face_score' => $c->server_face_score !== null ? (float) $c->server_face_score : null,
             'review' => $c->review,
             'reviewed_by' => $c->reviewed_by,
             'reviewed_at' => $c->reviewed_at?->copy()->setTimezone($tz)->format('Y-m-d H:i'),

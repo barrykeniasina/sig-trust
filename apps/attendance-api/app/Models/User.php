@@ -6,7 +6,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class User extends Authenticatable
 {
-    public const ROLES = ['officer', 'supervisor', 'hr', 'admin', 'auditor'];
+    /** Grants of this user's role, loaded once per request. */
+    private ?array $grantsCache = null;
 
     protected $fillable = ['username', 'display_name', 'password', 'role', 'employee_id', 'department_id', 'active',
         'auth_source', 'email', 'entra_object_id'];
@@ -20,9 +21,27 @@ class User extends Authenticatable
         return ['password' => 'hashed', 'active' => 'boolean', 'department_id' => 'integer'];
     }
 
-    public function hasRole(string ...$roles): bool
+    public function roleRecord()
     {
-        return in_array($this->role, $roles, true);
+        return $this->belongsTo(Role::class, 'role', 'code');
+    }
+
+    /** @return array<string, list<string>> module => actions */
+    public function grants(): array
+    {
+        return $this->grantsCache ??= $this->roleRecord?->load('permissions')->grants() ?? [];
+    }
+
+    /** May this user do $action (create | read | update | delete) in $module? */
+    public function may(string $module, string $action = 'read'): bool
+    {
+        return in_array($action, $this->grants()[$module] ?? [], true);
+    }
+
+    /** Whose records the role reaches: own, team or all. */
+    public function scope(): string
+    {
+        return $this->roleRecord?->scope ?? 'own';
     }
 
     public function department()
@@ -38,11 +57,28 @@ class User extends Authenticatable
     /** Employees whose attendance this user may see. null = all (HR, admin, auditor). */
     public function visibleEmployeeIds(): ?array
     {
-        return match ($this->role) {
-            'hr', 'admin', 'auditor' => null,
-            'supervisor' => Employee::where('department_id', $this->department_id)->pluck('employee_id')->all(),
+        return match ($this->scope()) {
+            'all' => null,
+            'team' => $this->supervisedEmployeeIds(),
             default => $this->employee_id ? [$this->employee_id] : [],
         };
+    }
+
+    /**
+     * A supervisor sees their unit and every unit below it, plus everyone who reports to
+     * them (directly or further down), wherever those people are placed.
+     */
+    private function supervisedEmployeeIds(): array
+    {
+        $org = app(\App\Services\Organisation\OrgStructure::class);
+        $ids = $this->department_id
+            ? Employee::whereIn('department_id', $org->subtreeIds($this->department_id))->pluck('employee_id')->map(fn ($id) => (string) $id)->all()
+            : [];
+        if ($this->employee_id) {
+            $ids = array_merge($ids, $org->reportsOf($this->employee_id));
+        }
+
+        return array_values(array_unique($ids));
     }
 
     public function toPublic(): array
@@ -51,6 +87,9 @@ class User extends Authenticatable
             'username' => $this->username,
             'display_name' => $this->display_name,
             'role' => $this->role,
+            'role_name' => $this->roleRecord?->name ?? $this->role,
+            'scope' => $this->scope(),
+            'permissions' => $this->grants(),
             'employee_id' => $this->employee_id,
             'department' => $this->department?->name,
             'auth_source' => $this->auth_source ?? 'local',

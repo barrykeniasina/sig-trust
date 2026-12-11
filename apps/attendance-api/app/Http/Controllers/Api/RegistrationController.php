@@ -41,7 +41,7 @@ class RegistrationController extends Controller
                 Rule::unique('registration_requests', 'username')->where('status', 'pending'),
             ],
             'password' => 'required|string|min:12|max:200|confirmed',
-            'department_id' => 'required|integer|exists:departments,id',
+            'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('active', true)],
             'organisation' => 'nullable|string|max:200',
             'division' => 'nullable|string|max:200',
             'photo' => 'required|string',
@@ -85,7 +85,7 @@ class RegistrationController extends Controller
     /** Departments for the public form (names only). */
     public function departments()
     {
-        return ['departments' => DB::table('departments')->orderBy('name')->get(['id', 'name'])];
+        return ['departments' => DB::table('departments')->where('active', true)->orderBy('name')->get(['id', 'name'])];
     }
 
     public function index()

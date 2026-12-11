@@ -50,11 +50,19 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
               </td>
               <td>{d.first_in ?? '—'}</td>
               <td>{d.last_out ?? '—'}</td>
-              <td>{hours(d.worked_minutes)}</td>
+              <td>
+                {hours(d.worked_minutes)}
+                {d.scheduled_minutes ? (
+                  <small className="muted" title={d.shift ?? undefined}>
+                    <br />
+                    of {hours(d.scheduled_minutes)}
+                  </small>
+                ) : null}
+              </td>
               <td>
                 {d.flags.map((f) => (
                   <span key={f} className={`flag flag-${f}`}>
-                    {FLAG_LABELS[f] ?? f}
+                    {f === 'holiday' && d.holiday ? d.holiday : FLAG_LABELS[f] ?? f}
                   </span>
                 ))}
               </td>

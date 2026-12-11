@@ -18,6 +18,9 @@ export interface CardKey {
 export interface TrustList {
   keys: CardKey[];
   refused_cards: string[];
+  /** Face templates of active card holders by employee number (base64, 128 x float32). */
+  faces?: Record<string, string>;
+  face_threshold?: number;
   generated_at: string;
 }
 

@@ -26,7 +26,7 @@ class PeopleController extends Controller
     {
         $accounts = User::whereNotNull('employee_id')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
         $photos = EmployeePhoto::whereNotNull('employee_id')->whereIn('status', ['approved', 'pending'])
-            ->get(['employee_id', 'status'])->groupBy('employee_id');
+            ->get(['employee_id', 'status', 'face_model'])->groupBy('employee_id');
         $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
         $tz = config('attendance.timezone');
 
@@ -42,6 +42,13 @@ class PeopleController extends Controller
             'photo' => [
                 'approved' => (bool) $photos->get($e->employee_id)?->contains('status', 'approved'),
                 'pending' => (bool) $photos->get($e->employee_id)?->contains('status', 'pending'),
+                // Face check: found (template made), not_found (no usable face: retake the
+                // photo), or null (not computed yet).
+                'face' => match ($photos->get($e->employee_id)?->firstWhere('status', 'approved')?->face_model) {
+                    null => null,
+                    'none' => 'not_found',
+                    default => 'found',
+                },
             ],
             'card' => ($c = $cards->get($e->employee_id)) ? [
                 'card_id' => $c->card_id,
@@ -67,7 +74,7 @@ class PeopleController extends Controller
         $data = $request->validate([
             'employee_id' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:employees,employee_id', 'unique:employees,hr_reference'],
             'display_name' => 'required|string|max:200',
-            'department_id' => 'required|integer|exists:departments,id',
+            'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('active', true)],
             'division' => 'nullable|string|max:200',
             'organisation' => 'nullable|string|max:200',
             'email' => 'nullable|email:rfc|max:254',

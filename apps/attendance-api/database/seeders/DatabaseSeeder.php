@@ -29,6 +29,16 @@ class DatabaseSeeder extends Seeder
             Terminal::create(['site_id' => $site->id, 'name' => 'Development kiosk', 'token_hash' => Terminal::hashToken($token), 'status' => 'active']);
         }
 
+        // Government organisation tree, loaded once; HR edits it in the app afterwards.
+        if (! Department::where('code', 'OPMC')->exists() && is_readable(base_path(\App\Console\Commands\OrgImport::DEFAULT_FILE))) {
+            $this->command?->call('org:import');
+            // The registry's Information Systems unit belongs to SIG ICT Services (MoFT).
+            $icts = Department::where('name', 'SIG ICT Services Division (SIG-ICTS)')->first();
+            if ($icts) {
+                Department::where('name', 'Information Systems')->whereNull('parent_id')->update(['parent_id' => $icts->id]);
+            }
+        }
+
         $department = Department::where('name', 'Information Systems')->first();
         $accounts = [
             ['admin', 'Attendance Administrator', 'admin', null, null, config('attendance.seed.admin_password')],

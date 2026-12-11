@@ -58,6 +58,11 @@ return [
         'validity_days' => (int) env('ATTENDANCE_CARD_VALIDITY_DAYS', 730),
     ],
 
+    // Internal face service (apps/face-service): face templates and the server's face check.
+    'face' => [
+        'url' => env('FACE_SERVICE_URL'),
+    ],
+
     // Self-registration: officers request an account, HR or an administrator approves it.
     'self_registration' => filter_var(env('ATTENDANCE_SELF_REGISTRATION', true), FILTER_VALIDATE_BOOL),
 

@@ -29,6 +29,10 @@ docker build -q -t "$image" deploy/kiosk-builder >/dev/null
 echo "== preparing build copy"
 rm -rf "$work" && mkdir -p "$work" "$root/dist"
 tar -C apps/kiosk-app --exclude=node_modules --exclude=android --exclude=.expo -cf - . | tar -x -C "$work"
+# Face models (scripts/fetch-face-models.sh converts and checks them).
+models="$root/.local/face-models/out"
+[[ -f "$models/yunet.tflite" && -f "$models/sface.tflite" ]] || { echo "Run scripts/fetch-face-models.sh first" >&2; exit 1; }
+mkdir -p "$work/assets/models" && cp "$models/yunet.tflite" "$models/sface.tflite" "$work/assets/models/"
 
 mkdir -p "$sign" && chmod 700 "$sign"
 if [[ ! -f "$sign/release.keystore" ]]; then

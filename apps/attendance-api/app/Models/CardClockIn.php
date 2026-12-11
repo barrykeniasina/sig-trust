@@ -18,7 +18,7 @@ class CardClockIn extends Model
     protected $fillable = ['id', 'terminal_id', 'card_id', 'employee_id', 'event_type', 'occurred_at', 'received_at',
         'recorded_offline', 'clock_skew_seconds', 'outcome', 'refusal_reason', 'face_result', 'face_score', 'review',
         'reviewed_by', 'reviewed_at', 'review_note', 'photo', 'event_id', 'rejected_by', 'reopened_by', 'reopened_at',
-        'reopen_note'];
+        'reopen_note', 'server_face_result', 'server_face_score'];
 
     protected $hidden = ['photo'];
 

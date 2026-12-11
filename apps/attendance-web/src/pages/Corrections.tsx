@@ -23,8 +23,8 @@ interface Correction {
 const KIND: Record<string, string> = { add: 'Add missing punch', void: 'Remove punch', replace: 'Replace punch' };
 
 export default function Corrections() {
-  const { user } = useAuth();
-  const [status, setStatus] = useState(user.role === 'officer' ? 'all' : 'pending');
+  const { may } = useAuth();
+  const [status, setStatus] = useState(may('attendance_review') ? 'pending' : 'all');
   const [items, setItems] = useState<Correction[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -60,10 +60,10 @@ export default function Corrections() {
 
   return (
     <>
-      <h1>{user.role === 'officer' ? 'My correction requests' : 'Correction requests'}</h1>
+      <h1>{may('attendance_review') ? 'Correction requests' : 'My correction requests'}</h1>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
-      {(user.role === 'supervisor' || user.role === 'hr') && <CardReviews />}
+      {may('attendance_review') && <CardReviews />}
       <div className="toolbar">
         <label>
           Show
@@ -158,6 +158,9 @@ interface CardClockIn {
   recorded_offline: boolean;
   face_result: 'not_checked' | 'match' | 'no_match' | 'no_face';
   face_score: number | null;
+  /** The server's own check of the kiosk photo; decides whether a review is needed. */
+  server_face_result: 'not_checked' | 'match' | 'no_match' | 'no_face' | null;
+  server_face_score: number | null;
   clock_skew_seconds: number | null;
   has_reference_photo: boolean;
   own: boolean;
@@ -172,11 +175,13 @@ interface CardClockIn {
 }
 
 const FACE: Record<string, string> = {
-  not_checked: 'Not checked by the kiosk',
-  match: 'Kiosk: match',
-  no_match: 'Kiosk: no match',
-  no_face: 'Kiosk: no face found',
+  not_checked: 'not checked',
+  match: 'match',
+  no_match: 'no match',
+  no_face: 'no face found',
 };
+
+const pct = (score: number | null) => (score !== null ? ` (${Math.round(score * 100)}%)` : '');
 
 const REVIEW_BASE = '/attendance/api/v1/card-reviews';
 
@@ -305,8 +310,18 @@ function CardReviews() {
                     <small>
                       {c.terminal} ({c.site})
                       <br />
-                      {FACE[c.face_result]}
-                      {c.face_score !== null && ` (${Math.round(c.face_score * 100)}%)`}
+                      {c.server_face_result && (
+                        <>
+                          <strong>
+                            Face check: {FACE[c.server_face_result]}
+                            {pct(c.server_face_score)}
+                          </strong>
+                          {c.server_face_result === 'not_checked' && ' (no usable approved photo)'}
+                          <br />
+                        </>
+                      )}
+                      Kiosk: {FACE[c.face_result]}
+                      {pct(c.face_score)}
                       {c.recorded_offline && (
                         <>
                           <br />

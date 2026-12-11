@@ -144,7 +144,7 @@ class EntraClient
         $attribute = explode('.', config('attendance.entra.employee_id_attribute'))[0];
 
         return implode(',', array_unique(['id', 'displayName', 'mail', 'userPrincipalName', 'accountEnabled',
-            'department', 'companyName', $attribute]));
+            'department', 'companyName', 'jobTitle', $attribute]));
     }
 
     private function graph(bool $withBase = true)

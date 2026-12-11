@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\Employee;
-use App\Models\LeaveRecord;
+use App\Models\Role;
 use App\Models\Shift;
 use App\Models\Site;
 use App\Models\Terminal;
@@ -17,7 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
-/** Terminals, sites, accounts (admin); leave and duty (HR); audit trail (admin, auditor). */
+/** Terminals, sites, accounts (admin); audit trail (admin, auditor). */
 class AdminController extends Controller
 {
     public function terminals()
@@ -104,9 +104,12 @@ class AdminController extends Controller
 
     public function users()
     {
-        return ['users' => User::with('department')->orderBy('username')->get()->map(fn (User $u) => $u->toPublic() + [
-            'id' => $u->id, 'active' => $u->active,
-        ])];
+        return ['users' => User::with(['department', 'roleRecord.permissions'])->orderBy('username')->get()->map(fn (User $u) => [
+            'id' => $u->id, 'username' => $u->username, 'display_name' => $u->display_name, 'role' => $u->role,
+            'role_name' => $u->roleRecord?->name ?? $u->role, 'scope' => $u->scope(), 'employee_id' => $u->employee_id,
+            'department_id' => $u->department_id, 'department' => $u->department?->name, 'auth_source' => $u->auth_source ?? 'local',
+            'active' => $u->active,
+        ]), 'roles' => Role::orderByDesc('built_in')->orderBy('name')->get(['code', 'name', 'scope', 'description'])];
     }
 
     public function storeUser(Request $request)
@@ -118,9 +121,10 @@ class AdminController extends Controller
             'username' => ['required', 'string', 'max:100', 'unique:users,username',
                 $request->input('sign_in') === 'entra' ? 'email:rfc' : 'alpha_dash'],
             'display_name' => 'required|string|max:200',
-            'role' => ['required', Rule::in(User::ROLES)],
+            'role' => 'required|string|exists:roles,code',
             'employee_id' => 'nullable|string|exists:employees,employee_id',
-            'department_id' => 'required_if:role,supervisor|nullable|integer|exists:departments,id',
+            'department_id' => [Rule::requiredIf(fn () => Role::where('code', $request->input('role'))->value('scope') === 'team'),
+                'nullable', 'integer', 'exists:departments,id'],
             'password' => 'exclude_if:sign_in,entra|required|string|min:12|max:200',
         ]);
         $entra = ($data['sign_in'] ?? 'local') === 'entra';
@@ -135,6 +139,35 @@ class AdminController extends Controller
             ['role' => $user->role, 'sign_in' => $entra ? 'entra' : 'local']);
 
         return response()->json(['id' => $user->id], 201);
+    }
+
+    /**
+     * PUT /users/{id}: name, role, unit (needed for team roles) and linked employee record.
+     * Nobody changes their own role (an administrator cannot lock themselves out).
+     */
+    public function updateUser(Request $request, int $id)
+    {
+        $user = User::findOrFail($id);
+        $data = $request->validate([
+            'display_name' => 'required|string|max:200',
+            'role' => 'required|string|exists:roles,code',
+            'department_id' => [Rule::requiredIf(fn () => Role::where('code', $request->input('role'))->value('scope') === 'team'),
+                'nullable', 'integer', 'exists:departments,id'],
+            'employee_id' => ['nullable', 'string', 'exists:employees,employee_id', Rule::unique('users', 'employee_id')->ignore($user->id)],
+        ], ['employee_id.unique' => 'Another account is already linked to this employee.']);
+        if ($user->id === $request->user()->id && $data['role'] !== $user->role) {
+            return response()->json(['error' => 'CANNOT_CHANGE_OWN_ACCOUNT'], 409);
+        }
+        $user->fill($data);
+        $changed = array_keys($user->getDirty());
+        $user->save();
+        if (in_array('role', $changed, true)) {
+            // New permissions apply from the next sign-in.
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
+        Audit::record(Audit::actorFor($request->user()), 'user.updated', 'user:'.$user->username, ['changed' => $changed, 'role' => $user->role]);
+
+        return ['id' => $user->id, 'changed' => $changed];
     }
 
     public function setUserActive(Request $request, int $id)
@@ -152,36 +185,6 @@ class AdminController extends Controller
         Audit::record(Audit::actorFor($request->user()), $user->active ? 'user.enabled' : 'user.disabled', 'user:'.$user->username);
 
         return ['active' => $user->active];
-    }
-
-    public function leave(Request $request)
-    {
-        $tz = config('attendance.timezone');
-
-        return ['leave' => LeaveRecord::with('employee')->orderByDesc('start_date')->limit(200)->get()->map(fn (LeaveRecord $l) => [
-            'id' => $l->id,
-            'employee_id' => $l->employee_id,
-            'employee_name' => $l->employee?->display_name,
-            'start_date' => $l->start_date->toDateString(),
-            'end_date' => $l->end_date->toDateString(),
-            'category' => $l->category,
-            'approval_reference' => $l->approval_reference,
-        ]), 'categories' => LeaveRecord::CATEGORIES];
-    }
-
-    public function storeLeave(Request $request)
-    {
-        $data = $request->validate([
-            'employee_id' => 'required|string|exists:employees,employee_id',
-            'start_date' => 'required|date_format:Y-m-d',
-            'end_date' => 'required|date_format:Y-m-d|after_or_equal:start_date',
-            'category' => ['required', Rule::in(LeaveRecord::CATEGORIES)],
-            'approval_reference' => 'required|string|max:100',
-        ]);
-        $leave = LeaveRecord::create($data + ['created_by' => $request->user()->id]);
-        Audit::record(Audit::actorFor($request->user()), 'leave.recorded', 'leave:'.$leave->id, ['category' => $leave->category]);
-
-        return response()->json(['id' => $leave->id], 201);
     }
 
     public function shifts()

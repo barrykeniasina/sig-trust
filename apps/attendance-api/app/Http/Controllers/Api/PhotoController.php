@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\EmployeePhoto;
+use App\Services\Faces\FaceService;
 use App\Services\Photos\PhotoStore;
 use App\Support\Audit;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PhotoController extends Controller
 {
-    public function __construct(private PhotoStore $photos) {}
+    public function __construct(private PhotoStore $photos, private FaceService $faces) {}
 
     /** The employee's approved photo, or with ?status=pending the one waiting for confirmation. */
     public function show(Request $request, string $employeeId)
@@ -52,7 +53,7 @@ class PhotoController extends Controller
         $jpeg = $this->photos->normalise($request->input('photo'));
         $who = Audit::actorFor($actor);
 
-        return DB::transaction(function () use ($employee, $jpeg, $who) {
+        $result = DB::transaction(function () use ($employee, $jpeg, $who) {
             $replaced = $this->replaceCurrent($employee->employee_id, $who);
             $photo = EmployeePhoto::create($this->photos->attributes($jpeg) + [
                 'employee_id' => $employee->employee_id,
@@ -66,8 +67,11 @@ class PhotoController extends Controller
             Audit::record($who, 'photo.captured', 'employee:'.$employee->employee_id,
                 ['photo' => $photo->id, 'replaced' => $replaced]);
 
-            return response()->json(['status' => 'approved'], 201);
+            return $photo;
         });
+
+        // The face template is made after the commit (the face service may take a moment).
+        return response()->json(['status' => 'approved', 'face' => $this->faces->refresh($result)], 201);
     }
 
     /** HR confirms (or rejects) the photo the officer sent, with the officer in front of them. */
@@ -83,7 +87,7 @@ class PhotoController extends Controller
         }
         $who = Audit::actorFor($actor);
 
-        return DB::transaction(function () use ($employeeId, $data, $who) {
+        $result = DB::transaction(function () use ($employeeId, $data, $who) {
             $photo = EmployeePhoto::lockForUpdate()->where('employee_id', $employeeId)->where('status', 'pending')
                 ->orderByDesc('id')->first();
             if (! $photo) {
@@ -100,8 +104,13 @@ class PhotoController extends Controller
                 'review_note' => $data['note'] ?? null])->save();
             Audit::record($who, 'photo.approved', 'employee:'.$employeeId, ['photo' => $photo->id, 'replaced' => $replaced]);
 
-            return ['status' => 'approved'];
+            return $photo;
         });
+
+        // The face template is made after the commit (the face service may take a moment).
+        return $result instanceof EmployeePhoto
+            ? ['status' => 'approved', 'face' => $this->faces->refresh($result)]
+            : $result;
     }
 
     /** Retire the approved photo and any other pending ones. Returns how many were retired. */

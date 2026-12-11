@@ -17,6 +17,9 @@ export interface DaySummary {
   last_out: string | null;
   worked_minutes: number;
   shift: string | null;
+  /** Expected working time without the unpaid break; 0 on days off and holidays. */
+  scheduled_minutes?: number;
+  holiday?: string | null;
   leave: string | null;
   flags: string[];
   events: DayEvent[];
@@ -25,7 +28,7 @@ export interface DaySummary {
 }
 
 export interface Reference {
-  departments: { id: number; name: string }[];
+  departments: { id: number; name: string; parent_id?: number | null; kind?: string; active?: boolean }[];
   sites: { id: number; name: string; active: boolean }[];
   employees: { employee_id: string; display_name: string; employment_status: string; department_id: number | null }[];
   timezone: string;
@@ -40,7 +43,57 @@ export const FLAG_LABELS: Record<string, string> = {
   manual_or_corrected: 'Manual / corrected',
   photo_check: 'Photo check',
   photo_rejected: 'Photo check failed',
+  holiday: 'Public holiday',
+  off_day: 'Day off',
 };
+
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export interface Schedule {
+  id: number;
+  name: string;
+  start: string;
+  end: string;
+  work_days: number[];
+  break_minutes: number;
+  grace_minutes: number;
+  scheduled_minutes: number;
+  overnight: boolean;
+  is_default: boolean;
+  active: boolean;
+  people?: number;
+  units?: number;
+}
+
+/** "Mon–Fri", "Mon–Thu", "Mon, Wed, Fri" */
+export function describeDays(days: number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const run = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1);
+  if (run) return `${WEEKDAYS[sorted[0] - 1]}–${WEEKDAYS[sorted[sorted.length - 1] - 1]}`;
+  return sorted.map((d) => WEEKDAYS[d - 1]).join(', ');
+}
+
+/** Units in tree order with their depth, for indented lists and selects. */
+export function treeOrder<T extends { id: number; name: string; parent_id?: number | null }>(units: T[]): (T & { depth: number })[] {
+  const ids = new Set(units.map((u) => u.id));
+  const children = new Map<number | null, T[]>();
+  for (const u of units) {
+    const parent = u.parent_id != null && ids.has(u.parent_id) ? u.parent_id : null;
+    children.set(parent, [...(children.get(parent) ?? []), u]);
+  }
+  const out: (T & { depth: number })[] = [];
+  const seen = new Set<number>();
+  const walk = (parent: number | null, depth: number) => {
+    for (const u of (children.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (seen.has(u.id)) continue;
+      seen.add(u.id);
+      out.push({ ...u, depth });
+      walk(u.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
 
 export const STATUS_LABELS: Record<string, string> = {
   recorded: 'Recorded',
@@ -58,4 +111,65 @@ export function hours(minutes: number): string {
 export function localToday(offsetDays = 0): string {
   const now = new Date(Date.now() + 11 * 3600 * 1000 + offsetDays * 86400 * 1000);
   return now.toISOString().slice(0, 10);
+}
+
+export interface LeaveType {
+  id: number;
+  code: string;
+  name: string;
+  kind: 'leave' | 'duty';
+  tracks_balance: boolean;
+  default_days: number;
+  max_carry_over: number | null;
+  hr_approval: boolean;
+  active: boolean;
+}
+
+export interface LeaveBalance {
+  entitled: number;
+  carried_over: number;
+  adjusted: number;
+  taken: number;
+  pending: number;
+  available: number;
+  note?: string | null;
+}
+
+export interface LeaveRequest {
+  id: number;
+  employee_id: string;
+  employee_name: string | null;
+  type: { id: number; code: string; name: string; tracks_balance: boolean };
+  start_date: string;
+  end_date: string;
+  days: number;
+  reason: string | null;
+  status: 'pending_supervisor' | 'pending_hr' | 'approved' | 'rejected' | 'cancelled';
+  requested_by: string | null;
+  requested_at: string | null;
+  supervisor: { by: string | null; at: string | null; note: string | null } | null;
+  hr: { by: string | null; at: string | null; note: string | null } | null;
+  cancelled: { at: string | null; note: string | null } | null;
+  /** The decision the signed-in user may give now. */
+  step: 'supervisor' | 'hr' | null;
+  can_cancel: boolean;
+}
+
+export const LEAVE_STATUS: Record<LeaveRequest['status'], string> = {
+  pending_supervisor: 'Waiting for supervisor',
+  pending_hr: 'Waiting for HR',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+};
+
+/** "12", "12.5" */
+export const daysText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** "1 Mar 2027" or "1–5 Mar 2027" */
+export function dateRange(start: string, end: string): string {
+  const f = (d: string, opts: Intl.DateTimeFormatOptions) => new Date(`${d}T00:00:00`).toLocaleDateString('en-AU', opts);
+  if (start === end) return f(start, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${f(start, { day: 'numeric' })}–${f(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  return `${f(start, { day: 'numeric', month: 'short' })} – ${f(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 }

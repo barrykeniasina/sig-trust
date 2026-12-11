@@ -160,7 +160,26 @@ final class CardTokens
             ->where(fn ($q) => $q->where('c.status', '!=', 'active')->orWhereRaw("LOWER(e.employment_status) <> 'active'"))
             ->orderBy('c.card_id')->pluck('c.card_id');
 
-        return ['keys' => $keys, 'refused_cards' => $refused, 'generated_at' => now('UTC')->toIso8601ZuluString()];
+        // Face templates of active card holders, for the face check on the tablet (offline too).
+        // Only templates, never photos; sent to authenticated kiosks over TLS.
+        $faces = [];
+        $photos = \App\Models\EmployeePhoto::query()->where('employee_photos.status', 'approved')
+            ->whereNotNull('employee_photos.face_template')
+            ->join('employee_cards as c', 'c.employee_id', '=', 'employee_photos.employee_id')
+            ->join('employees as e', 'e.employee_id', '=', 'employee_photos.employee_id')
+            ->where('c.status', 'active')->where('c.expires_at', '>', now())
+            ->whereRaw("LOWER(e.employment_status) = 'active'")
+            ->get(['employee_photos.employee_id', 'employee_photos.face_template']);
+        foreach ($photos as $p) {
+            $raw = \App\Services\Photos\PhotoStore::decryptValue($p->face_template);
+            if ($raw !== null) {
+                $faces[$p->employee_id] = base64_encode($raw);
+            }
+        }
+
+        return ['keys' => $keys, 'refused_cards' => $refused,
+            'faces' => (object) $faces, 'face_threshold' => \App\Services\Faces\FaceService::MATCH_THRESHOLD,
+            'generated_at' => now('UTC')->toIso8601ZuluString()];
     }
 
     /** The signing key, created on first use. */
