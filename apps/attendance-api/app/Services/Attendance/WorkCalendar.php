@@ -34,7 +34,7 @@ class WorkCalendar
     {
         $this->schedules = Shift::all()->keyBy('id');
         $this->default = $this->schedules->first(fn (Shift $s) => $s->is_default);
-        $this->assignments = $employeeIds ? DB::table('shift_assignments')
+        $this->assignments = $employeeIds ? DB::table('shift_assignments')->whereNull('deleted_at')
             ->whereInList('employee_id', $employeeIds)
             ->where('effective_from', '<=', $toDate)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $fromDate))

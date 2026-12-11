@@ -83,6 +83,9 @@ return [
         'employee_id_attribute' => env('ENTRA_EMPLOYEE_ID_ATTRIBUTE', 'employeeId'),
         // Create an officer account on first Microsoft sign-in when the person is an employee.
         'auto_provision' => filter_var(env('ENTRA_AUTO_PROVISION', true), FILTER_VALIDATE_BOOL),
+        // Officer accounts of people who are someone's manager in Entra ID become supervisor
+        // accounts (they see and approve for the people who report to them).
+        'managers_supervise' => filter_var(env('ENTRA_MANAGERS_SUPERVISE', true), FILTER_VALIDATE_BOOL),
     ],
 
     // Development seed data. Real deployments provision terminals and accounts.

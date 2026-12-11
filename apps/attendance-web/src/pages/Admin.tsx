@@ -345,9 +345,9 @@ function EditUser({ user, roles, registry, departments, self, onDone, onError }:
       </label>
       {(role?.scope === 'team' || role?.scope === 'organisation') && (
         <label>
-          {role.scope === 'team' ? 'Unit they supervise' : 'Ministry, division or unit they work for'}
-          <select value={form.department_id} onChange={set('department_id')} required>
-            <option value="">Choose…</option>
+          {role.scope === 'team' ? 'Unit they supervise (optional)' : 'Ministry, division or unit they work for'}
+          <select value={form.department_id} onChange={set('department_id')} required={role.scope === 'organisation'}>
+            <option value="">{role?.scope === 'team' ? 'None: only the people who report to them' : 'Choose…'}</option>
             {treeOrder(departments).map((d) => (
               <option key={d.id} value={d.id}>
                 {'\u00a0\u00a0'.repeat(d.depth)}
@@ -457,9 +457,9 @@ function UserForm({ roles, registry, departments, onSaved, onError }: {
       </label>
       {['team', 'organisation'].includes(roles.find((r) => r.code === form.role)?.scope ?? '') && (
         <label>
-          {roles.find((r) => r.code === form.role)?.scope === 'team' ? 'Unit they supervise' : 'Ministry, division or unit they work for'}
-          <select value={form.department_id} onChange={set('department_id')} required>
-            <option value="">Choose…</option>
+          {roles.find((r) => r.code === form.role)?.scope === 'team' ? 'Unit they supervise (optional)' : 'Ministry, division or unit they work for'}
+          <select value={form.department_id} onChange={set('department_id')} required={roles.find((r) => r.code === form.role)?.scope === 'organisation'}>
+            <option value="">{roles.find((r) => r.code === form.role)?.scope === 'team' ? 'None: only the people who report to them' : 'Choose…'}</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}

@@ -553,7 +553,7 @@ function Types() {
     }
   }
 
-  // Leave types apply to everyone: set by the super administrator.
+  // Leave types apply to everyone: set by the Administrator.
   const canEdit = may('schedules', 'update');
 
   return (

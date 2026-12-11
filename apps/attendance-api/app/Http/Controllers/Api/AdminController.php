@@ -140,7 +140,7 @@ class AdminController extends Controller
 
     /**
      * Role, unit and linked employee must be within what the actor may give: HR and
-     * administrator roles only from the super administrator; units and employees within the
+     * administrator roles only from the Administrator (full access); units and employees within the
      * actor's organisation. Returns error messages by field.
      */
     private function assignmentErrors(User $actor, array $data): array
@@ -148,7 +148,7 @@ class AdminController extends Controller
         $errors = [];
         $role = Role::where('code', $data['role'])->first();
         if (! $actor->mayAssignRole($role)) {
-            $errors['role'] = ['Only the super administrator gives this role.'];
+            $errors['role'] = ['Only the Administrator gives this role.'];
         }
         if (! empty($data['department_id']) && ! $actor->coversUnit((int) $data['department_id'])) {
             $errors['department_id'] = ['Choose a unit in your organisation.'];
@@ -163,10 +163,11 @@ class AdminController extends Controller
         return $errors;
     }
 
-    /** Team and organisation roles work from a unit. */
+    /** Organisation roles work from a unit; for team roles a unit is optional. */
     private static function needsUnit(Request $request): bool
     {
-        return in_array(Role::where('code', $request->input('role'))->value('scope'), ['team', 'organisation'], true);
+        // Supervisors may have no unit: they then see only the people who report to them.
+        return Role::where('code', $request->input('role'))->value('scope') === 'organisation';
     }
 
     public function storeUser(Request $request)
@@ -178,7 +179,7 @@ class AdminController extends Controller
             'username' => ['required', 'string', 'max:100', 'unique:users,username',
                 $request->input('sign_in') === 'entra' ? 'email:rfc' : 'alpha_dash'],
             'display_name' => 'required|string|max:200',
-            'role' => 'required|string|exists:roles,code',
+            'role' => ['required', 'string', Rule::exists('roles', 'code')->whereNull('deleted_at')],
             'employee_id' => 'nullable|string|exists:employees,employee_id',
             'department_id' => [Rule::requiredIf(fn () => self::needsUnit($request)), 'nullable', 'integer', 'exists:departments,id'],
             'password' => 'exclude_if:sign_in,entra|required|string|min:12|max:200',
@@ -210,7 +211,7 @@ class AdminController extends Controller
         $user = $this->accountInScope($actor, $id);
         $data = $request->validate([
             'display_name' => 'required|string|max:200',
-            'role' => 'required|string|exists:roles,code',
+            'role' => ['required', 'string', Rule::exists('roles', 'code')->whereNull('deleted_at')],
             'department_id' => [Rule::requiredIf(fn () => self::needsUnit($request)), 'nullable', 'integer', 'exists:departments,id'],
             'employee_id' => ['nullable', 'string', 'exists:employees,employee_id', Rule::unique('users', 'employee_id')->ignore($user->id)],
         ], ['employee_id.unique' => 'Another account is already linked to this employee.']);

@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\PublicHoliday;
+use App\Models\Role;
+use App\Models\User;
+use App\Support\Audit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Deleted items: public holidays, payroll staff lists and custom roles are only marked deleted
+ * (soft delete), and can be restored here. Whoever may delete an item may restore it, within
+ * their scope. (Photos are not soft-deleted: a purged photo is gone for good.)
+ */
+class DeletedController extends Controller
+{
+    /** type => [module whose delete permission covers it, label] */
+    private const TYPES = [
+        'holiday' => ['schedules', 'Public holiday'],
+        'payroll_run' => ['payroll_check', 'Payroll staff list'],
+        'role' => ['roles', 'Role'],
+    ];
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        $types = $this->allowedTypes($user);
+        if (! $types) {
+            return response()->json(['error' => 'FORBIDDEN'], 403);
+        }
+        $items = collect();
+        if (in_array('holiday', $types, true)) {
+            $items = $items->concat(PublicHoliday::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
+                ->map(fn (PublicHoliday $h) => $this->item('holiday', $h->id, $h->name,
+                    $h->holiday_date->toDateString().($h->province ? ' · '.$h->province : ' · national'), $h->deleted_at, $h->deleted_by)));
+        }
+        if (in_array('payroll_run', $types, true)) {
+            $units = $user->unitIds();
+            $items = $items->concat(DB::table('payroll_runs')->whereNotNull('deleted_at')
+                ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))
+                ->orderByDesc('deleted_at')->limit(200)->get()
+                ->map(fn ($r) => $this->item('payroll_run', $r->id, $r->label,
+                    substr((string) $r->period_from, 0, 10).' to '.substr((string) $r->period_to, 0, 10).' · '.$r->line_count.' lines', $r->deleted_at, $r->deleted_by)));
+        }
+        if (in_array('role', $types, true)) {
+            $items = $items->concat(Role::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
+                ->map(fn (Role $r) => $this->item('role', $r->id, $r->name, $r->code.' · scope '.$r->scope, $r->deleted_at, $r->deleted_by)));
+        }
+        $names = User::whereIn('id', $items->pluck('deleted_by')->filter()->unique()->values()->all() ?: [0])->pluck('display_name', 'id');
+
+        return ['items' => $items->sortByDesc('deleted_at')->values()->map(fn ($i) => $i + ['deleted_by_name' => $names[$i['deleted_by']] ?? null])];
+    }
+
+    /** POST /deleted/{type}/{id}/restore */
+    public function restore(Request $request, string $type, int $id)
+    {
+        $user = $request->user();
+        if (! in_array($type, $this->allowedTypes($user), true)) {
+            return response()->json(['error' => 'FORBIDDEN'], 403);
+        }
+        $actor = Audit::actorFor($user);
+        switch ($type) {
+            case 'holiday':
+                $holiday = PublicHoliday::onlyTrashed()->findOrFail($id);
+                if (PublicHoliday::whereDate('holiday_date', $holiday->holiday_date)->where('province', $holiday->province)->exists()) {
+                    return response()->json(['error' => 'HOLIDAY_EXISTS'], 409);
+                }
+                $holiday->forceFill(['deleted_by' => null])->restore();
+                Audit::record($actor, 'holiday.restored', 'holiday:'.$id, ['date' => $holiday->holiday_date->toDateString()]);
+                break;
+            case 'payroll_run':
+                $units = $user->unitIds();
+                $run = DB::table('payroll_runs')->whereNotNull('deleted_at')->where('id', $id)
+                    ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))->first();
+                abort_unless($run, 404);
+                // The same file for the same period was uploaded again after this one was deleted.
+                if (DB::table('payroll_runs')->whereNull('deleted_at')->where('file_sha256', $run->file_sha256)
+                    ->where('period_from', $run->period_from)->where('period_to', $run->period_to)
+                    ->where(fn ($q) => $run->department_id === null ? $q->whereNull('department_id') : $q->where('department_id', $run->department_id))->exists()) {
+                    return response()->json(['error' => 'PAYROLL_DUPLICATE'], 409);
+                }
+                DB::table('payroll_runs')->where('id', $id)->update(['deleted_at' => null, 'deleted_by' => null]);
+                Audit::record($actor, 'payroll.restored', 'payroll-run:'.$id, ['lines' => (int) $run->line_count]);
+                break;
+            case 'role':
+                $role = Role::onlyTrashed()->findOrFail($id);
+                if (Role::where('name', $role->name)->exists()) {
+                    return response()->json(['error' => 'NAME_IN_USE'], 409);
+                }
+                $role->forceFill(['deleted_by' => null])->restore();
+                Audit::record($actor, 'role.restored', 'role:'.$role->code);
+                break;
+        }
+
+        return ['restored' => true];
+    }
+
+    /** @return list<string> the item types this user may see and restore */
+    private function allowedTypes(User $user): array
+    {
+        return array_keys(array_filter(self::TYPES, fn ($t) => $user->may($t[0], 'delete')));
+    }
+
+    private function item(string $type, int $id, ?string $name, string $detail, $deletedAt, $deletedBy): array
+    {
+        return [
+            'type' => $type,
+            'type_label' => self::TYPES[$type][1],
+            'id' => $id,
+            'name' => $name,
+            'detail' => $detail,
+            'deleted_at' => $deletedAt ? \Illuminate\Support\Carbon::parse($deletedAt, 'UTC')->toIso8601String() : null,
+            'deleted_by' => $deletedBy ? (int) $deletedBy : null,
+        ];
+    }
+}

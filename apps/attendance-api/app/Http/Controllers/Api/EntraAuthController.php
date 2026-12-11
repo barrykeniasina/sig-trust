@@ -104,7 +104,10 @@ class EntraAuthController extends Controller
                     'username' => $username,
                     'display_name' => mb_substr((string) ($claims['name'] ?? $employee->display_name), 0, 200),
                     'password' => null,
-                    'role' => 'officer',
+                    // Someone's manager in Entra ID approves for the people who report to them.
+                    'role' => config('attendance.entra.managers_supervise')
+                        && Employee::where('supervisor_id', $employee->employee_id)->where('supervisor_source', 'entra')->exists()
+                        ? 'supervisor' : 'officer',
                     'employee_id' => $employee->employee_id,
                     'active' => true,
                     'auth_source' => 'entra',
@@ -122,7 +125,8 @@ class EntraAuthController extends Controller
         if (! $user->active) {
             throw new EntraException('ENTRA_ACCOUNT_DISABLED');
         }
-        if ($user->role === 'officer' && $user->employee && ! $user->employee->isActive()) {
+        // Whatever the role: someone who left (or is disabled in Entra ID) no longer signs in with Microsoft.
+        if ($user->employee && ! $user->employee->isActive()) {
             throw new EntraException('EMPLOYEE_INACTIVE');
         }
 

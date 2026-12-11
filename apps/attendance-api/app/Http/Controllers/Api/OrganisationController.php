@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Attendance\WorkCalendar;
+use App\Services\Identity\EntraDirectorySync;
 use App\Services\Organisation\OrgStructure;
 use App\Support\Audit;
 use Illuminate\Http\Request;
@@ -36,6 +37,10 @@ class OrganisationController extends Controller
             ->select('department_id', DB::raw('count(*) as n'))->groupBy('department_id')->pluck('n', 'department_id');
         $supervisors = User::whereIn('role', \App\Models\Role::where('scope', 'team')->pluck('code')->all() ?: [''])->where('active', true)->whereNotNull('department_id')
             ->orderBy('display_name')->get(['department_id', 'display_name', 'username'])->groupBy('department_id');
+        // HR officers and ministry administrators assigned to each unit (the Administrator creates them).
+        $orgRoles = \App\Models\Role::where('scope', 'organisation')->pluck('name', 'code');
+        $hr = User::whereIn('role', $orgRoles->keys()->all() ?: [''])->whereNotNull('department_id')
+            ->orderBy('display_name')->get(['id', 'department_id', 'display_name', 'username', 'role', 'active'])->groupBy('department_id');
 
         return [
             'units' => $this->org->units()->when($units !== null, fn ($c) => $c->only($units))->sortBy('name')->values()->map(fn (Department $d) => [
@@ -50,6 +55,8 @@ class OrganisationController extends Controller
                 'active' => $d->active,
                 'staff' => (int) ($staff[$d->id] ?? 0),
                 'supervisors' => ($supervisors->get($d->id) ?? collect())->map(fn ($u) => $u->display_name)->values(),
+                'hr' => ($hr->get($d->id) ?? collect())->map(fn ($u) => ['id' => $u->id, 'display_name' => $u->display_name,
+                    'username' => $u->username, 'role' => $orgRoles[$u->role] ?? $u->role, 'active' => (bool) $u->active])->values(),
             ]),
             'schedules' => Shift::orderBy('name')->get()->map->toPublic(),
             'provinces' => Department::PROVINCES,
@@ -64,7 +71,7 @@ class OrganisationController extends Controller
     public function storeUnit(Request $request)
     {
         $data = $this->validateUnit($request);
-        // Ministries and other top-level units: super administrator only.
+        // Ministries and other top-level units: the Administrator (full access) only.
         if (! $request->user()->coversUnit($data['parent_id'] ?? null)) {
             return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
         }
@@ -84,7 +91,7 @@ class OrganisationController extends Controller
         }
         $data = $this->validateUnit($request, $unit);
         // Within an organisation units move only inside it; the organisation's own top unit
-        // stays where the super administrator put it.
+        // stays where the Administrator put it.
         $parent = $data['parent_id'] ?? null;
         if ($user->unitIds() !== null && $parent !== $unit->parent_id
             && ($unit->id === $user->department_id || ! $user->coversUnit($parent))) {
@@ -126,11 +133,11 @@ class OrganisationController extends Controller
             ->orderBy('display_name')->get();
         $ids = $people->pluck('employee_id')->map(fn ($id) => (string) $id)->all();
         $calendar = WorkCalendar::for($ids, $today, $today);
-        $own = $ids ? DB::table('shift_assignments')->whereInList('employee_id', $ids)
+        $own = $ids ? DB::table('shift_assignments')->whereNull('deleted_at')->whereInList('employee_id', $ids)
             ->where('effective_from', '<=', $today)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $today))
             ->get()->keyBy(fn ($a) => (string) $a->employee_id) : collect();
-        $next = $ids ? DB::table('shift_assignments')->whereInList('employee_id', $ids)->where('effective_from', '>', $today)
+        $next = $ids ? DB::table('shift_assignments')->whereNull('deleted_at')->whereInList('employee_id', $ids)->where('effective_from', '>', $today)
             ->orderBy('effective_from')->get()->groupBy(fn ($a) => (string) $a->employee_id) : collect();
         $schedules = Shift::all()->keyBy('id');
 
@@ -148,6 +155,9 @@ class OrganisationController extends Controller
                 'unit_id' => $e->department_id,
                 'unit_from_source' => $e->unitFromSource(),
                 'supervisor' => $e->supervisor ? ['employee_id' => $e->supervisor->employee_id, 'display_name' => $e->supervisor->display_name] : null,
+                // entra: their manager in Entra ID (kept up to date); manual: chosen by HR.
+                'supervisor_source' => $e->supervisor_source,
+                'entra_linked' => $e->entra_object_id !== null,
                 'schedule' => $schedule ? ['id' => $schedule->id, 'name' => $schedule->name] : null,
                 // own: assigned to this person; unit: from their unit; default: the default schedule.
                 'schedule_source' => $mine ? 'own' : ($this->org->scheduleIdOf($e->department_id) ? 'unit' : 'default'),
@@ -172,6 +182,8 @@ class OrganisationController extends Controller
             'unit_id' => ['sometimes', 'nullable', 'integer', Rule::exists('departments', 'id')->where('active', true)],
             'position_title' => 'sometimes|nullable|string|max:200',
             'supervisor_id' => 'sometimes|nullable|string|max:50|exists:employees,employee_id',
+            // true: the supervisor follows the person's manager in Entra ID again.
+            'supervisor_from_entra' => 'sometimes|boolean',
             'schedule_id' => ['sometimes', 'nullable', 'integer', Rule::exists('shifts', 'id')->where('active', true)],
             'effective_from' => 'required_with:schedule_id|nullable|date_format:Y-m-d',
         ]);
@@ -191,6 +203,13 @@ class OrganisationController extends Controller
         if ($employee->department_id === null && empty($data['unit_id']) && ! $actor->coversEmployee((string) $employee->employee_id)) {
             return response()->json(['error' => 'PLACE_IN_A_UNIT_FIRST'], 422);
         }
+        $followEntra = (bool) ($data['supervisor_from_entra'] ?? false);
+        if ($followEntra && $employee->entra_object_id === null) {
+            return response()->json(['error' => 'NOT_IN_ENTRA'], 422);
+        }
+        if ($followEntra) {
+            unset($data['supervisor_id']);
+        }
         if (! empty($data['supervisor_id']) && ! $actor->coversEmployee((string) $data['supervisor_id'])) {
             return response()->json(['error' => 'OUTSIDE_YOUR_ORGANISATION'], 403);
         }
@@ -199,7 +218,7 @@ class OrganisationController extends Controller
         }
 
         $changes = [];
-        DB::transaction(function () use ($employee, $data, $actor, &$changes) {
+        DB::transaction(function () use ($employee, $data, $actor, $followEntra, &$changes) {
             $fill = [];
             if (array_key_exists('unit_id', $data)) {
                 $fill['department_id'] = $data['unit_id'];
@@ -207,8 +226,13 @@ class OrganisationController extends Controller
             if (array_key_exists('position_title', $data)) {
                 $fill['position_title'] = filled($data['position_title']) ? trim($data['position_title']) : null;
             }
-            if (array_key_exists('supervisor_id', $data)) {
+            // A supervisor chosen here stays until HR changes it; the Entra ID sync leaves it alone.
+            if (array_key_exists('supervisor_id', $data) && (string) ($data['supervisor_id'] ?: '') !== (string) ($employee->supervisor_id ?? '')) {
                 $fill['supervisor_id'] = $data['supervisor_id'] ?: null;
+                $fill['supervisor_source'] = 'manual';
+            }
+            if ($followEntra && $employee->supervisor_source !== 'entra') {
+                $fill['supervisor_source'] = 'entra';
             }
             $employee->fill($fill);
             $changes = array_keys($employee->getDirty());
@@ -220,6 +244,11 @@ class OrganisationController extends Controller
                 $changes[] = 'schedule';
             }
         });
+        if ($followEntra) {
+            // Take the manager from Entra ID now; if Graph is not reachable the next sync does it.
+            app(EntraDirectorySync::class)->followManager($employee->fresh());
+            $changes[] = 'supervisor_source';
+        }
         if ($changes) {
             Audit::record(Audit::actorFor($actor), 'org.placement_updated', 'employee:'.$employee->employee_id, [
                 'changed' => array_values(array_unique($changes)),
@@ -233,13 +262,15 @@ class OrganisationController extends Controller
 
     /**
      * From $from on, the person works $scheduleId (null: their unit's schedule). Earlier
-     * assignments end the day before; ones that would only start on or after $from are dropped.
+     * assignments end the day before; ones that would only start on or after $from are replaced.
      */
     private function assignSchedule(string $employeeId, ?int $scheduleId, string $from, int $userId): void
     {
         $dayBefore = Carbon::parse($from)->subDay()->toDateString();
-        DB::table('shift_assignments')->where('employee_id', $employeeId)->where('effective_from', '>=', $from)->delete();
-        DB::table('shift_assignments')->where('employee_id', $employeeId)
+        // Plans that would only start on or after $from are replaced: marked deleted, kept for history.
+        DB::table('shift_assignments')->whereNull('deleted_at')->where('employee_id', $employeeId)->where('effective_from', '>=', $from)
+            ->update(['deleted_at' => now()->format('Y-m-d H:i:s.v'), 'deleted_by' => $userId]);
+        DB::table('shift_assignments')->whereNull('deleted_at')->where('employee_id', $employeeId)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $from))
             ->update(['effective_to' => $dayBefore]);
         if ($scheduleId) {

@@ -21,7 +21,7 @@ class ScheduleController extends Controller
         $year = (int) ($request->validate(['year' => 'nullable|integer|min:2000|max:2100'])['year']
             ?? Carbon::now(config('attendance.timezone'))->year);
         $today = Carbon::now(config('attendance.timezone'))->toDateString();
-        $people = DB::table('shift_assignments')->where('effective_from', '<=', $today)
+        $people = DB::table('shift_assignments')->whereNull('deleted_at')->where('effective_from', '<=', $today)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $today))
             ->select('shift_id', DB::raw('count(*) as n'))->groupBy('shift_id')->pluck('n', 'shift_id');
         $units = Department::whereNotNull('shift_id')->select('shift_id', DB::raw('count(*) as n'))->groupBy('shift_id')->pluck('n', 'shift_id');
@@ -110,7 +110,8 @@ class ScheduleController extends Controller
         $holiday = PublicHoliday::findOrFail($id);
         Audit::record(Audit::actorFor($request->user()), 'holiday.removed', 'holiday:'.$holiday->id,
             ['date' => $holiday->holiday_date->toDateString(), 'name' => $holiday->name, 'province' => $holiday->province]);
-        $holiday->delete();
+        $holiday->forceFill(['deleted_by' => $request->user()->id])->save();
+        $holiday->delete(); // soft: Administration → Deleted items restores it
 
         return response()->noContent();
     }
@@ -120,7 +121,7 @@ class ScheduleController extends Controller
         $today = Carbon::now(config('attendance.timezone'))->toDateString();
 
         return Department::where('shift_id', $schedule->id)->where('active', true)->exists()
-            || DB::table('shift_assignments')->where('shift_id', $schedule->id)
+            || DB::table('shift_assignments')->whereNull('deleted_at')->where('shift_id', $schedule->id)
                 ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $today))->exists();
     }
 

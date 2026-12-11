@@ -41,7 +41,7 @@ class DatabaseSeeder extends Seeder
 
         $department = Department::where('name', 'Information Systems')->first();
         $accounts = [
-            ['admin', 'Super Administrator', \App\Support\Modules::LOCKED_ROLE, null, null, config('attendance.seed.admin_password')],
+            ['admin', 'Administrator', \App\Support\Modules::LOCKED_ROLE, null, null, config('attendance.seed.admin_password')],
             ['officer1', 'Example Officer One', 'officer', 'SIG-TEST-001', null, config('attendance.seed.demo_password')],
             ['supervisor1', 'Example Supervisor', 'supervisor', null, $department?->id, config('attendance.seed.demo_password')],
             ['hr1', 'Example HR Officer', 'hr', null, null, config('attendance.seed.demo_password')],

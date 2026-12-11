@@ -15,6 +15,7 @@ Test data is synthetic and kept between runs: role test_payroll_clerk, account
 test-pc-clerk. Payroll runs labelled "TEST …" are removed at the start and the end.
 Run test-org-schedules.py and test-leave.py first (they create the SIG-ORGT and SIG-LVT staff).
 """
+import datetime
 import importlib.util
 import json
 
@@ -25,7 +26,10 @@ t = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(t)
 check, Portal, ENV = t.check, t.Portal, t.ENV
 PASSWORD = ENV['ATTENDANCE_DEMO_PASSWORD']
-PERIOD = ('2026-11-30', '2026-12-11')
+# The pay period ends today (Solomon Islands time), so the clock-ins test-attendance.py just
+# made fall inside it; it must have ended (today counts) and be at most 62 days.
+_today = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=11)).date()
+PERIOD = ((_today - datetime.timedelta(days=11)).isoformat(), _today.isoformat())
 
 
 def main():
@@ -125,8 +129,9 @@ def main():
     admin_me = next(u for u in users['users'] if u['username'] == 'admin')
     status, out = admin.call('PUT', f'/users/{admin_me["id"]}', {'display_name': admin_me['display_name'], 'role': 'auditor'})
     check('nobody changes their own role (409)', status == 409, f'{status} {out}')
-    status, out = admin.call('PUT', f'/users/{clerk_user["id"]}', {'display_name': 'Test Payroll Clerk', 'role': 'supervisor'})
-    check('a team role needs a unit (422)', status == 422, f'{status} {out}')
+    # (Supervisors may have no unit: they then see only the people who report to them.)
+    status, out = admin.call('PUT', f'/users/{clerk_user["id"]}', {'display_name': 'Test Payroll Clerk', 'role': 'hr'})
+    check('an organisation role needs a unit (422)', status == 422, f'{status} {out}')
     status, out = admin.call('PUT', f'/users/{clerk_user["id"]}', {'display_name': 'Test Payroll Clerk', 'role': 'auditor'})
     check('admin changes an account role', status == 200 and 'role' in out.get('changed', []), f'{status} {out}')
     status, _ = clerk.call('GET', '/payroll/runs')
@@ -160,6 +165,18 @@ def main():
     if inactive:
         rows.append(f'{inactive["employee_id"]},{inactive["display_name"]},X,1.00,0')
     csv = '\n'.join(rows) + '\n'
+    # A weekday clock-in in the pay period for SIG-TEST-001 (HR records it by hand; the kiosk
+    # clock-ins of test-attendance.py may fall on a weekend).
+    day = datetime.date.fromisoformat(PERIOD[1]) - datetime.timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= datetime.timedelta(days=1)
+    finance_hr = Portal('hr1', PASSWORD)  # SIG-TEST-001 is in Finance (Information Systems)
+    status, ref = finance_hr.call('GET', '/reference')
+    site = (ref.get('sites') or [{}])[0].get('id')
+    for kind, time in (('IN', '08:00'), ('OUT', '16:30')):
+        status, out = finance_hr.call('POST', '/manual-events', {'employee_id': 'SIG-TEST-001', 'event_type': kind, 'occurred_at': f'{day}T{time}',
+                                                        'site_id': site, 'reason': 'TEST payroll check: a weekday at work'})
+        check(f'weekday clock-{kind.lower()} recorded for SIG-TEST-001', status in (201, 200, 409), f'{status} {out}')
     upload = {'label': 'TEST pay period', 'period_from': PERIOD[0], 'period_to': PERIOD[1], 'file_name': 'test.csv', 'csv': csv}
     status, out = hr.call('POST', '/payroll/runs', {**upload, 'period_to': '2099-01-01'})
     check('a pay period that has not ended is refused (422)', status == 422, f'{status} {out}')

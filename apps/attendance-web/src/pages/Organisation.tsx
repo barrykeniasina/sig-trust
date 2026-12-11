@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Building2, ChevronRight, Landmark, Plus, Users } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, Landmark, Plus, Search, UserPlus, Users } from 'lucide-react';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 import { useAuth } from '../auth';
@@ -17,6 +17,7 @@ interface Unit {
   active: boolean;
   staff: number;
   supervisors: string[];
+  hr: { id: number; display_name: string; username: string; role: string; active: boolean }[];
 }
 
 interface StaffMember {
@@ -28,6 +29,8 @@ interface StaffMember {
   unit_id: number | null;
   unit_from_source: boolean;
   supervisor: { employee_id: string; display_name: string } | null;
+  supervisor_source: 'entra' | 'manual' | null;
+  entra_linked: boolean;
   schedule: { id: number; name: string } | null;
   schedule_source: 'own' | 'unit' | 'default';
   schedule_from: string | null;
@@ -52,9 +55,16 @@ const emptyUnit = (parent: Unit | null): UnitForm => ({
 export default function Organisation() {
   const { may, user } = useAuth();
   const canCreate = may('organisation', 'create');
-  // Ministries (top-level units): super administrator only. HR and administrators work
-  // within the ministry or division assigned to them.
+  // Ministries (top-level units): the Administrator (full access) only. HR officers and
+  // ministry administrators work within the ministry, division or unit assigned to them.
   const everyone = user?.scope === 'all';
+  // The Administrator creates the HR officers of each ministry, division and unit.
+  const canAddHr = everyone && may('users', 'create');
+  const [addingHr, setAddingHr] = useState(false);
+  // The tree starts closed: only the top level (for HR: their own ministry or division, opened
+  // one level). Units open with the arrow or when chosen; typing in the search box shows matches.
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [filter, setFilter] = useState('');
   const [unplaced, setUnplaced] = useState(0);
   const canUpdate = may('organisation', 'update');
   const [units, setUnits] = useState<Unit[]>([]);
@@ -71,8 +81,12 @@ export default function Organisation() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api<{ units: Unit[]; schedules: Schedule[]; provinces: string[]; unplaced: number }>('/org');
+      const result = await api<{ units: Unit[]; schedules: Schedule[]; provinces: string[]; unplaced: number; roots: number[] | null }>('/org');
       setUnits(result.units);
+      if (result.roots) {
+        const roots = result.roots;
+        setExpanded((open) => (open.size ? open : new Set(roots)));
+      }
       setUnplaced(result.unplaced);
       setSchedules(result.schedules);
       setProvinces(result.provinces);
@@ -97,9 +111,51 @@ export default function Organisation() {
   }, [load]);
   useEffect(() => {
     loadStaff(selected);
+    setAddingHr(false);
   }, [selected, loadStaff]);
 
   const tree = useMemo(() => treeOrder(units), [units]);
+  const hasChildren = useMemo(() => new Set(units.map((u) => u.parent_id).filter((id): id is number => id !== null)), [units]);
+  // With a search: the matching units and the units above them, all open.
+  const matches = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return null;
+    const show = new Set<number>();
+    for (const u of units) {
+      if (u.name.toLowerCase().includes(q) || (u.code ?? '').toLowerCase().includes(q)) {
+        for (let cur: Unit | undefined = u; cur && !show.has(cur.id); cur = units.find((x) => x.id === cur!.parent_id)) show.add(cur.id);
+      }
+    }
+    return show;
+  }, [filter, units]);
+  const visible = useMemo(() => {
+    if (matches) return tree.filter((u) => matches.has(u.id));
+    const out: typeof tree = [];
+    let closedBelow: number | null = null; // depth under which units are hidden
+    for (const u of tree) {
+      if (closedBelow !== null && u.depth > closedBelow) continue;
+      closedBelow = null;
+      out.push(u);
+      if (hasChildren.has(u.id) && !expanded.has(u.id)) closedBelow = u.depth;
+    }
+    return out;
+  }, [tree, matches, expanded, hasChildren]);
+  const toggle = (id: number) =>
+    setExpanded((open) => {
+      const next = new Set(open);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  // Choosing a unit opens it and every unit above it.
+  useEffect(() => {
+    if (selected === null || selected === NO_UNIT) return;
+    setExpanded((open) => {
+      const next = new Set(open);
+      for (let cur = units.find((x) => x.id === selected); cur; cur = units.find((x) => x.id === cur!.parent_id)) next.add(cur.id);
+      return next.size === open.size ? open : next;
+    });
+  }, [selected, units]);
   const unit = units.find((u) => u.id === selected) ?? null;
   const scheduleName = (id: number | null) => schedules.find((s) => s.id === id)?.name;
   const inheritedSchedule = (u: Unit | null): string | undefined => {
@@ -181,11 +237,35 @@ export default function Organisation() {
               </button>
             )}
           </h2>
+          {units.length > 8 && (
+            <div className="tree-tools">
+              <label className="tree-search">
+                <Search size={14} aria-hidden />
+                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a unit" aria-label="Find a unit" />
+              </label>
+              {!matches && (
+                <span className="tree-links">
+                  <button type="button" className="link" onClick={() => setExpanded(new Set(hasChildren))}>Open all</button>
+                  {' · '}
+                  <button type="button" className="link" onClick={() => setExpanded(new Set())}>Close all</button>
+                </span>
+              )}
+            </div>
+          )}
           <ul className="tree" role="tree">
-            {tree.map((u) => {
+            {matches && visible.length === 0 && <li className="muted tree-none">No unit matches “{filter.trim()}”.</li>}
+            {visible.map((u) => {
               const Icon = KIND_ICON[u.kind];
+              const open = matches !== null || expanded.has(u.id);
               return (
-                <li key={u.id} role="treeitem" aria-selected={u.id === selected} style={{ paddingLeft: `${u.depth * 18}px` }}>
+                <li key={u.id} role="treeitem" aria-selected={u.id === selected} aria-expanded={hasChildren.has(u.id) ? open : undefined} className="tree-row" style={{ paddingLeft: `${u.depth * 18}px` }}>
+                  {hasChildren.has(u.id) ? (
+                    <button type="button" className="tree-toggle" onClick={() => toggle(u.id)} disabled={matches !== null} aria-label={open ? `Close ${u.name}` : `Open ${u.name}`}>
+                      {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                    </button>
+                  ) : (
+                    <span className="tree-toggle" aria-hidden />
+                  )}
                   <button type="button" className={`tree-item${u.id === selected ? ' is-selected' : ''}${u.active ? '' : ' is-inactive'}`} onClick={() => { setSelected(u.id); setEditing(null); setPlacing(null); }}>
                     <Icon size={15} aria-hidden />
                     <span className="tree-name">{u.name}</span>
@@ -195,7 +275,8 @@ export default function Organisation() {
               );
             })}
             {(everyone || user?.scope === 'organisation') && (
-              <li role="treeitem" aria-selected={selected === NO_UNIT}>
+              <li role="treeitem" aria-selected={selected === NO_UNIT} className="tree-row">
+                <span className="tree-toggle" aria-hidden />
                 <button type="button" className={`tree-item is-muted${selected === NO_UNIT ? ' is-selected' : ''}`} onClick={() => { setSelected(NO_UNIT); setEditing(null); setPlacing(null); }}>
                   <Users size={15} aria-hidden />
                   <span className="tree-name">New staff, not placed</span>
@@ -205,7 +286,7 @@ export default function Organisation() {
             )}
           </ul>
           {tree.length === 0 && (
-            <p className="empty">{everyone ? 'No units yet.' : 'No ministry or division is assigned to your account yet. Ask the super administrator.'}</p>
+            <p className="empty">{everyone ? 'No units yet.' : 'No ministry or division is assigned to your account yet. Ask the Administrator.'}</p>
           )}
         </section>
 
@@ -322,7 +403,38 @@ export default function Organisation() {
                   <dt>Supervisor accounts</dt>
                   <dd>{unit.supervisors.length ? unit.supervisors.join(', ') : '—'}</dd>
                 </div>
+                <div>
+                  <dt>HR officers</dt>
+                  <dd>
+                    {unit.hr.length
+                      ? unit.hr.map((h, i) => (
+                          <span key={h.id}>
+                            {i > 0 && ', '}
+                            {h.display_name}
+                            {h.role !== 'HR officer' && <small className="muted"> ({h.role})</small>}
+                            {!h.active && <small className="muted"> (disabled)</small>}
+                          </span>
+                        ))
+                      : '—'}
+                    {canAddHr && unit.active && !addingHr && (
+                      <button type="button" className="small secondary" style={{ marginLeft: 8 }} onClick={() => setAddingHr(true)}>
+                        <UserPlus size={14} aria-hidden /> Add HR officer
+                      </button>
+                    )}
+                  </dd>
+                </div>
               </dl>
+              {addingHr && (
+                <AddHrOfficer
+                  unit={unit}
+                  onCancel={() => setAddingHr(false)}
+                  onSaved={(message) => {
+                    setAddingHr(false);
+                    setDone(message);
+                    load();
+                  }}
+                />
+              )}
             </section>
           )}
 
@@ -371,7 +483,10 @@ export default function Organisation() {
                             <small>{p.employee_id}</small>
                           </td>
                           <td>{p.position_title ?? <span className="muted">—</span>}</td>
-                          <td>{p.supervisor?.display_name ?? <span className="muted">—</span>}</td>
+                          <td>
+                            {p.supervisor?.display_name ?? <span className="muted">—</span>}
+                            {p.supervisor_source === 'entra' && <small className="muted"> (Entra ID)</small>}
+                          </td>
                           <td>
                             {p.schedule?.name ?? '—'}
                             <br />
@@ -422,22 +537,26 @@ function Placement({
     unit_id: person.unit_id ? String(person.unit_id) : '',
     position_title: person.position_title ?? '',
     supervisor_id: person.supervisor?.employee_id ?? '',
+    // Linked to Entra ID and not chosen by HR: the supervisor is their Entra manager.
+    follow_entra: person.entra_linked && person.supervisor_source !== 'manual',
     schedule_id: person.schedule_source === 'own' && person.schedule ? String(person.schedule.id) : '',
     effective_from: localToday(),
   });
   const [error, setError] = useState('');
   const originalSchedule = person.schedule_source === 'own' && person.schedule ? String(person.schedule.id) : '';
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: Exclude<keyof typeof form, 'follow_entra'>) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
   // Units from the HR registry or Entra ID are changed there, except for new staff who have none yet.
   const unitEditable = !person.unit_from_source || person.unit_id === null;
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setError('');
-    const body: Record<string, unknown> = {
-      position_title: form.position_title || null,
-      supervisor_id: form.supervisor_id || null,
-    };
+    const body: Record<string, unknown> = { position_title: form.position_title || null };
+    if (form.follow_entra) {
+      if (person.supervisor_source !== 'entra') body.supervisor_from_entra = true;
+    } else {
+      body.supervisor_id = form.supervisor_id || null;
+    }
     if (unitEditable) body.unit_id = form.unit_id ? Number(form.unit_id) : null;
     if (form.schedule_id !== originalSchedule) {
       body.schedule_id = form.schedule_id ? Number(form.schedule_id) : null;
@@ -478,7 +597,7 @@ function Placement({
       </label>
       <label>
         Supervisor
-        <select value={form.supervisor_id} onChange={set('supervisor_id')}>
+        <select value={form.supervisor_id} onChange={set('supervisor_id')} disabled={form.follow_entra}>
           <option value="">— None —</option>
           {people
             .filter((p) => p.employee_id !== person.employee_id && p.employment_status === 'active')
@@ -488,7 +607,14 @@ function Placement({
               </option>
             ))}
         </select>
+        {person.entra_linked && !form.follow_entra && <small className="hint">Chosen by HR: the Entra ID sync leaves it as it is.</small>}
       </label>
+      {person.entra_linked && (
+        <label className="checkbox">
+          <input type="checkbox" checked={form.follow_entra} onChange={(e) => setForm({ ...form, follow_entra: e.target.checked })} />
+          Supervisor is their manager in Microsoft Entra ID (kept up to date by the sync)
+        </label>
+      )}
       <label>
         Work schedule
         <select value={form.schedule_id} onChange={set('schedule_id')}>
@@ -511,6 +637,91 @@ function Placement({
       <div className="wide actions">
         <button type="submit" className="primary">
           Save
+        </button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** The Administrator creates an HR officer (or ministry administrator) for a ministry, division or unit. */
+function AddHrOfficer({ unit, onCancel, onSaved }: { unit: Unit; onCancel: () => void; onSaved: (message: string) => void }) {
+  const [form, setForm] = useState({ display_name: '', sign_in: 'entra', username: '', password: '', role: 'hr' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const microsoft = form.sign_in === 'entra';
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await api('/users', {
+        method: 'POST',
+        body: {
+          display_name: form.display_name.trim(),
+          sign_in: form.sign_in,
+          username: form.username.trim(),
+          role: form.role,
+          department_id: unit.id,
+          ...(microsoft ? {} : { password: form.password }),
+        },
+      });
+      onSaved(`${form.display_name.trim()} is now ${form.role === 'hr' ? 'an HR officer' : 'a ministry administrator'} for ${unit.name}.`);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form-grid" onSubmit={save} style={{ marginTop: 12 }}>
+      <h3>Add HR officer for {unit.name}</h3>
+      <p className="muted">They will see and manage the staff of {unit.name} and every unit below it.</p>
+      <Notice kind="error">{error}</Notice>
+      <label>
+        Full name
+        <input value={form.display_name} onChange={set('display_name')} required maxLength={200} />
+      </label>
+      <label>
+        Position
+        <select value={form.role} onChange={set('role')}>
+          <option value="hr">HR officer</option>
+          <option value="admin">Ministry administrator (units, people and officer accounts; no leave decisions)</option>
+        </select>
+      </label>
+      <label>
+        Sign-in
+        <select value={form.sign_in} onChange={set('sign_in')}>
+          <option value="entra">Microsoft account</option>
+          <option value="local">Username and password</option>
+        </select>
+      </label>
+      <label>
+        {microsoft ? 'Microsoft username' : 'Username'}
+        <input
+          value={form.username}
+          onChange={set('username')}
+          required
+          maxLength={100}
+          type={microsoft ? 'email' : 'text'}
+          placeholder={microsoft ? 'name@mof.gov.sb' : 'e.g. hr-moft'}
+          autoComplete="off"
+        />
+      </label>
+      {!microsoft && (
+        <label>
+          Password (at least 12 characters)
+          <input type="password" value={form.password} onChange={set('password')} required minLength={12} maxLength={200} autoComplete="new-password" />
+        </label>
+      )}
+      <div className="actions">
+        <button type="submit" className="primary" disabled={busy}>
+          Create account
         </button>
         <button type="button" className="secondary" onClick={onCancel}>
           Cancel

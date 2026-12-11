@@ -92,7 +92,7 @@ export default function Schedules() {
   }
 
   async function removeHoliday(h: Holiday) {
-    if (!window.confirm(`Remove ${h.name} (${h.date}) from the holiday list?`)) return;
+    if (!window.confirm(`Remove ${h.name} (${h.date}) from the holiday list? (It can be restored from Deleted items.)`)) return;
     setError('');
     try {
       await api(`/holidays/${h.id}`, { method: 'DELETE' });

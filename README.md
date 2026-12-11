@@ -76,13 +76,19 @@ python3 scripts/test-permissions-payroll.py  # roles, module permissions, payrol
 ```
 
 Roles and permissions (Administration → Roles; C = create, R = read, U = update, D = delete).
-HR and administrators work within the ministry, division or unit assigned to their account
-(and everything below it). Only the super administrator sees everything, keeps the
-system-wide settings and assigns HR and administrators to their ministry or division. New
+The **Administrator** (the `admin` account; role code `super_admin`) has full access: everything
+HR does, in every ministry, plus the system-wide settings. The Administrator creates the HR
+officers of each ministry, division and unit (Organisation → choose the unit → **Add HR
+officer**). HR officers and ministry administrators work within the ministry, division or
+unit assigned to their account (and everything below it). New
 staff with no unit appear under Organisation → "New staff, not placed"; HR places them in a
 unit of their organisation, and from then on only that organisation sees them.
 
-| Module | Officer (own) | Supervisor (team) | HR (organisation) | Administrator (organisation) | Super administrator (all) | Auditor (all) |
+Nothing is deleted for good except purged photos: removed holidays, payroll lists and roles
+go to Administration → **Deleted items** and can be restored; people, accounts, cards, leave
+and units are marked removed, disabled, cancelled or inactive.
+
+| Module | Officer (own) | Supervisor (team) | HR officer (organisation) | Ministry administrator (organisation) | Administrator (all) | Auditor (all) |
 | --- | --- | --- | --- | --- | --- | --- |
 | My attendance and leave | CR | CR | CR | CR | CR | CR |
 | Reports | | R | R | R | R | R |
@@ -91,11 +97,11 @@ unit of their organisation, and from then on only that organisation sees them.
 | Leave administration (HR step, balances) | | | CRUD | R | CRUD | R |
 | People | | | CRUD | CRUD | CRUD | |
 | Registrations | | | RU | RU | RU | |
-| Organisation (ministries: super administrator only) | | | CRU | CRU | CRU | |
+| Organisation (ministries: Administrator only) | | | CRU | CRU | CRU | |
 | Schedules, holidays and leave types | | | R | R | CRUD | |
 | Payroll headcount check | | | CRUD | R | CRUD | R |
 | Kiosks and sites | | | | | CRU | |
-| Accounts (administrators: officer and supervisor accounts only) | | | | CRU | CRU | |
+| Accounts (ministry administrators: officer and supervisor accounts only) | | | | CRU | CRU | |
 | Roles | | | | | CRUD | |
 | Audit log | | | | | R | R |
 

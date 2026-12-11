@@ -17,7 +17,7 @@ class Employee extends Model
     protected $dateFormat = 'Y-m-d H:i:s.v';
 
     protected $fillable = ['employee_id', 'hr_reference', 'display_name', 'department_id', 'employment_status',
-        'source', 'email', 'entra_object_id', 'organisation', 'division', 'position_title', 'supervisor_id'];
+        'source', 'email', 'entra_object_id', 'organisation', 'division', 'position_title', 'supervisor_id', 'supervisor_source'];
 
     protected function casts(): array
     {

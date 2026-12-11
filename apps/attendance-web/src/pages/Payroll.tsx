@@ -97,7 +97,7 @@ export default function Payroll() {
   }, [selected, loadResult]);
 
   async function remove(run: Run) {
-    if (!window.confirm(`Remove the payroll list "${run.label}" and its results?`)) return;
+    if (!window.confirm(`Remove the payroll list "${run.label}" and its results? (It can be restored from Deleted items.)`)) return;
     try {
       await api(`/payroll/runs/${run.id}`, { method: 'DELETE' });
       setSelected(null);

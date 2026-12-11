@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Scale, ScrollText, Settings, ShieldCheck, X, type LucideIcon,
+  Scale, ScrollText, Settings, ShieldCheck, Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -21,6 +21,7 @@ import Roles from './pages/Roles';
 import Organisation from './pages/Organisation';
 import Schedules from './pages/Schedules';
 import Register from './pages/Register';
+import Deleted from './pages/Deleted';
 import { LOGO_URL } from './branding';
 
 type Item = { to: string; label: string; short?: string; icon: LucideIcon; show: (u: User) => boolean };
@@ -57,6 +58,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/admin', label: 'Kiosks & accounts', short: 'Admin', icon: Settings, show: (u) => may(u, 'devices') || may(u, 'users') },
       { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
+      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') },
     ],
   },
 ];
@@ -130,6 +132,7 @@ function Portal() {
           <Route path="/admin" element={<Guard show={showFor('/admin')}><Admin /></Guard>} />
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
+          <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </Shell>

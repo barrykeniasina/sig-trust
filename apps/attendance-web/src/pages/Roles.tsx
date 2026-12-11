@@ -31,7 +31,7 @@ const SCOPE_LABEL: Record<Scope, string> = {
   own: 'Own records only',
   team: 'Their unit, units below it, and people who report to them',
   organisation: 'Their ministry, division or unit and everything below it',
-  all: 'Everyone (super administrator, auditor)',
+  all: 'Everyone (Administrator, auditor)',
 };
 
 /** Roles: each one's scope and Create / Read / Update / Delete for every module. */
@@ -127,7 +127,7 @@ export default function Roles() {
   }
 
   async function remove() {
-    if (!draft || !window.confirm(`Remove the role ${draft.name}?`)) return;
+    if (!draft || !window.confirm(`Remove the role ${draft.name}? (It can be restored from Deleted items.)`)) return;
     try {
       await api(`/roles/${draft.id}`, { method: 'DELETE' });
       setDone(`${draft.name} removed.`);
@@ -307,7 +307,7 @@ export default function Roles() {
                                       onChange={() => toggle(m.key, a.key)}
                                       aria-label={`${draft.name}: ${a.label} — ${m.actions[a.key]}`}
                                     />
-                                    {isLocked(m.key, a.key) && <Lock size={11} aria-label="always on for the super administrator" />}
+                                    {isLocked(m.key, a.key) && <Lock size={11} aria-label="always on for the Administrator" />}
                                   </label>
                                 ) : (
                                   <span className="muted" aria-label="does not apply">

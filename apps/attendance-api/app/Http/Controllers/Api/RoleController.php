@@ -46,11 +46,11 @@ class RoleController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'code' => ['required', 'string', 'max:20', 'regex:/^[a-z][a-z0-9_]*$/', 'unique:roles,code'],
-            'name' => 'required|string|max:100|unique:roles,name',
+            'code' => ['required', 'string', 'max:20', 'regex:/^[a-z][a-z0-9_]*$/', Rule::unique('roles', 'code')], // also deleted roles: codes are never reused
+            'name' => ['required', 'string', 'max:100', Rule::unique('roles', 'name')->whereNull('deleted_at')],
             'description' => 'nullable|string|max:300',
             'scope' => ['required', Rule::in(Modules::SCOPES)],
-            'copy_from' => 'nullable|integer|exists:roles,id',
+            'copy_from' => ['nullable', 'integer', Rule::exists('roles', 'id')->whereNull('deleted_at')],
         ]);
         $role = DB::transaction(function () use ($data) {
             $role = Role::create(['code' => $data['code'], 'name' => trim($data['name']), 'description' => $data['description'] ?? null,
@@ -71,7 +71,7 @@ class RoleController extends Controller
     {
         $role = Role::with('permissions')->findOrFail($id);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100', Rule::unique('roles', 'name')->ignore($role->id)],
+            'name' => ['required', 'string', 'max:100', Rule::unique('roles', 'name')->ignore($role->id)->whereNull('deleted_at')],
             'description' => 'nullable|string|max:300',
             'scope' => ['required', Rule::in(Modules::SCOPES)],
             'grants' => 'present|array',
@@ -127,7 +127,8 @@ class RoleController extends Controller
         if (User::where('role', $role->code)->exists()) {
             return response()->json(['error' => 'ROLE_IN_USE'], 409);
         }
-        $role->delete();
+        $role->forceFill(['deleted_by' => $request->user()->id])->save();
+        $role->delete(); // soft: Administration → Deleted items restores it
         Audit::record(Audit::actorFor($request->user()), 'role.removed', 'role:'.$role->code);
 
         return response()->noContent();

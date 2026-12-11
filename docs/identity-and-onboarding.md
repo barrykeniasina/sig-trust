@@ -97,6 +97,7 @@ ENTRA_REDIRECT_URI=https://trust-attendance.support-si.quest/attendance/api/v1/a
 ENTRA_SYNC_GROUP_ID=<group object ID>        # optional, recommended
 ENTRA_EMPLOYEE_ID_ATTRIBUTE=employeeId
 ENTRA_AUTO_PROVISION=true
+ENTRA_MANAGERS_SUPERVISE=true
 ```
 
 After a restart the sign-in page shows **Sign in with Microsoft**.
@@ -108,12 +109,29 @@ After a restart the sign-in page shows **Sign in with Microsoft**.
   by Entra object ID; otherwise an account whose username equals the Microsoft username
   is linked (administrators can pre-create HR, supervisor or admin accounts this way:
   Administration → Add account → Sign-in: Microsoft); otherwise, for an employee, an
-  officer account is created (`ENTRA_AUTO_PROVISION`). MFA and conditional access are
+  officer account is created (`ENTRA_AUTO_PROVISION`), or a supervisor account when
+  people already report to them in Entra ID. Someone who left or is disabled in Entra ID
+  cannot sign in with Microsoft, whatever their role. MFA and conditional access are
   enforced by Entra ID.
 - **Directory sync**: People & credentials → **Sync employees from Entra ID**, or
   `docker exec sig-digital-trust-attendance-api-1 php artisan sig:entra-sync` (schedule it,
   e.g. hourly). The directory is read fully before anything changes, so a Graph failure
   part-way removes nobody. Disabled accounts become `inactive`.
+- **Supervisors from Entra ID**: the sync reads each person's `manager` (Graph batch
+  requests, 20 people each; the same `User.Read.All` permission) and makes that manager
+  their supervisor. Rules:
+  - A supervisor HR chose in the app (Organisation → person) is kept; the sync leaves it
+    alone. HR hands it back with **Supervisor is their manager in Microsoft Entra ID**.
+    Supervisors chosen before this feature count as chosen by HR.
+  - A manager who is not an employee here (outside the sync group, or without an
+    employee number) leaves the person without a supervisor.
+  - A manager chain that would come back round is refused and written to the audit
+    trail (`entra.conflict`).
+  - With `ENTRA_MANAGERS_SUPERVISE=true` (default), active officer accounts of people
+    who now have reports become supervisor accounts, so they can approve leave. Other
+    roles are never changed. A supervisor account may have no unit: it then sees only
+    the people who report to it.
+  - Supervisors are also taken on a person's first Microsoft sign-in.
 - Sessions use `SameSite=Lax` so the session survives the redirect back from Microsoft;
   writes still need the `X-XSRF-TOKEN` header.
 

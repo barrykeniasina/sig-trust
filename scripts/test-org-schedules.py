@@ -98,6 +98,11 @@ def main():
     ministry = t.test_ministry(admin)
     check('HR sees only their ministry and the units below it', {u['id'] for u in units} >= {ministry}
           and all(u['name'].startswith('TEST ') for u in units) and body.get('roots') == [ministry], [u['name'] for u in units][:5])
+    top = next((u for u in units if u['id'] == ministry), {})
+    check('each unit lists its HR officers (created by the Administrator)',
+          any(h['username'] == 'test-hr-mot' and h['role'] == 'HR officer' for h in top.get('hr', [])), top.get('hr'))
+    status, out = hr.call('POST', '/users', {'username': 'test-hr-made-hr', 'display_name': 'x', 'role': 'hr', 'department_id': ministry, 'password': 'x' * 16})
+    check('HR officers cannot create HR officers (403)', status == 403, f'{status} {out}')
     division = ensure_unit(hr, units, DIVISION, {'kind': 'division', 'parent_id': ministry, 'province': None})
     unit = ensure_unit(hr, units, UNIT, {'kind': 'unit', 'parent_id': division, 'schedule_id': night})
     status, out = hr.call('POST', '/org/units', {'name': 'TEST HR ministry', 'kind': 'ministry', 'parent_id': None})
@@ -136,6 +141,17 @@ def main():
     check('supervisor chains cannot loop (422)', status == 422 and out.get('error') == 'SUPERVISOR_LOOP', f'{status} {out}')
     status, out = hr.call('PUT', '/people/SIG-ORGT-001/placement', {'supervisor_id': 'SIG-ORGT-001'})
     check('nobody supervises themselves (422)', status == 422, f'{status} {out}')
+
+    # Supervisor source: chosen by HR is 'manual' (the Entra ID sync leaves it); people not in
+    # Entra ID cannot follow an Entra manager.
+    status, body = hr.call('GET', f'/org/staff?unit_id={unit}')
+    guard = next((p for p in body.get('staff', []) if p['employee_id'] == 'SIG-ORGT-001'), {})
+    check('supervisor chosen by HR is marked as chosen by HR', guard.get('supervisor_source') == 'manual' and guard.get('entra_linked') is False, guard)
+    status, out = hr.call('PUT', '/people/SIG-ORGT-001/placement', {'supervisor_from_entra': True})
+    check('only people in Entra ID follow an Entra manager (422)', status == 422 and out.get('error') == 'NOT_IN_ENTRA', f'{status} {out}')
+    status, out = hr.call('PUT', '/people/SIG-ORGT-001/placement', {'position_title': 'Night Security Officer', 'supervisor_id': 'SIG-ORGT-003'})
+    check('saving the same supervisor changes nothing', status == 200 and 'supervisor_id' not in out.get('changed', []), f'{status} {out}')
+
     status, out = hr.call('PUT', f'/org/units/{unit}', {'name': UNIT, 'kind': 'unit', 'parent_id': division, 'schedule_id': night, 'active': False})
     check('a unit with staff cannot be closed (409)', status == 409 and out.get('error') == 'UNIT_IN_USE', f'{status} {out}')
 
@@ -211,7 +227,11 @@ def main():
     seen = {e['employee_id'] for e in body['employees']}
     check('division supervisor sees staff in the division and the units below it', {'SIG-ORGT-001', 'SIG-ORGT-002'} <= seen, seen)
     check('division supervisor does not see the ministry above or other units', not {'SIG-ORGT-003', 'SIG-TEST-001'} & seen, seen)
-    leader = t.ensure_account(admin, 'test-orgsup-leader', {'display_name': 'Test Team Leader', 'role': 'supervisor', 'department_id': 1, 'employee_id': 'SIG-ORGT-003'})
+    # A supervisor account needs no unit: without one they see only the people who report to them.
+    leader = t.ensure_account(admin, 'test-orgsup-leader', {'display_name': 'Test Team Leader', 'role': 'supervisor', 'department_id': None, 'employee_id': 'SIG-ORGT-003'})
+    status, body = leader.call('GET', '/reference')
+    seen = {e['employee_id'] for e in body.get('employees', [])}
+    check('supervisor without a unit sees only their reports (and themselves)', 'SIG-ORGT-001' in seen and not seen - {'SIG-ORGT-001', 'SIG-ORGT-003'}, seen)
     status, days = report(leader, 'SIG-ORGT-001')
     check('a supervisor sees the people who report to them, wherever they are placed', status == 200 and days.get('2026-03-02'), status)
     status, days = report(leader, 'SIG-ORGT-002')

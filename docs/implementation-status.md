@@ -160,7 +160,17 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   work calendar, unit staff lists) go to SQL Server as one JSON parameter unpacked with
   OPENJSON (`whereInList`), so the 2100-parameter limit no longer applies. Checked with 3,076
   numbers.
-- [ ] Timesheet approval; acting supervisors; supervisor from Entra ID (`manager`).
+- [x] Supervisor from Entra ID (`manager`): set by the sync and on first sign-in, unless HR
+  chose one in the app; officer accounts of managers become supervisor accounts
+  (`ENTRA_MANAGERS_SUPERVISE`). Tested against a fake Graph (entra-selftest.php); not yet
+  against a real tenant.
+- [x] Soft delete: removing a public holiday, payroll staff list, custom role or planned
+  schedule change only marks it deleted (`deleted_at`, `deleted_by`); Administration →
+  **Deleted items** restores it (whoever may delete an item may restore it, within their
+  scope). Everything else was already kept (people removed, accounts disabled, cards and
+  leave cancelled, units inactive). Photos are purged for good on purpose. Role codes stay
+  unique for good; names and holiday dates can be reused. Test: `scripts/test-soft-delete.py`.
+- [ ] Timesheet approval; acting supervisors.
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).
 

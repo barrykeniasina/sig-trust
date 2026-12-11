@@ -191,6 +191,11 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:roles,update')->put('/roles/{id}', [RoleController::class, 'update'])->whereNumber('id');
         Route::middleware('perm:roles,delete')->delete('/roles/{id}', [RoleController::class, 'destroy'])->whereNumber('id');
 
+        // Deleted items (soft delete): whoever may delete an item may restore it (checked inside).
+        Route::get('/deleted', [\App\Http\Controllers\Api\DeletedController::class, 'index']);
+        Route::post('/deleted/{type}/{id}/restore', [\App\Http\Controllers\Api\DeletedController::class, 'restore'])
+            ->whereIn('type', ['holiday', 'payroll_run', 'role'])->whereNumber('id');
+
         // Audit trail
         Route::middleware('perm:audit,read')->get('/audit', [AdminController::class, 'audit']);
     });

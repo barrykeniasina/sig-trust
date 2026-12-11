@@ -131,6 +131,42 @@ class EntraClient
         }
     }
 
+    /**
+     * Each user's manager in Entra ID, 20 users per Graph batch request.
+     *
+     * @param  list<string>  $objectIds
+     * @return array<string, ?string> user object ID => manager object ID (null: no manager)
+     */
+    public function managers(array $objectIds): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($objectIds)), 20) as $chunk) {
+            $requests = array_map(fn ($id, $i) => ['id' => (string) $i, 'method' => 'GET', 'url' => "/users/$id/manager?\$select=id"],
+                $chunk, array_keys($chunk));
+            $response = $this->graph()->post('/$batch', ['requests' => $requests]);
+            if (! $response->ok()) {
+                throw new EntraException('GRAPH_UNAVAILABLE', 'manager batch HTTP '.$response->status());
+            }
+            foreach ($response->json('responses') ?? [] as $answer) {
+                $id = $chunk[(int) ($answer['id'] ?? -1)] ?? null;
+                $status = (int) ($answer['status'] ?? 0);
+                if ($id === null) {
+                    continue;
+                }
+                if ($status === 404) {
+                    $out[$id] = null;
+                } elseif ($status === 200 && is_string($answer['body']['id'] ?? null)) {
+                    $out[$id] = $answer['body']['id'];
+                } else {
+                    // A failed lookup must not clear anyone's supervisor: stop here.
+                    throw new EntraException('GRAPH_UNAVAILABLE', "manager of $id: HTTP $status");
+                }
+            }
+        }
+
+        return $out;
+    }
+
     public function employeeIdOf(array $graphUser): ?string
     {
         $value = data_get($graphUser, config('attendance.entra.employee_id_attribute'));

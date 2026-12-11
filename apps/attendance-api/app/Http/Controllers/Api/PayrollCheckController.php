@@ -24,7 +24,7 @@ class PayrollCheckController extends Controller
     {
         $units = $request->user()->unitIds();
 
-        return DB::table('payroll_runs')->when($units !== null, fn ($q) => $q->whereIn('payroll_runs.department_id', $units ?: [0]));
+        return DB::table('payroll_runs')->whereNull('payroll_runs.deleted_at')->when($units !== null, fn ($q) => $q->whereIn('payroll_runs.department_id', $units ?: [0]));
     }
 
     private function runOrFail(Request $request, int $id): object
@@ -129,7 +129,8 @@ class PayrollCheckController extends Controller
     public function destroy(Request $request, int $id)
     {
         $run = $this->runOrFail($request, $id);
-        DB::table('payroll_runs')->where('id', $id)->delete(); // lines go with it (cascade)
+        // Soft: the run and its lines stay, hidden (Administration → Deleted items restores it).
+        DB::table('payroll_runs')->where('id', $id)->update(['deleted_at' => now()->format('Y-m-d H:i:s.v'), 'deleted_by' => $request->user()->id]);
         Audit::record(Audit::actorFor($request->user()), 'payroll.removed', 'payroll-run:'.$id, ['lines' => (int) $run->line_count]);
 
         return response()->noContent();

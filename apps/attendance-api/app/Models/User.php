@@ -54,7 +54,7 @@ class User extends Authenticatable
         return $this->belongsTo(Employee::class, 'employee_id', 'employee_id');
     }
 
-    /** Employees whose records this user may see. null = everyone (super administrator, auditor). */
+    /** Employees whose records this user may see. null = everyone (Administrator, auditor). */
     public function visibleEmployeeIds(): ?array
     {
         return match ($this->scope()) {

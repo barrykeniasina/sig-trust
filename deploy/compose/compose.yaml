@@ -203,6 +203,7 @@ services:
       ENTRA_SYNC_GROUP_ID: ${ENTRA_SYNC_GROUP_ID:-}
       ENTRA_EMPLOYEE_ID_ATTRIBUTE: ${ENTRA_EMPLOYEE_ID_ATTRIBUTE:-employeeId}
       ENTRA_AUTO_PROVISION: ${ENTRA_AUTO_PROVISION:-true}
+      ENTRA_MANAGERS_SUPERVISE: ${ENTRA_MANAGERS_SUPERVISE:-true}
     volumes:
       - ../config/employees.csv:/config/employees.csv:ro
     networks: [default, face]

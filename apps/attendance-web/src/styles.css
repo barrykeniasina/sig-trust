@@ -382,6 +382,16 @@ td.reason { max-width: 22rem; }
 .push-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .tree-card { position: sticky; top: calc(var(--ax-header) + 16px); max-height: calc(100vh - var(--ax-header) - 32px); overflow-y: auto; }
 .tree { list-style: none; margin: 0; padding: 0; }
+.tree-row { display: flex; align-items: center; gap: 2px; }
+.tree-row > .tree-item { flex: 1; min-width: 0; }
+.tree-toggle { flex: 0 0 22px; width: 22px; height: 22px; padding: 0; display: inline-grid; place-items: center; background: transparent; border: 0; border-radius: var(--ax-radius); color: var(--ax-text-subtle); cursor: pointer; }
+button.tree-toggle:hover:not(:disabled) { background: var(--ax-surface-sunken); color: var(--ax-text); }
+button.tree-toggle:disabled { cursor: default; opacity: 0.6; }
+.tree-tools { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.tree-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius); padding: 0 8px; background: var(--ax-surface); color: var(--ax-text-subtle); }
+.tree-search input { border: 0; outline: 0; padding: 6px 0; flex: 1; min-width: 0; background: transparent; box-shadow: none; }
+.tree-links { font-size: 12px; color: var(--ax-text-muted); }
+.tree-none { padding: 6px 4px; font-size: 13px; }
 .tree-item {
   width: 100%; justify-content: flex-start; gap: 8px; min-height: 32px; padding: 0 8px; margin: 1px 0;
   border: 1px solid transparent; box-shadow: none; background: transparent; font-weight: 500; color: var(--ax-text-body); text-align: left;
@@ -449,7 +459,7 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .token { display: block; word-break: break-all; font-size: 13px; padding: 0.5rem; margin-bottom: 0.5rem; background: var(--ax-surface); }
 
 /* ---------- Sign-in and registration (SIG AMIS sign-in card) ---------- */
-.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: linear-gradient(180deg, var(--ax-nav-bg) 0, var(--ax-nav-bg-deep) 220px, var(--ax-accent) 220px, var(--ax-accent) 223px, var(--ax-canvas) 223px); }
+.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--ax-canvas); }
 .login-card { border-top: 0; box-shadow: var(--ax-shadow-3); }
 .login-card { width: min(400px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 34px; }
 .login-card > h1:first-child, .login-card h1 { text-align: center; margin: 0; font-size: 20px; }

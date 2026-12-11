@@ -7,8 +7,8 @@ namespace App\Support;
  * each. A role holds any of the four actions per module (role_permissions). Which
  * people a role sees is its scope: own (only themselves), team (their unit, the units
  * below it, and everyone who reports to them), organisation (the ministry, division or
- * unit assigned to the account and everything below it: HR and administrators), or all
- * (the super administrator and auditors).
+ * unit assigned to the account and everything below it: HR and ministry administrators),
+ * or all (the Administrator and auditors).
  */
 final class Modules
 {
@@ -89,9 +89,9 @@ final class Modules
     public const SCOPES = ['own', 'team', 'organisation', 'all'];
 
     /**
-     * Roles with these scopes are given only by someone whose own scope is "all" (the super
-     * administrator): HR and administrators are assigned to their ministry or division
-     * centrally. Organisation administrators give officer and supervisor roles.
+     * Roles with these scopes are given only by someone whose own scope is "all" (the
+     * Administrator): HR officers and ministry administrators are assigned to their ministry,
+     * division or unit centrally. Ministry administrators give officer and supervisor roles.
      */
     public const CENTRALLY_ASSIGNED_SCOPES = ['organisation', 'all'];
 
@@ -100,9 +100,10 @@ final class Modules
 
     /**
      * Built-in roles: code => [name, scope, description, [module => 'CRUD letters']].
-     * Chosen so each role does its job and no more. HR and administrators work within their
-     * organisation; only the super administrator sees everything and changes system-wide
-     * settings (schedules, holidays, leave types, kiosks, roles). Auditors only read.
+     * Chosen so each role does its job and no more. HR and ministry administrators work within
+     * their organisation; only the Administrator (code super_admin) has full access: everything
+     * HR does in every ministry, plus system-wide settings (schedules, holidays, leave types,
+     * kiosks, roles) and creating the HR officers of each ministry, division and unit.
      */
     public const DEFAULT_ROLES = [
         'officer' => ['Officer', 'own', 'Clocks in, sees own attendance, requests corrections and leave.', [
@@ -116,12 +117,12 @@ final class Modules
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
-        'admin' => ['Administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Does not decide leave or attendance.', [
+        'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Does not decide leave or attendance.', [
             'self_service' => 'CR', 'reports' => 'R', 'leave_approval' => 'R', 'leave_admin' => 'R',
             'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',
             'payroll_check' => 'R', 'users' => 'CRU',
         ]],
-        'super_admin' => ['Super administrator', 'all', 'Sees everything. Sets up ministries, system-wide settings, kiosks and roles, and assigns HR and administrators to their ministry or division.', [
+        'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
             'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRU', 'roles' => 'CRUD', 'audit' => 'R',
@@ -131,7 +132,7 @@ final class Modules
         ]],
     ];
 
-    /** Permissions the super administrator role always keeps, so nobody can lock everyone out. */
+    /** Permissions the Administrator role (super_admin) always keeps, so nobody can lock everyone out. */
     public const ADMIN_LOCKED = ['users' => ['read', 'update'], 'roles' => ['read', 'update']];
 
     public static function applies(string $module, string $action): bool

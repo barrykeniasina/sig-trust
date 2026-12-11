@@ -156,7 +156,7 @@ export default function People() {
     run('sync', async () => {
       const result = await api<{ counts: Record<string, number> }>('/entra/sync', { method: 'POST' });
       const c = result.counts;
-      return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number).`;
+      return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number). Supervisors from Entra managers: ${c.supervisors_set ?? 0} set, ${c.supervisors_cleared ?? 0} cleared, ${c.supervisors_kept ?? 0} kept as chosen by HR, ${c.managers_unknown ?? 0} managers not in attendance, ${c.supervisor_roles_given ?? 0} new supervisor accounts.`;
     });
 
   const own = (p: Person) => user.employee_id === p.employee_id;

@@ -186,7 +186,7 @@ class PeopleController extends Controller
         if (! EntraClient::enabled()) {
             return response()->json(['error' => 'ENTRA_DISABLED'], 409);
         }
-        // The directory sync touches everyone: super administrator only.
+        // The directory sync touches everyone: the Administrator (full access) only.
         if ($request->user()->scope() !== 'all') {
             return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
         }

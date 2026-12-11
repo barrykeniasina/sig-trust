@@ -80,6 +80,19 @@ Http::fake(function ($request) use (&$directory, $tenant, $jwks) {
     if (str_contains($url, '/discovery/v2.0/keys')) {
         return Http::response(['keys' => $jwks]);
     }
+    if (str_ends_with($url, '/v1.0/$batch')) {
+        // Manager lookups: GET /users/{id}/manager; 'manager' in the fake holds the object ID.
+        $responses = [];
+        foreach ($request->data()['requests'] ?? [] as $r) {
+            preg_match('#/users/([0-9a-f-]{36})/manager#', $r['url'], $m);
+            $user = collect($directory)->firstWhere('id', $m[1] ?? '');
+            $responses[] = ($user['manager'] ?? null)
+                ? ['id' => $r['id'], 'status' => 200, 'body' => ['id' => $user['manager']]]
+                : ['id' => $r['id'], 'status' => 404, 'body' => ['error' => ['code' => 'Request_ResourceNotFound']]];
+        }
+
+        return Http::response(['responses' => $responses]);
+    }
     if (preg_match('#/v1\.0/users/([0-9a-f-]{36})#', $url, $m)) {
         foreach ($directory as $user) {
             if ($user['id'] === $m[1]) {
@@ -132,21 +145,36 @@ foreach ($refusals as $name => [$token, $nonce]) {
 DB::beginTransaction();
 try {
     $sync = app(EntraDirectorySync::class);
+    $mgr = '00000000-0000-0000-0000-00000000eeee';
+    $mgr2 = '00000000-0000-0000-0000-000000009999';
+    // HR chose SIG-TEST-001's supervisor in the app: the sync must leave it alone.
+    Employee::whereKey('SIG-TEST-001')->update(['supervisor_id' => null, 'supervisor_source' => 'manual']);
     $directory = [
         ['id' => '00000000-0000-0000-0000-00000000aaaa', 'displayName' => 'Entra Officer', 'mail' => 'entra.officer@example.gov.sb',
             'userPrincipalName' => 'entra.officer@example.gov.sb', 'accountEnabled' => true, 'department' => 'Information Systems',
-            'companyName' => null, 'employeeId' => 'SIG-ENTRA-T01'],
+            'companyName' => null, 'employeeId' => 'SIG-ENTRA-T01', 'manager' => $mgr],
+        ['id' => $mgr, 'displayName' => 'Entra Manager', 'userPrincipalName' => 'entra.manager@example.gov.sb', 'accountEnabled' => true,
+            'department' => 'Information Systems', 'employeeId' => 'SIG-ENTRA-T03', 'manager' => '00000000-0000-0000-0000-00000000ffff'],
+        ['id' => $mgr2, 'displayName' => 'Second Manager', 'userPrincipalName' => 'second.manager@example.gov.sb', 'accountEnabled' => true,
+            'department' => 'Information Systems', 'employeeId' => 'SIG-ENTRA-T04'],
         ['id' => '00000000-0000-0000-0000-00000000bbbb', 'displayName' => 'Different Name In Entra', 'mail' => 'one@example.gov.sb',
             'userPrincipalName' => 'one@example.gov.sb', 'accountEnabled' => true, 'department' => 'Other Department',
-            'employeeId' => 'SIG-TEST-001'],
+            'employeeId' => 'SIG-TEST-001', 'manager' => $mgr],
         ['id' => '00000000-0000-0000-0000-00000000cccc', 'displayName' => 'Service Account', 'accountEnabled' => true,
             'userPrincipalName' => 'svc@example.gov.sb'],
         ['id' => '00000000-0000-0000-0000-00000000dddd', 'displayName' => 'Disabled Officer', 'accountEnabled' => false,
             'userPrincipalName' => 'gone@example.gov.sb', 'department' => 'Information Systems', 'employeeId' => 'SIG-ENTRA-T02'],
     ];
     $counts = $sync->syncAll('system:selftest');
-    check('sync counts: 2 created, 1 linked, 1 skipped',
-        $counts['created'] === 2 && $counts['linked'] === 1 && $counts['skipped'] === 1, json_encode($counts));
+    check('sync counts: 4 created, 1 linked, 1 skipped',
+        $counts['created'] === 4 && $counts['linked'] === 1 && $counts['skipped'] === 1, json_encode($counts));
+    $t01 = Employee::find('SIG-ENTRA-T01');
+    check('Entra manager becomes the supervisor', $t01->supervisor_id === 'SIG-ENTRA-T03' && $t01->supervisor_source === 'entra',
+        $t01->supervisor_id.'/'.$t01->supervisor_source);
+    $r1 = Employee::find('SIG-TEST-001');
+    check('supervisor chosen by HR is kept', $r1->supervisor_id === null && $r1->supervisor_source === 'manual' && $counts['supervisors_kept'] === 1);
+    check('manager who is not an employee here leaves no supervisor',
+        Employee::find('SIG-ENTRA-T03')->supervisor_id === null && $counts['managers_unknown'] === 1, json_encode($counts));
     $e1 = Employee::find('SIG-ENTRA-T01');
     check('Entra employee created active with department', $e1?->source === 'entra' && $e1->isActive() && $e1->department?->name === 'Information Systems');
     check('disabled Entra account is inactive', Employee::find('SIG-ENTRA-T02')?->employment_status === 'inactive');
@@ -166,6 +194,39 @@ try {
         $user->role === 'officer' && $user->employee_id === 'SIG-ENTRA-T01' && $user->auth_source === 'entra' && $user->password === null);
     $again = $resolve->invoke($controller, $valid);
     check('second sign-in reuses the same account', $again->id === $user->id && User::where('employee_id', 'SIG-ENTRA-T01')->count() === 1);
+    $manager = $resolve->invoke($controller, ['oid' => $mgr, 'preferred_username' => 'entra.manager@example.gov.sb'] + $valid);
+    check('first sign-in of an Entra manager provisions a supervisor account', $manager->role === 'supervisor', $manager->role);
+
+    // An officer account becomes a supervisor account once the person has reports in Entra ID.
+    $second = User::create(['username' => 'entra-selftest-mgr2', 'display_name' => 'Second Manager', 'role' => 'officer',
+        'employee_id' => 'SIG-ENTRA-T04', 'active' => true, 'auth_source' => 'entra', 'password' => null]);
+    $directory[0]['manager'] = $mgr2;
+    $counts = $sync->syncAll('system:selftest');
+    check('changed manager in Entra moves the supervisor', Employee::find('SIG-ENTRA-T01')->supervisor_id === 'SIG-ENTRA-T04');
+    check('officer account of a new manager becomes supervisor',
+        $second->fresh()->role === 'supervisor' && $counts['supervisor_roles_given'] === 1, json_encode($counts));
+    $counts = $sync->syncAll('system:selftest');
+    check('repeat sync changes no supervisor', $counts['supervisors_set'] === 0 && $counts['supervisors_cleared'] === 0, json_encode($counts));
+
+    // A manager chain that comes back round (Entra data error) is refused.
+    $directory[2]['manager'] = '00000000-0000-0000-0000-00000000aaaa';
+    $counts = $sync->syncAll('system:selftest');
+    check('manager loop refused', $counts['supervisor_loops'] === 1 && Employee::find('SIG-ENTRA-T04')->supervisor_id === null, json_encode($counts));
+
+    // No manager in Entra any more: the supervisor is cleared (the loop then resolves).
+    unset($directory[0]['manager']);
+    $counts = $sync->syncAll('system:selftest');
+    check('manager removed in Entra clears the supervisor',
+        Employee::find('SIG-ENTRA-T01')->supervisor_id === null && Employee::find('SIG-ENTRA-T04')->supervisor_id === 'SIG-ENTRA-T01', json_encode($counts));
+
+    // HR hands the supervisor back to Entra ID: it is taken from Entra straight away.
+    $directory[0]['manager'] = $mgr;
+    Employee::whereKey('SIG-ENTRA-T01')->update(['supervisor_id' => null, 'supervisor_source' => 'manual']);
+    $sync->syncAll('system:selftest');
+    check('sync keeps a supervisor HR chose (none)', Employee::find('SIG-ENTRA-T01')->supervisor_id === null);
+    Employee::whereKey('SIG-ENTRA-T01')->update(['supervisor_source' => 'entra']);
+    $sync->followManager(Employee::find('SIG-ENTRA-T01'));
+    check('follow Entra ID again takes the manager now', Employee::find('SIG-ENTRA-T01')->supervisor_id === 'SIG-ENTRA-T03');
 
     try {
         $resolve->invoke($controller, ['oid' => '00000000-0000-0000-0000-00000000cccc', 'preferred_username' => 'svc@example.gov.sb'] + $valid);
