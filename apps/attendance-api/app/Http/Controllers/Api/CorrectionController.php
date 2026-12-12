@@ -147,7 +147,8 @@ class CorrectionController extends Controller
             $correction->decided_at = $now;
             $correction->decision_note = $data['note'] ?? null;
             $correction->save();
-            Audit::record(Audit::actorFor($user), 'correction.'.$correction->status, 'correction:'.$correction->id);
+            Audit::record(Audit::actorFor($user), 'correction.'.$correction->status, 'correction:'.$correction->id,
+                ['acting_for' => $user->actingForEmployee((string) $correction->employee_id)?->username]);
 
             return ['status' => $correction->status];
         });

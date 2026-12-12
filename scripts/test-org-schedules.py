@@ -165,7 +165,7 @@ def main():
 
     status, body = hr.call('GET', '/people')
     check("HR's people list holds only their ministry's staff", {e['employee_id'] for e in body['employees']} >= {'SIG-ORGT-001'}
-          and all(e['employee_id'].startswith(('SIG-ORGT', 'SIG-LV', 'SIG-PC', 'SIG-SCOPE')) for e in body['employees']),
+          and all(e['employee_id'].startswith(('SIG-ORGT', 'SIG-LV', 'SIG-PC', 'SIG-SCOPE', 'SIG-ACT')) for e in body['employees']),
           sorted({e['employee_id'] for e in body['employees']})[:5])
     status, out = hr.call('PUT', '/people/SIG-TEST-001/placement', {'unit_id': ministry})
     check('HR cannot move staff of another ministry (404)', status == 404, f'{status} {out}')

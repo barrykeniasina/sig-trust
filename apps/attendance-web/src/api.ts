@@ -90,6 +90,8 @@ const MESSAGES: Record<string, string> = {
   PLACE_IN_A_UNIT_FIRST: 'Choose a unit to place this person in.',
   PAYROLL_DUPLICATE: 'This payroll file for the same pay period is already there.',
   PAYROLL_NO_NUMBER_COLUMN: 'The file has no employee number column.',
+  ACTING_OVERLAP: 'This supervisor already has a stand-in for some of those days. Cancel it first or choose other dates.',
+  ACTING_NOT_ACTIVE: 'This stand-in has already ended or been cancelled.',
   NAME_IN_USE: 'Another role now uses that name or code. Rename it first, then restore.',
   NOT_IN_ENTRA: 'This person is not in Microsoft Entra ID, so choose their supervisor here.',
   // Registration and credentials

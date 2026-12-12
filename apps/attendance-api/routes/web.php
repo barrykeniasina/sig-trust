@@ -191,6 +191,13 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:roles,update')->put('/roles/{id}', [RoleController::class, 'update'])->whereNumber('id');
         Route::middleware('perm:roles,delete')->delete('/roles/{id}', [RoleController::class, 'destroy'])->whereNumber('id');
 
+        // Acting supervisors (stand-ins): supervisors for themselves, HR and administrators for
+        // supervisors in their organisation (checked inside).
+        Route::get('/acting', [\App\Http\Controllers\Api\ActingController::class, 'index']);
+        Route::get('/acting/candidates', [\App\Http\Controllers\Api\ActingController::class, 'candidates']);
+        Route::post('/acting', [\App\Http\Controllers\Api\ActingController::class, 'store']);
+        Route::post('/acting/{id}/cancel', [\App\Http\Controllers\Api\ActingController::class, 'cancel'])->whereNumber('id');
+
         // Deleted items (soft delete): whoever may delete an item may restore it (checked inside).
         Route::get('/deleted', [\App\Http\Controllers\Api\DeletedController::class, 'index']);
         Route::post('/deleted/{type}/{id}/restore', [\App\Http\Controllers\Api\DeletedController::class, 'restore'])

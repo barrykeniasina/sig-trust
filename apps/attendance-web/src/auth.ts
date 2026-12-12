@@ -17,6 +17,9 @@ export interface User {
   employee_id: string | null;
   department: string | null;
   auth_source?: 'local' | 'entra';
+  department_id?: number | null;
+  /** Supervisors this user stands in for today (their duties are in permissions). */
+  acting_for?: { display_name: string; username: string }[];
 }
 
 /** May this user do $action in $module? */

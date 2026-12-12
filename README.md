@@ -54,8 +54,11 @@ both public listeners and the tunnel return 404 for `/attendance`.
 | https://localhost:9443/attendance/kiosk | Office kiosk (tablet browser) |
 
 Development accounts (passwords in `.env`): `admin` (`ATTENDANCE_ADMIN_PASSWORD`);
-`officer1` (linked to SIG-TEST-001), `supervisor1` (Information Systems), `hr1`,
-`auditor1` (all `ATTENDANCE_DEMO_PASSWORD`). The kiosk asks once for a terminal token:
+`officer1` (linked to SIG-TEST-001), `supervisor1` (TEST Registry Office), `hr1` (TEST
+Ministry of Demonstration), `auditor1` (all `ATTENDANCE_DEMO_PASSWORD`). Synthetic data stays
+in the two TEST ministries: "TEST Ministry of Demonstration" (the registry file's test
+officers and the development accounts) and "TEST Ministry of Testing" (the automated tests),
+so the real ministries hold only real staff. The kiosk asks once for a terminal token:
 use `ATTENDANCE_DEV_TERMINAL_TOKEN`, or register a terminal under Administration.
 
 Clock-in: the officer taps IN or OUT, scans the 60-second QR (`openid4vp://`, signed

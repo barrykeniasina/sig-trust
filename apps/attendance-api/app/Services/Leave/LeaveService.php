@@ -227,7 +227,9 @@ class LeaveService
                 $request->save();
             }
             Audit::record(Audit::actorFor($user), $approve ? 'leave.approved' : 'leave.rejected', 'leave-request:'.$request->id,
-                ['step' => $step, 'status' => $request->status, 'employee' => $request->employee_id]);
+                ['step' => $step, 'status' => $request->status, 'employee' => $request->employee_id,
+                    // A stand-in decides on behalf of the supervisor who is away.
+                    'acting_for' => $user->actingForEmployee((string) $request->employee_id)?->username]);
 
             return ['status' => $request->status];
         });

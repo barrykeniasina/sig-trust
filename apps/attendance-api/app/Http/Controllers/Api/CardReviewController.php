@@ -107,7 +107,8 @@ class CardReviewController extends Controller
                 'review_note' => $data['note'] ?? null,
             ])->save();
             Audit::record($who, 'card_clock.'.$row->review, 'card_clock:'.$row->id,
-                ['employee' => $row->employee_id, 'event' => $row->event_id]);
+                ['employee' => $row->employee_id, 'event' => $row->event_id,
+                    'acting_for' => $row->employee_id ? $user->actingForEmployee((string) $row->employee_id)?->username : null]);
 
             return ['review' => $row->review];
         });

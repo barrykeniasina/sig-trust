@@ -39,7 +39,15 @@ class DatabaseSeeder extends Seeder
             }
         }
 
-        $department = Department::where('name', 'Information Systems')->first();
+        // Synthetic demonstration data has its own test ministry, away from the real units: the
+        // registry file's test officers (TEST Registry Office) and the development HR officer and
+        // supervisor. (Tests use "TEST Ministry of Testing".)
+        $demo = Department::firstOrCreate(['name' => 'TEST Ministry of Demonstration'],
+            ['kind' => 'ministry', 'code' => 'TEST-DEMO', 'province' => 'Guadalcanal', 'active' => true]);
+        $department = Department::firstOrCreate(['name' => 'TEST Registry Office'], ['kind' => 'division', 'parent_id' => $demo->id]);
+        if ($department->parent_id === null) {
+            $department->update(['parent_id' => $demo->id, 'kind' => 'division']);
+        }
         $accounts = [
             ['admin', 'Administrator', \App\Support\Modules::LOCKED_ROLE, null, null, config('attendance.seed.admin_password')],
             ['officer1', 'Example Officer One', 'officer', 'SIG-TEST-001', null, config('attendance.seed.demo_password')],
@@ -47,13 +55,9 @@ class DatabaseSeeder extends Seeder
             ['hr1', 'Example HR Officer', 'hr', null, null, config('attendance.seed.demo_password')],
             ['auditor1', 'Example Auditor', 'auditor', null, null, config('attendance.seed.demo_password')],
         ];
-        // The development HR officer works for the Ministry of Finance and Treasury (where the
-        // registry's Information Systems unit sits); HR sees only their organisation.
-        $moft = Department::where('code', 'MOFT')->value('id');
-        if ($moft) {
-            \App\Models\User::where('username', 'hr1')->whereNull('department_id')->update(['department_id' => $moft]);
-        }
-        $accounts[3][4] = $moft;
+        // The development HR officer works for the demonstration ministry; HR sees only their organisation.
+        \App\Models\User::where('username', 'hr1')->whereNull('department_id')->update(['department_id' => $demo->id]);
+        $accounts[3][4] = $demo->id;
 
         foreach ($accounts as [$username, $name, $role, $employeeId, $departmentId, $password]) {
             if (! $password || User::where('username', $username)->exists()) {

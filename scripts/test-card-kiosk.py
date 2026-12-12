@@ -63,7 +63,7 @@ def face_checks(hr, registry):
     suffix = secrets.token_hex(3).upper()
     employee = f'SIG-CARD-F{suffix}'
     hr.call('POST', '/people', {'employee_id': employee, 'display_name': f'Face Check {suffix}',
-                                'department_id': registry['departments'][0]['id']})
+                                'department_id': office_id(registry)})
     status, body = hr.call('POST', f'/people/{employee}/photo', {'photo': jpeg_data_url(same)})
     check('HR takes a photo with a face: a face template is made', status == 201 and body.get('face') == 'found', (status, body))
     _, people = hr.call('GET', '/people')
@@ -98,6 +98,11 @@ def face_checks(hr, registry):
     check('a cancelled card\'s face template leaves the trust list', employee not in (trust or {}).get('faces', {}), None)
 
 
+def office_id(registry):
+    """The synthetic TEST Registry Office (hr1's demonstration ministry), not a real unit."""
+    return next((d['id'] for d in registry['departments'] if d['name'] == 'TEST Registry Office'), registry['departments'][0]['id'])
+
+
 def main():
     hr = Portal('hr1', t.DEMO_PASSWORD)
     officer = Portal('officer1', t.DEMO_PASSWORD)
@@ -105,7 +110,7 @@ def main():
     suffix = secrets.token_hex(3).upper()
     employee = f'SIG-CARD-{suffix}'
     status, _ = hr.call('POST', '/people', {'employee_id': employee, 'display_name': f'Card Holder {suffix}',
-                                            'department_id': registry['departments'][0]['id']})
+                                            'department_id': office_id(registry)})
     check('HR adds an employee', status == 201, status)
     status, _ = hr.call('POST', f'/people/{employee}/photo', {'photo': ident.png_data_url(seed=7)})
     check('HR takes their photo', status == 201, status)
@@ -258,13 +263,11 @@ def main():
           status == 403 and (body or {}).get('error') == 'SAME_REVIEWER', (status, body))
 
     admin = Portal('admin', t.ENV['ATTENDANCE_ADMIN_PASSWORD'])
-    reviewer, password = f'hr_test_{suffix.lower()}', secrets.token_urlsafe(18)
-    # A second HR officer of the same ministry as hr1 (HR works within their organisation).
+    # A second HR officer of the same ministry as hr1 (HR works within their organisation);
+    # one fixed account, reused by every run.
     hr_unit = hr.call('GET', '/me')[1]['user']['department_id']
-    status, _ = admin.call('POST', '/users', {'username': reviewer, 'display_name': f'HR Test {suffix}',
-                                              'role': 'hr', 'department_id': hr_unit, 'password': password})
-    check('admin adds a second HR user', status == 201, status)
-    hr2 = Portal(reviewer, password)
+    hr2 = t.ensure_account(admin, 'test-card-hr2', {'display_name': 'Test Second HR Officer (cards)', 'role': 'hr', 'department_id': hr_unit})
+    check('admin has a second HR user', hr2.status == 200, hr2.status)
     status, body = hr2.call('POST', f"/card-reviews/{first['id']}/decision", {'decision': 'accept'})
     check('a different reviewer accepts it', status == 200 and body.get('review') == 'accepted', (status, body))
     day = day_events()

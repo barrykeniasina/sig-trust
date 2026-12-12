@@ -170,7 +170,14 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   scope). Everything else was already kept (people removed, accounts disabled, cards and
   leave cancelled, units inactive). Photos are purged for good on purpose. Role codes stay
   unique for good; names and holiday dates can be reused. Test: `scripts/test-soft-delete.py`.
-- [ ] Timesheet approval; acting supervisors.
+- [x] Acting supervisors (Workflows → **Stand-ins**): a supervisor names a stand-in for the
+  days they are away; HR and administrators can do it for supervisors in their organisation.
+  The stand-in must work in the same ministry; at most 180 days; no overlapping periods. While
+  in force, the stand-in sees the supervisor's team (not the supervisor) and has the
+  supervisor's reports, corrections and photo checks, and leave approvals; decisions are
+  audited with `acting_for`. Not passed on (a stand-in's stand-in does not inherit it).
+  Cancelling ends it at once. Test: `scripts/test-acting.py`.
+- [ ] Timesheet approval; a stand-in named on the supervisor's own leave request.
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).
 

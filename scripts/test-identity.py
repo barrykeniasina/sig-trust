@@ -81,8 +81,8 @@ def register(anon, **overrides):
         'employee_id': f'SIG-SELF-{suffix}',
         'display_name': f'Self Registered {suffix}',
         'email': f'self.{suffix.lower()}@example.gov.sb',
-        # A unit of Finance and Treasury, so that ministry's HR officer (hr1) reviews it.
-        'department_id': next((d['id'] for d in deps['departments'] if d['name'] == 'Information Systems'), deps['departments'][0]['id']),
+        # The synthetic TEST Registry Office, so the demonstration ministry's HR officer (hr1) reviews it.
+        'department_id': next((d['id'] for d in deps['departments'] if d['name'] == 'TEST Registry Office'), deps['departments'][0]['id']),
         'division': '',
         'username': f'self_{suffix.lower()}',
         'password': 'Correct-Horse-' + suffix,

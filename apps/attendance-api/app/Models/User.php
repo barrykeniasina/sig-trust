@@ -9,6 +9,12 @@ class User extends Authenticatable
     /** Grants of this user's role, loaded once per request. */
     private ?array $grantsCache = null;
 
+    /** @var \Illuminate\Support\Collection<int, User>|null supervisors this user stands in for today */
+    private ?\Illuminate\Support\Collection $actingCache = null;
+
+    /** @var list<string>|null people this user sees only as a stand-in */
+    private ?array $actingIdsCache = null;
+
     protected $fillable = ['username', 'display_name', 'password', 'role', 'employee_id', 'department_id', 'active',
         'auth_source', 'email', 'entra_object_id'];
 
@@ -26,10 +32,72 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class, 'role', 'code');
     }
 
-    /** @return array<string, list<string>> module => actions */
+    /**
+     * module => actions: the role's grants, plus, while standing in for a supervisor who is
+     * away, that supervisor's duties (reports, corrections and photo checks, leave approvals).
+     *
+     * @return array<string, list<string>>
+     */
     public function grants(): array
     {
-        return $this->grantsCache ??= $this->roleRecord?->load('permissions')->grants() ?? [];
+        if ($this->grantsCache !== null) {
+            return $this->grantsCache;
+        }
+        $grants = $this->roleGrants();
+        foreach ($this->actingFor() as $supervisor) {
+            foreach (array_intersect_key($supervisor->roleGrants(), array_flip(ActingSupervisor::MODULES)) as $module => $actions) {
+                $grants[$module] = array_values(array_unique(array_merge($grants[$module] ?? [], $actions)));
+            }
+        }
+
+        return $this->grantsCache = $grants;
+    }
+
+    /** @return array<string, list<string>> the role's own grants (no stand-in duties) */
+    public function roleGrants(): array
+    {
+        return $this->roleRecord?->load('permissions')->grants() ?? [];
+    }
+
+    /**
+     * Supervisors this user stands in for today (active accounts with a team role). Not passed
+     * on: a stand-in's own stand-in does not inherit it.
+     *
+     * @return \Illuminate\Support\Collection<int, User>
+     */
+    public function actingFor(): \Illuminate\Support\Collection
+    {
+        if ($this->actingCache !== null) {
+            return $this->actingCache;
+        }
+        if (! $this->id || ! $this->active) {
+            return $this->actingCache = collect();
+        }
+
+        return $this->actingCache = ActingSupervisor::inForce()->where('acting_user_id', $this->id)->with('supervisor.roleRecord')->get()
+            ->map(fn (ActingSupervisor $a) => $a->supervisor)
+            ->filter(fn (?User $u) => $u && $u->active && $u->scope() === 'team')
+            ->unique('id')->values();
+    }
+
+    /** @return list<string> people this user sees only because they stand in for a supervisor */
+    private function actingEmployeeIds(): array
+    {
+        // Not the away supervisor themselves: a stand-in never decides about their supervisor.
+        return $this->actingIdsCache ??= array_values(array_unique(array_merge(
+            [], ...$this->actingFor()->map(fn (User $u) => array_values(array_diff($u->supervisedEmployeeIds(), [(string) $u->employee_id])))->all())));
+    }
+
+    /** The supervisor this user stands in for when deciding about $employeeId (null: their own scope covers it). */
+    public function actingForEmployee(string $employeeId): ?User
+    {
+        $own = $this->ownVisibleEmployeeIds();
+        if ($own === null || in_array($employeeId, array_map('strval', $own), true)) {
+            return null;
+        }
+
+        return $this->actingFor()->first(fn (User $u) => $employeeId !== (string) $u->employee_id
+            && in_array($employeeId, $u->supervisedEmployeeIds(), true));
     }
 
     /** May this user do $action (create | read | update | delete) in $module? */
@@ -54,8 +122,20 @@ class User extends Authenticatable
         return $this->belongsTo(Employee::class, 'employee_id', 'employee_id');
     }
 
-    /** Employees whose records this user may see. null = everyone (Administrator, auditor). */
+    /**
+     * Employees whose records this user may see (including, while standing in, the away
+     * supervisor's team). null = everyone (Administrator, auditor).
+     */
     public function visibleEmployeeIds(): ?array
+    {
+        $own = $this->ownVisibleEmployeeIds();
+        $acting = $own === null ? [] : $this->actingEmployeeIds();
+
+        return $acting ? array_values(array_unique(array_merge(array_map('strval', $own), $acting))) : $own;
+    }
+
+    /** Employees this user's own role reaches (no stand-in duties). */
+    public function ownVisibleEmployeeIds(): ?array
     {
         return match ($this->scope()) {
             'all' => null,
@@ -72,6 +152,21 @@ class User extends Authenticatable
      * SQL Server allows at most 2100 parameters, and a ministry can have thousands of staff).
      */
     public function limitToVisible($query, string $column = 'employee_id')
+    {
+        if ($this->scope() === 'all') {
+            return $query;
+        }
+        $acting = $this->actingEmployeeIds();
+
+        return $query->where(function ($q) use ($column, $acting) {
+            $this->limitToOwnScope($q, $column);
+            if ($acting) {
+                $q->orWhereInList($column, $acting);
+            }
+        });
+    }
+
+    private function limitToOwnScope($query, string $column)
     {
         $inUnits = fn ($units) => Employee::select('employee_id')->whereIn('department_id', $units ?: [0]);
 
@@ -131,7 +226,7 @@ class User extends Authenticatable
      * A supervisor sees their unit and every unit below it, plus everyone who reports to
      * them (directly or further down), wherever those people are placed.
      */
-    private function supervisedEmployeeIds(): array
+    public function supervisedEmployeeIds(): array
     {
         $org = app(\App\Services\Organisation\OrgStructure::class);
         $ids = $this->department_id
@@ -157,6 +252,8 @@ class User extends Authenticatable
             'department' => $this->department?->name,
             'department_id' => $this->department_id,
             'auth_source' => $this->auth_source ?? 'local',
+            // Supervisors this user stands in for today (their duties are in permissions).
+            'acting_for' => $this->actingFor()->map(fn (User $u) => ['display_name' => $u->display_name, 'username' => $u->username])->values(),
         ];
     }
 }

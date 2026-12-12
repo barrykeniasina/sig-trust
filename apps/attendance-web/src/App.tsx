@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Scale, ScrollText, Settings, ShieldCheck, Trash2, X, type LucideIcon,
+  Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -22,6 +22,7 @@ import Organisation from './pages/Organisation';
 import Schedules from './pages/Schedules';
 import Register from './pages/Register';
 import Deleted from './pages/Deleted';
+import Acting from './pages/Acting';
 import { LOGO_URL } from './branding';
 
 type Item = { to: string; label: string; short?: string; icon: LucideIcon; show: (u: User) => boolean };
@@ -41,6 +42,8 @@ const NAV: { group: string; items: Item[] }[] = [
     items: [
       { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
       { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') },
+      // Supervisors name a stand-in; HR and administrators do it for their organisation.
+      { to: '/acting', label: 'Stand-ins', icon: UserCheck, show: (u) => u.scope === 'team' || may(u, 'leave_admin', 'update') || may(u, 'users', 'update') || !!u.acting_for?.length },
     ],
   },
   {
@@ -133,6 +136,7 @@ function Portal() {
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
+          <Route path="/acting" element={<Guard show={showFor('/acting')}><Acting /></Guard>} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </Shell>
@@ -243,6 +247,11 @@ function Shell({
           </nav>
 
           <div className="ax-header-right">
+            {user.acting_for && user.acting_for.length > 0 && (
+              <Link to="/acting" className="ax-env-pill" title="You are standing in for a supervisor who is away">
+                <UserCheck size={13} aria-hidden /> Acting for {user.acting_for.map((a) => a.display_name).join(', ')}
+              </Link>
+            )}
             <span className="ax-env-pill" title="Development environment with synthetic data only">
               <span className="ax-dot is-pending" />
               Development

@@ -143,8 +143,8 @@ def main():
     # Payroll headcount check
     status, _ = officer.call('GET', '/payroll/runs')
     check('officers cannot see the payroll check (403)', status == 403, status)
-    # HR of the test ministry uploads; the super administrator, the clerk (everyone) and HR
-    # of Finance and Treasury (hr1) look at it.
+    # HR of the test ministry uploads; the Administrator, the clerk (everyone) and HR of the
+    # demonstration ministry (hr1) look at it.
     hr_fin = hr
     hr = t.test_hr(admin)
     status, body = admin.call('GET', '/payroll/runs')
@@ -170,11 +170,11 @@ def main():
     day = datetime.date.fromisoformat(PERIOD[1]) - datetime.timedelta(days=1)
     while day.weekday() >= 5:
         day -= datetime.timedelta(days=1)
-    finance_hr = Portal('hr1', PASSWORD)  # SIG-TEST-001 is in Finance (Information Systems)
-    status, ref = finance_hr.call('GET', '/reference')
+    demo_hr = Portal('hr1', PASSWORD)  # SIG-TEST-001 is in hr1's demonstration ministry (TEST Registry Office)
+    status, ref = demo_hr.call('GET', '/reference')
     site = (ref.get('sites') or [{}])[0].get('id')
     for kind, time in (('IN', '08:00'), ('OUT', '16:30')):
-        status, out = finance_hr.call('POST', '/manual-events', {'employee_id': 'SIG-TEST-001', 'event_type': kind, 'occurred_at': f'{day}T{time}',
+        status, out = demo_hr.call('POST', '/manual-events', {'employee_id': 'SIG-TEST-001', 'event_type': kind, 'occurred_at': f'{day}T{time}',
                                                         'site_id': site, 'reason': 'TEST payroll check: a weekday at work'})
         check(f'weekday clock-{kind.lower()} recorded for SIG-TEST-001', status in (201, 200, 409), f'{status} {out}')
     upload = {'label': 'TEST pay period', 'period_from': PERIOD[0], 'period_to': PERIOD[1], 'file_name': 'test.csv', 'csv': csv}
@@ -221,7 +221,7 @@ def main():
     check('staff of another ministry: flagged "other organisation", no details or attendance',
           own['SIG-TEST-001']['findings'] == ['other_organisation'] and own['SIG-TEST-001']['employee'] is None and own['SIG-TEST-001']['stats'] is None, own.get('SIG-TEST-001'))
     check("missing-from-payroll lists only the ministry's own staff",
-          mine['not_on_payroll'] and all(m['employee_id'].startswith(('SIG-ORGT', 'SIG-LVT')) for m in mine['not_on_payroll']), [m['employee_id'] for m in mine.get('not_on_payroll', [])][:5])
+          mine['not_on_payroll'] and all(m['employee_id'].startswith(('SIG-ORGT', 'SIG-LVT', 'SIG-ACT')) for m in mine['not_on_payroll']), [m['employee_id'] for m in mine.get('not_on_payroll', [])][:5])
     status, _ = hr_fin.call('GET', f'/payroll/runs/{run_id}')
     check("HR of another ministry cannot open this run (404)", status == 404, status)
     status, body = hr_fin.call('GET', '/payroll/runs')
