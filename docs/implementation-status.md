@@ -177,6 +177,47 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   supervisor's reports, corrections and photo checks, and leave approvals; decisions are
   audited with `acting_for`. Not passed on (a stand-in's stand-in does not inherit it).
   Cancelling ends it at once. Test: `scripts/test-acting.py`.
+- [x] Solomon Islands public holidays seeded (`database/seeders/SolomonIslandsCalendar.php`):
+  2026 as gazetted (Notice No. 805 of 2025, amended by Gazette No. 114 of 2026: Malaita
+  18 November); 2027 marked "(provisional)" until the 2027 notice is gazetted (replace the
+  names and add any days observed in lieu then). Optional schedule "Four-day week (Mon-Thu
+  07:30-17:30)", assigned to nobody: there is no SIG-wide four-day week.
+- [x] Absence reasons (Workflows → **Absence reasons**; module `absence`): why someone was
+  away on working days with no clock-in (sick with or without a doctor's report, medical
+  appointment, family emergency, official duty, transport or weather, other), for past days
+  only (planned time away is leave), at most 31 days per reason, within the last 365 days,
+  no overlaps. Officers give their own (also from "Give a reason" on My attendance);
+  supervisors and HR record them for people in scope. Another supervisor or HR officer
+  accepts or rejects (never their own, never one they recorded; rejecting needs a note).
+  Accepted reasons show those days as "Explained absence". Documents: PNG or JPG only
+  (checked from the content), up to 5 pages of 2 MB, shrunk in the browser and again on the
+  server to at most 1600 pixels, saved as JPEG (camera metadata dropped), encrypted like
+  staff photos; opening one is audited. Stand-ins inherit the module.
+- [x] Lateness reasons (same page and module, type "Arrived late"): for one day flagged Late
+  (first clock-in after start time plus grace); reasons: transport or weather, medical
+  appointment, family emergency, official duty or a meeting elsewhere first, unwell, other.
+  "Give a reason for being late" on late days in My attendance and Reports. An accepted reason
+  turns the flag into "Late (reason accepted)", so the day no longer needs review; reports and
+  the Director / PS summary count late arrivals and how many have an accepted reason.
+- [x] Hours on screen and in the summary PDF are hours and minutes (7h 30m); percentages have
+  2 decimal places. The CSV has decimal hours for spreadsheets (`worked_hours`,
+  `scheduled_hours`, 2 decimal places), the same as hours and minutes (`worked`, `scheduled`),
+  and an `absence_reason` column.
+- [x] Summary for the Director / Permanent Secretary (Reports → **Summary for Director / PS**):
+  one calendar year (to yesterday) for the user's scope or one unit: attendance rate,
+  unexplained and explained absent days (by reason), leave and duty days, hours worked of
+  expected, late arrivals, missing clock-outs, the rate by month, the units and staff with the
+  most unexplained absent days; downloads as a one-page A4 PDF (dompdf). People count from the
+  day they were added to the system (`employees.created_at`, backfilled from the audit trail
+  and first clock-ins). Test: `scripts/test-absence.py`.
+- [x] Bell notifications (header): whoever may decide is told when something is submitted
+  (permission plus the person in their scope, stand-ins included; never the sender, never the
+  person it is about), and the person it is about (and whoever sent it) is told the decision.
+  Covers absence and lateness reasons, correction requests, leave (supervisor step, then HR;
+  final decision; cancelled by HR), kiosk photo checks (one entry per reviewer with a count),
+  self-registrations (approvers of that unit) and stand-ins (named or cancelled). Checked every
+  minute and on each page change; opening one marks it read and goes to the page; read ones
+  are removed after 90 days. In-app only (no email yet). Test: `scripts/test-notifications.py`.
 - [ ] Timesheet approval; a stand-in named on the supervisor's own leave request.
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).

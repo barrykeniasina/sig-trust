@@ -71,5 +71,9 @@ class DatabaseSeeder extends Seeder
                 'employee_id' => $employeeId, 'department_id' => $departmentId, 'active' => true,
             ]);
         }
+
+        // Solomon Islands public holidays (2026 gazetted, 2027 provisional) and an optional
+        // four-day-week schedule; added once, never re-added after removal.
+        $this->call(SolomonIslandsCalendar::class);
     }
 }

@@ -8,6 +8,8 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Site;
 use App\Services\Attendance\DailySummaryService;
+use App\Services\Attendance\SummaryPdf;
+use App\Services\Attendance\YearSummaryService;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -66,15 +68,65 @@ class AttendanceController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_minutes', 'scheduled_minutes', 'shift', 'leave', 'holiday', 'flags'], escape: '');
+            fputcsv($out, ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_hours', 'scheduled_hours', 'shift', 'leave', 'absence_reason', 'holiday', 'flags', 'worked', 'scheduled'], escape: '');
             foreach ($data['days'] as $row) {
                 $cells = [$row['date'], $row['employee_id'], $row['display_name'], $row['department'], $row['status'],
-                    $row['first_in'], $row['last_out'], $row['worked_minutes'], $row['scheduled_minutes'], $row['shift'], $row['leave'], $row['holiday'], implode(' ', $row['flags'])];
+                    $row['first_in'], $row['last_out'], self::hours($row['worked_minutes']), self::hours($row['scheduled_minutes']), $row['shift'], $row['leave'],
+                    $row['absence'] ? $row['absence']['label'].' ('.$row['absence']['status'].')' : null, $row['holiday'], implode(' ', $row['flags']),
+                    self::hm($row['worked_minutes']), self::hm($row['scheduled_minutes'])];
                 // Neutralise spreadsheet formulas in text cells.
                 fputcsv($out, array_map(fn ($c) => is_string($c) && preg_match('/^[=+\-@\t\r]/', $c) ? "'".$c : $c, $cells), escape: '');
             }
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** GET /reports/summary: the one-page year summary for a Director / Permanent Secretary. */
+    public function summary(Request $request, YearSummaryService $years)
+    {
+        $data = $this->summaryFilters($request);
+        $summary = $years->build($request->user(), $data['year'], $data['department_id'] ?? null);
+        Audit::record(Audit::actorFor($request->user()), 'report.summary_viewed', null,
+            ['year' => $summary['year'], 'department_id' => $data['department_id'] ?? null]);
+
+        return $summary;
+    }
+
+    /** GET /reports/summary.pdf: the same summary on one A4 page. */
+    public function summaryPdf(Request $request, YearSummaryService $years)
+    {
+        $data = $this->summaryFilters($request);
+        $summary = $years->build($request->user(), $data['year'], $data['department_id'] ?? null);
+        Audit::record(Audit::actorFor($request->user()), 'report.summary_exported', null,
+            ['year' => $summary['year'], 'department_id' => $data['department_id'] ?? null]);
+        $name = 'attendance-summary-'.$summary['year'].'-'.(preg_replace('/[^a-z0-9]+/', '-', strtolower($summary['organisation'])) ?: 'all').'.pdf';
+
+        return response(SummaryPdf::render($summary), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.trim($name, '-').'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function summaryFilters(Request $request): array
+    {
+        @set_time_limit(120);
+        $data = $request->validate(['year' => 'nullable|integer', 'department_id' => 'nullable|integer']);
+        $data['year'] = (int) ($data['year'] ?? Carbon::now(config('attendance.timezone'))->year);
+
+        return $data;
+    }
+
+    /** Minutes as hours and minutes: 450 -> "7h 30m". */
+    public static function hm(int $minutes): string
+    {
+        return number_format(intdiv($minutes, 60)).'h '.str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT).'m';
+    }
+
+    /** Minutes as decimal hours with 2 decimal places (450 -> "7.50"). */
+    public static function hours(int $minutes): string
+    {
+        return number_format($minutes / 60, 2, '.', '');
     }
 
     /** GET /reference: departments, sites and employees visible to the user (filters and forms). */
@@ -152,11 +204,11 @@ class AttendanceController extends Controller
 
     private function totals(array $rows): array
     {
-        $totals = ['recorded' => 0, 'exception' => 0, 'leave' => 0, 'no_record' => 0, 'late' => 0, 'missing_out' => 0, 'worked_minutes' => 0];
+        $totals = ['recorded' => 0, 'exception' => 0, 'leave' => 0, 'explained' => 0, 'no_record' => 0, 'late' => 0, 'late_explained' => 0, 'missing_out' => 0, 'worked_minutes' => 0];
         foreach ($rows as $row) {
             $totals[$row['status']]++;
             $totals['worked_minutes'] += $row['worked_minutes'];
-            foreach (['late', 'missing_out'] as $flag) {
+            foreach (['late', 'late_explained', 'missing_out'] as $flag) {
                 if (in_array($flag, $row['flags'], true)) {
                     $totals[$flag]++;
                 }

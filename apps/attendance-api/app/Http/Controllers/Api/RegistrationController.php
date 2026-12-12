@@ -8,6 +8,7 @@ use App\Models\EmployeePhoto;
 use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Services\Photos\PhotoStore;
+use App\Services\Notifications\Notifier;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,18 @@ class RegistrationController extends Controller
         });
         Audit::record('anonymous', 'registration.requested', 'registration:'.$registration->id,
             ['employee' => $data['employee_id'], 'photo' => true, 'photo_consent' => true]);
+        app(Notifier::class)->safely(function (Notifier $n) use ($registration) {
+            // Whoever approves registrations for the chosen unit (it is within their organisation).
+            $roles = DB::table('role_permissions')->join('roles', 'roles.id', '=', 'role_permissions.role_id')->whereNull('roles.deleted_at')
+                ->where('module', 'registrations')->where('can_update', true)->pluck('roles.code')->all();
+            $to = User::where('active', true)->whereIn('role', $roles ?: [''])->get()->filter(function (User $u) use ($registration) {
+                $units = $u->unitIds();
+
+                return $units === null || in_array((int) $registration->department_id, array_map('intval', $units), true);
+            });
+            $n->send($to, 'registration.requested', 'Self-registration from '.$registration->display_name.' to approve',
+                'Employee number '.$registration->employee_id, '/people', 'registrations');
+        });
 
         return response()->json(['status' => 'pending'], 201);
     }

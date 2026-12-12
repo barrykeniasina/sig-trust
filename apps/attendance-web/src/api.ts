@@ -60,6 +60,20 @@ export async function api<T = any>(path: string, options: { method?: string; bod
 }
 
 export const csvUrl = (params: URLSearchParams) => `${BASE}/reports/attendance.csv?${params}`;
+export const summaryPdfUrl = (params: URLSearchParams) => `${BASE}/reports/summary.pdf?${params}`;
+export const absenceDocumentUrl = (reasonId: number, documentId: number) => `${BASE}/absence-reasons/${reasonId}/documents/${documentId}`;
+
+/** POST a multipart form (file uploads), same-origin, with the CSRF token. */
+export async function upload<T = any>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const token = xsrfToken();
+  if (token) headers['X-XSRF-TOKEN'] = token;
+  const response = await fetch(BASE + path, { method: 'POST', headers, credentials: 'same-origin', redirect: 'manual', body: form, cache: 'no-store' });
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    throw new ApiError(response.status, 'ACCESS_EXPIRED');
+  }
+  return parse(response);
+}
 
 /** Human message for an API error, including the first validation message. */
 export function describeError(error: unknown): string {
@@ -73,6 +87,7 @@ export function describeError(error: unknown): string {
 
 const MESSAGES: Record<string, string> = {
   INVALID_CREDENTIALS: 'Username or password is incorrect.',
+  ABSENCE_OVERLAP: 'A reason is already given (or waiting for a decision) for some of these days. Withdraw it first, or choose other dates.',
   TOO_MANY_ATTEMPTS: 'Too many attempts. Wait a few minutes and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'You do not have permission for this action.',

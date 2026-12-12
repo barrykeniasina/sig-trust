@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AbsenceController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
 use App\Http\Controllers\Api\LeaveController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\PeopleController;
 use App\Http\Controllers\Api\PhotoController;
@@ -39,6 +41,10 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             // Filters and forms: limited to the people in the user's scope.
             Route::get('/reference', [AttendanceController::class, 'reference']);
+            // The bell: own notifications only.
+            Route::get('/notifications', [NotificationController::class, 'index']);
+            Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
+            Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id');
         });
 
         // My attendance and leave
@@ -57,10 +63,23 @@ Route::prefix('attendance/api')->group(function () {
         // Cancel a leave request: own pending ones, or (leave administration) anyone's.
         Route::middleware('role')->post('/leave-requests/{id}/cancel', [LeaveController::class, 'cancel'])->whereNumber('id');
 
+        // Absence reasons: own (self-service) or, with the Absence reasons module, for people in scope.
+        // Each action checks the person and the permission itself.
+        Route::middleware('role')->group(function () {
+            Route::get('/absence-reasons', [AbsenceController::class, 'index']);
+            Route::post('/absence-reasons', [AbsenceController::class, 'store']);
+            Route::post('/absence-reasons/{id}/documents', [AbsenceController::class, 'addDocuments'])->whereNumber('id');
+            Route::get('/absence-reasons/{id}/documents/{documentId}', [AbsenceController::class, 'document'])->whereNumber('id')->whereNumber('documentId');
+            Route::post('/absence-reasons/{id}/decision', [AbsenceController::class, 'decide'])->whereNumber('id');
+            Route::post('/absence-reasons/{id}/withdraw', [AbsenceController::class, 'withdraw'])->whereNumber('id');
+        });
+
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
             Route::get('/reports/attendance.csv', [AttendanceController::class, 'exportCsv']);
+            Route::get('/reports/summary', [AttendanceController::class, 'summary']);
+            Route::get('/reports/summary.pdf', [AttendanceController::class, 'summaryPdf']);
         });
 
         // Corrections and photo checks

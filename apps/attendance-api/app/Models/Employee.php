@@ -12,7 +12,8 @@ class Employee extends Model
 
     public $incrementing = false;
 
-    public const CREATED_AT = null;
+    /** When the person was added to the system (see the employee_added_on migration). */
+    public const CREATED_AT = 'created_at';
 
     protected $dateFormat = 'Y-m-d H:i:s.v';
 

@@ -10,6 +10,7 @@ use App\Models\LeaveType;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Attendance\WorkCalendar;
+use App\Services\Notifications\Notifier;
 use App\Support\Audit;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Carbon;
@@ -162,6 +163,7 @@ class LeaveService
         ]);
         Audit::record(Audit::actorFor($actor), 'leave.requested', 'leave-request:'.$request->id,
             ['employee' => $employee->employee_id, 'type' => $type->code, 'days' => $check['days'], 'status' => $status]);
+        $this->notifyDeciders($request, $actor);
 
         return $request;
     }
@@ -190,7 +192,7 @@ class LeaveService
 
     public function decide(User $user, LeaveRequest $request, bool $approve, ?string $note): array
     {
-        return DB::transaction(function () use ($user, $request, $approve, $note) {
+        $result = DB::transaction(function () use ($user, $request, $approve, $note) {
             $request = LeaveRequest::with(['employee', 'type'])->lockForUpdate()->findOrFail($request->id);
             $step = $this->decisionFor($user, $request);
             if (! $request->isPending()) {
@@ -233,6 +235,44 @@ class LeaveService
 
             return ['status' => $request->status];
         });
+        if (! isset($result['error'])) {
+            $fresh = LeaveRequest::with(['employee', 'type'])->find($request->id);
+            $this->notifyDeciders($fresh, $user);
+            $outcome = match ($fresh->status) {
+                'approved' => 'approved',
+                'rejected' => 'not approved',
+                default => 'approved by '.$user->display_name.', now waiting for HR',
+            };
+            app(Notifier::class)->safely(fn (Notifier $n) => $n->send(
+                $n->accountsOf((string) $fresh->employee_id, [$user->id])->pluck('id')->push((int) $fresh->requested_by)->reject(fn ($id) => $id === (int) $user->id),
+                'leave.'.$fresh->status, 'Leave request '.$outcome, $this->leaveText($fresh).($note ? ' — '.$note : ''), '/my-leave'));
+        }
+
+        return $result;
+    }
+
+    /** Tells whoever gives the next decision (supervisor or HR) that a request waits for them. */
+    private function notifyDeciders(LeaveRequest $request, User $actor): void
+    {
+        $step = ['pending_supervisor' => 'supervisor', 'pending_hr' => 'hr'][$request->status] ?? null;
+        if (! $step) {
+            return;
+        }
+        app(Notifier::class)->safely(function (Notifier $n) use ($request, $actor, $step) {
+            $request->loadMissing(['employee', 'type']);
+            [$module, $action] = $step === 'supervisor' ? ['leave_approval', 'update'] : ['leave_admin', 'update'];
+            $n->send($n->approvers($module, $action, (string) $request->employee_id, [$actor->id], fn (User $u) => $this->decisionFor($u, $request) === $step),
+                'leave.pending_'.$step, 'Leave request from '.($request->employee?->display_name ?? $request->employee_id).' to '.($step === 'hr' ? 'decide (HR)' : 'decide'),
+                $this->leaveText($request), '/leave');
+        });
+    }
+
+    private function leaveText(LeaveRequest $request): string
+    {
+        $days = rtrim(rtrim(number_format((float) $request->days, 1), '0'), '.');
+
+        return ($request->type?->name ?? 'Leave').' · '.Notifier::dates($request->start_date->toDateString(), $request->end_date->toDateString())
+            .' · '.$days.' day'.($days === '1' ? '' : 's');
     }
 
     /**
@@ -258,6 +298,10 @@ class LeaveService
             }
             $request->fill(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancelled_at' => $now, 'cancel_note' => $note])->save();
             Audit::record(Audit::actorFor($user), 'leave.cancelled', 'leave-request:'.$request->id, ['employee' => $request->employee_id]);
+            if (! $own) {
+                app(Notifier::class)->safely(fn (Notifier $n) => $n->send($n->accountsOf((string) $request->employee_id, [$user->id]),
+                    'leave.cancelled', 'Leave cancelled by '.$user->display_name, $this->leaveText($request->load('type')).($note ? ' — '.$note : ''), '/my-leave'));
+            }
 
             return ['status' => 'cancelled'];
         });

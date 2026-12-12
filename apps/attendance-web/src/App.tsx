@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  FileText, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -23,7 +23,9 @@ import Schedules from './pages/Schedules';
 import Register from './pages/Register';
 import Deleted from './pages/Deleted';
 import Acting from './pages/Acting';
+import Absence from './pages/Absence';
 import { LOGO_URL } from './branding';
+import Bell from './components/Bell';
 
 type Item = { to: string; label: string; short?: string; icon: LucideIcon; show: (u: User) => boolean };
 
@@ -41,6 +43,7 @@ const NAV: { group: string; items: Item[] }[] = [
     group: 'Workflows',
     items: [
       { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
+      { to: '/absence', label: 'Absence & lateness reasons', short: 'Reasons', icon: FileText, show: (u) => may(u, 'absence') || (may(u, 'self_service', 'create') && !!u.employee_id) },
       { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') },
       // Supervisors name a stand-in; HR and administrators do it for their organisation.
       { to: '/acting', label: 'Stand-ins', icon: UserCheck, show: (u) => u.scope === 'team' || may(u, 'leave_admin', 'update') || may(u, 'users', 'update') || !!u.acting_for?.length },
@@ -136,6 +139,7 @@ function Portal() {
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
+          <Route path="/absence" element={<Guard show={showFor('/absence')}><Absence /></Guard>} />
           <Route path="/acting" element={<Guard show={showFor('/acting')}><Acting /></Guard>} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
@@ -256,6 +260,7 @@ function Shell({
               <span className="ax-dot is-pending" />
               Development
             </span>
+            <Bell />
             <div className="ax-user" ref={menuRef}>
               <button type="button" className="ax-user-button" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
                 <span className="ax-avatar" aria-hidden>

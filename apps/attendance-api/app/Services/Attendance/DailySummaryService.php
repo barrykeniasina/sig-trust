@@ -2,6 +2,7 @@
 
 namespace App\Services\Attendance;
 
+use App\Models\AbsenceReason;
 use App\Models\AttendanceEvent;
 use App\Models\Employee;
 use App\Models\LeaveRecord;
@@ -14,7 +15,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Daily attendance summaries (ATT-03, ATT-04, ATT-09). Pairs IN/OUT events into
  * worked time and flags anomalies for review. A day without events is reported as
- * "no record", never as absence: missing punches do not imply absence or misconduct.
+ * "no record", never as absence: missing punches do not imply absence or misconduct. A day
+ * without events that an accepted absence reason covers is an "explained" absence; a late
+ * arrival with an accepted lateness reason is flagged "late_explained" and needs no review.
  * Each person's working days, hours and public holidays come from the WorkCalendar; days
  * off appear only when something was recorded. Overnight schedules count the morning
  * clock-out towards the evening the shift started.
@@ -104,6 +107,12 @@ class DailySummaryService
             ->where('end_date', '>=', $from->toDateString())
             ->get()
             ->groupBy('employee_id');
+        // Absence and lateness reasons still open (pending or accepted) for the range.
+        $absences = AbsenceReason::whereIn('status', AbsenceReason::OPEN)->whereInList('employee_id', $ids)
+            ->where('start_date', '<=', $to->toDateString())
+            ->where('end_date', '>=', $from->toDateString())
+            ->get()
+            ->groupBy('employee_id');
 
         $rows = [];
         foreach (CarbonPeriod::create($from, $to) as $day) {
@@ -113,20 +122,24 @@ class DailySummaryService
                 $dayEvents = $events->get($employeeId.'|'.$date, collect());
                 $leaveToday = ($leave->get($employeeId) ?? collect())
                     ->first(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
+                $reasons = ($absences->get($employeeId) ?? collect())
+                    ->filter(fn ($a) => $a->start_date->toDateString() <= $date && $a->end_date->toDateString() >= $date);
+                $absence = $reasons->first(fn ($a) => $a->kind !== 'late');
+                $lateReason = $reasons->first(fn ($a) => $a->kind === 'late');
                 $holiday = $calendar->holidayFor($employee, $date);
                 $workDay = $calendar->isWorkDay($employee, $date);
                 if (! $workDay && $dayEvents->isEmpty() && ! isset($this->rejected[$employeeId.'|'.$date])) {
                     continue; // day off or public holiday: nothing expected, nothing recorded
                 }
                 $shift = $calendar->scheduleFor($employee, $date);
-                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday);
+                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday, $workDay ? $absence : null, $lateReason);
             }
         }
 
         return $rows;
     }
 
-    private function summariseDay(Employee $employee, string $date, array $events, ?Shift $shift, ?LeaveRecord $leave, string $tz, bool $workDay, ?string $holiday): array
+    private function summariseDay(Employee $employee, string $date, array $events, ?Shift $shift, ?LeaveRecord $leave, string $tz, bool $workDay, ?string $holiday, ?AbsenceReason $absence = null, ?AbsenceReason $lateReason = null): array
     {
         $flags = [];
         $worked = 0;
@@ -168,6 +181,12 @@ class DailySummaryService
             }
         }
 
+        if (isset($flags['late']) && $lateReason?->status === 'accepted') {
+            unset($flags['late']);
+            $flags['late_explained'] = true; // late, with an accepted reason: no review needed
+        }
+        $lateReason = isset($flags['late']) || isset($flags['late_explained']) ? $lateReason : null;
+
         $rejected = $this->rejected[$employee->employee_id.'|'.$date] ?? [];
         if ($rejected) {
             $flags['photo_rejected'] = true;
@@ -186,10 +205,13 @@ class DailySummaryService
 
         $status = match (true) {
             (bool) $rejected => 'exception',
-            (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day']) ? 'exception' : 'recorded',
+            (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
+            $absence?->status === 'accepted' => 'explained',
             default => 'no_record',
         };
+        // The reason matters only on a day with no clock-in and no leave.
+        $absence = in_array($status, ['explained', 'no_record'], true) ? $absence : null;
 
         return [
             'date' => $date,
@@ -205,6 +227,12 @@ class DailySummaryService
             'scheduled_minutes' => $workDay && $shift ? $shift->scheduledMinutes() : 0,
             'holiday' => $holiday,
             'leave' => $leave?->category,
+            // Absence reason covering this day (no clock-in, no leave): pending or accepted.
+            'absence' => $absence ? ['id' => $absence->id, 'reason' => $absence->reason,
+                'label' => AbsenceReason::labelFor('absence', $absence->reason), 'status' => $absence->status] : null,
+            // Lateness reason for a late arrival this day: pending or accepted.
+            'late_reason' => $lateReason ? ['id' => $lateReason->id, 'reason' => $lateReason->reason,
+                'label' => AbsenceReason::labelFor('late', $lateReason->reason), 'status' => $lateReason->status] : null,
             'flags' => array_keys($flags),
             'events' => array_map(fn ($e) => [
                 'id' => $e->id,

@@ -7,6 +7,7 @@ use App\Models\ActingSupervisor;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Organisation\OrgStructure;
+use App\Services\Notifications\Notifier;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -102,6 +103,13 @@ class ActingController extends Controller
         Audit::record(Audit::actorFor($user), 'acting.created', 'acting:'.$row->id, [
             'supervisor' => $supervisor->username, 'acting' => $acting->username, 'from' => $data['starts_on'], 'to' => $data['ends_on'],
         ]);
+        app(Notifier::class)->safely(function (Notifier $n) use ($user, $supervisor, $acting, $data) {
+            $dates = Notifier::dates($data['starts_on'], $data['ends_on']);
+            $n->send(collect([$acting])->reject(fn ($u) => (int) $u->id === (int) $user->id), 'acting.created',
+                'You stand in for '.$supervisor->display_name, $dates.': their team\'s reports, corrections, absence reasons and leave approvals.', '/acting');
+            $n->send(collect([$supervisor])->reject(fn ($u) => (int) $u->id === (int) $user->id), 'acting.created',
+                $acting->display_name.' stands in for you', $dates.' (set by '.$user->display_name.')', '/acting');
+        });
 
         return response()->json($row->load(['supervisor', 'acting'])->toPublic(), 201);
     }
@@ -123,6 +131,11 @@ class ActingController extends Controller
         Audit::record(Audit::actorFor($user), 'acting.cancelled', 'acting:'.$row->id, [
             'supervisor' => $row->supervisor?->username, 'acting' => $row->acting?->username,
         ]);
+        app(Notifier::class)->safely(fn (Notifier $n) => $n->send(
+            collect([$row->acting_user_id, $row->supervisor_user_id])->map(fn ($id) => (int) $id)->reject(fn ($id) => $id === (int) $user->id),
+            'acting.cancelled', 'Stand-in cancelled by '.$user->display_name,
+            ($row->acting?->display_name ?? 'Stand-in').' for '.($row->supervisor?->display_name ?? 'supervisor').', '
+            .Notifier::dates($row->starts_on->toDateString(), $row->ends_on->toDateString()), '/acting'));
 
         return $row->toPublic();
     }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AttendanceEvent;
 use App\Models\CorrectionRequest;
 use App\Models\Site;
+use App\Services\Notifications\Notifier;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -19,6 +20,8 @@ use Illuminate\Validation\ValidationException;
  */
 class CorrectionController extends Controller
 {
+    private const KINDS = ['add' => 'Add a missing clock-in or clock-out', 'void' => 'Remove a clock-in or clock-out', 'replace' => 'Change a clock-in or clock-out'];
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -92,6 +95,10 @@ class CorrectionController extends Controller
             'requested_by' => $user->id,
         ]);
         Audit::record(Audit::actorFor($user), 'correction.requested', 'correction:'.$correction->id, ['kind' => $data['kind']]);
+        app(Notifier::class)->safely(fn (Notifier $n) => $n->send(
+            $n->approvers('attendance_review', 'update', (string) $correction->employee_id, [$user->id]), 'correction.requested',
+            'Correction request from '.($user->employee?->display_name ?? $user->display_name).' to decide',
+            self::KINDS[$data['kind']].': '.mb_substr($data['reason'], 0, 200), '/corrections'));
 
         return response()->json(['id' => $correction->id], 201);
     }
@@ -152,6 +159,15 @@ class CorrectionController extends Controller
 
             return ['status' => $correction->status];
         });
+        if (is_array($result)) {
+            app(Notifier::class)->safely(function (Notifier $n) use ($id, $user) {
+                $c = CorrectionRequest::find($id);
+                $to = $n->accountsOf((string) $c->employee_id, [$user->id])->pluck('id')->push((int) $c->requested_by)
+                    ->reject(fn ($id) => $id === (int) $user->id);
+                $n->send($to, 'correction.'.$c->status, 'Correction request '.$c->status.' by '.$user->display_name,
+                    self::KINDS[$c->kind].($c->decision_note ? ' — '.$c->decision_note : ''), '/corrections');
+            });
+        }
 
         return $result;
     }

@@ -221,7 +221,7 @@ def main():
     check('staff of another ministry: flagged "other organisation", no details or attendance',
           own['SIG-TEST-001']['findings'] == ['other_organisation'] and own['SIG-TEST-001']['employee'] is None and own['SIG-TEST-001']['stats'] is None, own.get('SIG-TEST-001'))
     check("missing-from-payroll lists only the ministry's own staff",
-          mine['not_on_payroll'] and all(m['employee_id'].startswith(('SIG-ORGT', 'SIG-LVT', 'SIG-ACT')) for m in mine['not_on_payroll']), [m['employee_id'] for m in mine.get('not_on_payroll', [])][:5])
+          mine['not_on_payroll'] and all(m['employee_id'].startswith(('SIG-ORGT', 'SIG-LVT', 'SIG-ACT', 'SIG-ABS')) for m in mine['not_on_payroll']), [m['employee_id'] for m in mine.get('not_on_payroll', [])][:5])
     status, _ = hr_fin.call('GET', f'/payroll/runs/{run_id}')
     check("HR of another ministry cannot open this run (404)", status == 404, status)
     status, body = hr_fin.call('GET', '/payroll/runs')

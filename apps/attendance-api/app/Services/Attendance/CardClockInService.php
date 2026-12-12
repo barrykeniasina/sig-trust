@@ -10,6 +10,7 @@ use App\Services\Cards\CardRejected;
 use App\Services\Cards\CardTokens;
 use App\Services\Faces\FaceService;
 use App\Services\Photos\PhotoStore;
+use App\Services\Notifications\Notifier;
 use App\Support\Audit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -132,6 +133,12 @@ final class CardClockInService
             Audit::record('terminal:'.$terminal->id, 'card_clock.'.$row->outcome, 'card_clock:'.$row->id,
                 ['card' => $card->card_id, 'employee' => $employeeId, 'review' => $row->review, 'offline' => $base['recorded_offline'],
                     'face' => ['tablet' => $base['face_result'], 'server' => $base['server_face_result']]]);
+            if ($row->review === 'needs_review') {
+                // One bell entry per reviewer, with a count, however many kiosk clock-ins wait.
+                app(Notifier::class)->safely(fn (Notifier $n) => $n->send($n->approvers('attendance_review', 'update', (string) $employeeId),
+                    'card_review', 'Photo checks to do', 'Latest: '.($row->employee?->display_name ?? $employeeId).', '.$base['event_type'].' at '
+                    .$at->copy()->setTimezone(config('attendance.timezone'))->format('D j M H:i'), '/corrections', 'card_review'));
+            }
 
             return $this->describe($row->load('employee'));
         });

@@ -12,7 +12,7 @@ export interface DaySummary {
   employee_id: string;
   display_name: string;
   department: string | null;
-  status: 'recorded' | 'exception' | 'leave' | 'no_record';
+  status: 'recorded' | 'exception' | 'leave' | 'explained' | 'no_record';
   first_in: string | null;
   last_out: string | null;
   worked_minutes: number;
@@ -21,6 +21,10 @@ export interface DaySummary {
   scheduled_minutes?: number;
   holiday?: string | null;
   leave: string | null;
+  /** Absence reason covering a day with no clock-in and no leave: pending or accepted. */
+  absence?: { id: number; reason: string; label: string; status: 'pending' | 'accepted' } | null;
+  /** Lateness reason for a late arrival this day: pending or accepted. */
+  late_reason?: { id: number; reason: string; label: string; status: 'pending' | 'accepted' } | null;
   flags: string[];
   events: DayEvent[];
   /** Card clock-ins rejected in the photo check: not counted, shown as an attempt. */
@@ -36,6 +40,7 @@ export interface Reference {
 
 export const FLAG_LABELS: Record<string, string> = {
   late: 'Late',
+  late_explained: 'Late (reason accepted)',
   early_departure: 'Early departure',
   missing_out: 'Missing OUT',
   missing_in: 'Missing IN',
@@ -99,12 +104,15 @@ export const STATUS_LABELS: Record<string, string> = {
   recorded: 'Recorded',
   exception: 'Needs review',
   leave: 'Leave / duty',
+  explained: 'Explained absence',
   no_record: 'No record',
 };
 
+/** Minutes as hours and minutes: 450 -> "7h 30m", 20400 -> "340h 00m". */
 export function hours(minutes: number): string {
   if (!minutes) return '—';
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  const whole = Math.round(minutes);
+  return `${Math.floor(whole / 60).toLocaleString('en')}h ${String(whole % 60).padStart(2, '0')}m`;
 }
 
 /** Today's date (YYYY-MM-DD) in Solomon Islands time (UTC+11, no daylight saving). */

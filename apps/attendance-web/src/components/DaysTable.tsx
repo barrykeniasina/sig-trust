@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { FLAG_LABELS, STATUS_LABELS, hours, type DayEvent, type DaySummary } from '../types';
 
 const SOURCE: Record<DayEvent['source'], string> = {
@@ -16,7 +17,11 @@ function eventLines(d: DaySummary) {
   return lines.sort((a, b) => a.time.localeCompare(b.time));
 }
 
-export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; showEmployee: boolean }) {
+/**
+ * explainLink: show "Give a reason" on working days with no record and no reason yet
+ * (the officer's own days, or people in scope for supervisors and HR).
+ */
+export default function DaysTable({ days, showEmployee, explainLink = false }: { days: DaySummary[]; showEmployee: boolean; explainLink?: boolean }) {
   if (days.length === 0) return <p className="empty">No attendance days in this range.</p>;
   return (
     <div className="table-wrap">
@@ -47,6 +52,21 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
               <td>
                 <span className={`status status-${d.flags.includes('photo_rejected') ? 'photo_rejected' : d.status}`}>{STATUS_LABELS[d.status]}</span>
                 {d.leave && <small> ({d.leave.replace('_', ' ')})</small>}
+                {d.absence && (
+                  <div>
+                    <small>
+                      {d.absence.label}
+                      {d.absence.status === 'pending' ? ' (waiting for decision)' : ''}
+                    </small>
+                  </div>
+                )}
+                {explainLink && d.status === 'no_record' && !d.absence && (
+                  <div>
+                    <Link className="link small" to={`/absence?from=${d.date}&to=${d.date}&employee_id=${encodeURIComponent(d.employee_id)}`}>
+                      Give a reason
+                    </Link>
+                  </div>
+                )}
               </td>
               <td>{d.first_in ?? '—'}</td>
               <td>{d.last_out ?? '—'}</td>
@@ -65,6 +85,21 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
                     {f === 'holiday' && d.holiday ? d.holiday : FLAG_LABELS[f] ?? f}
                   </span>
                 ))}
+                {d.late_reason && (
+                  <div>
+                    <small>
+                      Late: {d.late_reason.label}
+                      {d.late_reason.status === 'pending' ? ' (waiting for decision)' : ''}
+                    </small>
+                  </div>
+                )}
+                {explainLink && d.flags.includes('late') && !d.late_reason && (
+                  <div>
+                    <Link className="link small" to={`/absence?kind=late&from=${d.date}&employee_id=${encodeURIComponent(d.employee_id)}`}>
+                      Give a reason for being late
+                    </Link>
+                  </div>
+                )}
               </td>
               <td className="events">
                 <ul className="event-lines">
@@ -95,7 +130,7 @@ export default function DaysTable({ days, showEmployee }: { days: DaySummary[]; 
       <p className="hint">
         Photo check: a QR card clock-in waiting for a supervisor or HR to compare the kiosk photo with the approved photo (Corrections).
         It counts meanwhile. Struck through: rejected in the photo check (not the card holder), not counted. "No record" means no events
-        were recorded; it does not mean absence.
+        were recorded; it does not mean absence. Explained absence: no record, with an accepted absence reason (Absence reasons).
       </p>
     </div>
   );

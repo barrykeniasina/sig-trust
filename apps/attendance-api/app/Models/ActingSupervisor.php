@@ -12,7 +12,7 @@ class ActingSupervisor extends Model
     public const UPDATED_AT = null;
 
     /** The supervisor duties a stand-in takes on (from the away supervisor's role). */
-    public const MODULES = ['reports', 'attendance_review', 'leave_approval'];
+    public const MODULES = ['reports', 'attendance_review', 'absence', 'leave_approval'];
 
     /** Longest stand-in period, in days. */
     public const MAX_DAYS = 180;

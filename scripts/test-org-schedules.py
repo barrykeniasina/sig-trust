@@ -15,6 +15,7 @@ Test data is synthetic and kept between runs (units "TEST …", employees SIG-OR
 accounts test-orgsup-*, manual clock-ins in March 2026). The test holiday is removed again.
 """
 import importlib.util
+import subprocess
 
 import siglib
 
@@ -56,6 +57,24 @@ def ensure_unit(hr, units, name, body):
 def report(portal, employee_id):
     status, body = portal.call('GET', f'/reports/attendance?from={WEEK[0]}&to={WEEK[1]}&employee_id={employee_id}')
     return status, {d['date']: d for d in (body or {}).get('days', [])}
+
+
+def remove_test_schedules():
+    """Removes the TEST schedules for good (the app only switches schedules off), so the
+    Work schedules page shows real schedules only. Their units and people go back to the
+    schedule of the unit above, or the default."""
+    php = (
+        "$ids = DB::table('shifts')->where('name','like','TEST %')->pluck('id')->all();"
+        "if ($ids) {"
+        " DB::table('departments')->whereIn('shift_id',$ids)->update(['shift_id'=>null]);"
+        " DB::table('shift_assignments')->whereIn('shift_id',$ids)->delete();"
+        " DB::table('shifts')->whereIn('id',$ids)->delete();"
+        "}"
+        "echo 'removed '.count($ids);"
+    )
+    out = subprocess.run(['docker', 'exec', '-e', 'HOME=/tmp', 'sig-digital-trust-attendance-api-1', 'php', 'artisan', 'tinker', '--execute', php],
+                         capture_output=True, text=True, timeout=120)
+    return 'removed' in out.stdout
 
 
 def main():
@@ -165,7 +184,7 @@ def main():
 
     status, body = hr.call('GET', '/people')
     check("HR's people list holds only their ministry's staff", {e['employee_id'] for e in body['employees']} >= {'SIG-ORGT-001'}
-          and all(e['employee_id'].startswith(('SIG-ORGT', 'SIG-LV', 'SIG-PC', 'SIG-SCOPE', 'SIG-ACT')) for e in body['employees']),
+          and all(e['employee_id'].startswith(('SIG-ORGT', 'SIG-LV', 'SIG-PC', 'SIG-SCOPE', 'SIG-ACT', 'SIG-ABS')) for e in body['employees']),
           sorted({e['employee_id'] for e in body['employees']})[:5])
     status, out = hr.call('PUT', '/people/SIG-TEST-001/placement', {'unit_id': ministry})
     check('HR cannot move staff of another ministry (404)', status == 404, f'{status} {out}')
@@ -239,7 +258,7 @@ def main():
 
     # CSV carries schedule and holiday columns
     status, csv = hr.call('GET', f'/reports/attendance.csv?from={WEEK[0]}&to={WEEK[1]}&employee_id=SIG-ORGT-002')
-    check('CSV has scheduled_minutes and holiday columns', isinstance(csv, str) and 'scheduled_minutes' in csv.splitlines()[0] and ',holiday,' in csv.splitlines()[0], str(csv)[:120])
+    check('CSV has scheduled_hours and holiday columns', isinstance(csv, str) and 'scheduled_hours' in csv.splitlines()[0] and ',holiday,' in csv.splitlines()[0], str(csv)[:120])
 
     # Audit and clean-up
     status, body = admin.call('GET', '/audit?action=org.')
@@ -249,6 +268,8 @@ def main():
         if h['name'].startswith('TEST '):
             status, _ = admin.call('DELETE', f'/holidays/{h["id"]}')
             check('test holiday removed', status == 204, status)
+
+    check('test schedules removed (Work schedules shows real ones only)', remove_test_schedules())
 
     print(f'\n{"All checks passed" if not t.failures else f"{len(t.failures)} check(s) failed"}')
     raise SystemExit(1 if t.failures else 0)

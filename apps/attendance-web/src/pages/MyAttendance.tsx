@@ -69,7 +69,7 @@ export default function MyAttendance() {
         </div>
       )}
       {showForm && <CorrectionForm days={days} onDone={() => { setShowForm(false); load(); }} />}
-      <DaysTable days={days} showEmployee={false} />
+      <DaysTable days={days} showEmployee={false} explainLink={!!user.employee_id} />
     </>
   );
 }
