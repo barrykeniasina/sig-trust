@@ -122,8 +122,8 @@ final class Modules
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
-        'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Does not decide leave or attendance.', [
-            'self_service' => 'CR', 'reports' => 'R', 'leave_approval' => 'R', 'leave_admin' => 'R',
+        'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Decides absence and lateness reasons; does not decide leave or corrections.', [
+            'self_service' => 'CR', 'reports' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
             'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',
             'payroll_check' => 'R', 'users' => 'CRU',
         ]],

@@ -70,6 +70,23 @@ return [
     // App registration: redirect URI = redirect_uri below (Web platform);
     // Microsoft Graph application permission User.Read.All (+ GroupMember.Read.All
     // with a sync group), admin consented; delegated openid/profile/email.
+    // Email copies of bell notifications, sent with Microsoft Graph (sendMail) from one
+    // Microsoft 365 mailbox. App registration: Graph application permission Mail.Send, admin
+    // consented, limited to the sender mailbox (Exchange RBAC for Applications or an
+    // application access policy). Defaults to the Entra ID app below when not set.
+    // driver: off (default) | log (write to the log, send nothing) | graph.
+    'mail' => [
+        'driver' => env('ATTENDANCE_MAIL_DRIVER') ?: 'off',
+        'sender' => env('ATTENDANCE_MAIL_SENDER') ?: null,
+        'tenant_id' => env('ATTENDANCE_MAIL_TENANT_ID') ?: env('ENTRA_TENANT_ID'),
+        'client_id' => env('ATTENDANCE_MAIL_CLIENT_ID') ?: env('ENTRA_CLIENT_ID'),
+        'client_secret' => env('ATTENDANCE_MAIL_CLIENT_SECRET') ?: env('ENTRA_CLIENT_SECRET'),
+        'authority' => rtrim(env('ENTRA_AUTHORITY', 'https://login.microsoftonline.com'), '/'),
+        'graph_url' => rtrim(env('ENTRA_GRAPH_URL', 'https://graph.microsoft.com/v1.0'), '/'),
+        // Links in emails point here.
+        'portal_url' => rtrim(env('ATTENDANCE_PORTAL_URL', 'https://trust-attendance.support-si.quest/attendance'), '/'),
+    ],
+
     'entra' => [
         'tenant_id' => env('ENTRA_TENANT_ID'),
         'client_id' => env('ENTRA_CLIENT_ID'),

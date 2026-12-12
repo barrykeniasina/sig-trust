@@ -217,7 +217,11 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
   final decision; cancelled by HR), kiosk photo checks (one entry per reviewer with a count),
   self-registrations (approvers of that unit) and stand-ins (named or cancelled). Checked every
   minute and on each page change; opening one marks it read and goes to the page; read ones
-  are removed after 90 days. In-app only (no email yet). Test: `scripts/test-notifications.py`.
+  are removed after 90 days. Test: `scripts/test-notifications.py`.
+- [x] Email copies of notifications through Microsoft 365 (Microsoft Graph sendMail, app-only,
+  limited to one sender mailbox); off until configured, see `docs/email-notifications.md`.
+- [x] Ministry administrators see and decide absence and lateness reasons (Read + Update).
+- [x] Laravel 12.77 (no open Composer security advisories).
 - [ ] Timesheet approval; a stand-in named on the supervisor's own leave request.
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.
 - [ ] Revocation/status (depends on the Phase 1C format decision).

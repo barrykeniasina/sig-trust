@@ -15,6 +15,6 @@ class Notification extends Model
 
     protected function casts(): array
     {
-        return ['user_id' => 'integer', 'count' => 'integer', 'read_at' => 'datetime'];
+        return ['user_id' => 'integer', 'count' => 'integer', 'read_at' => 'datetime', 'emailed_at' => 'datetime'];
     }
 }

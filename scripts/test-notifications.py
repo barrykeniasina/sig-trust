@@ -4,7 +4,9 @@ When something is submitted, whoever may decide it (permission + the person in t
 never the person who sent it) gets a notification; when it is decided, the person it is
 about (and whoever sent it) gets one. Covered here: absence reasons, correction requests,
 leave requests (supervisor step, then HR), stand-ins; marking read; nobody outside the
-ministry is told.
+ministry is told. Email copies via Microsoft Graph are checked with Laravel's HTTP fake (no
+mail leaves the machine): token request, sendMail call, address, no repeat for folded
+notices, nothing sent when email is off.
 
 Uses the synthetic staff of test-absence.py (run that first; its reset is reused) and the
 test HR officer of "TEST Ministry of Testing".
@@ -107,6 +109,42 @@ def main():
     check('mark all as read', bell(officer)['unread'] == 0, bell(officer)['unread'])
     status, _ = Portal(None, None).call('GET', '/notifications')
     check('signed out: no notifications (401)', status == 401, status)
+
+    # Email copies (Microsoft Graph sendMail), against a fake Microsoft
+    php = r"""
+use Illuminate\Support\Facades\Http; use Illuminate\Support\Facades\Cache; use App\Models\Notification;
+$u = App\Models\User::where('username','test-abs-sup')->first(); $u->forceFill(['email'=>'test-abs-sup@test.invalid'])->save();
+$n = app(App\Services\Notifications\Notifier::class);
+Http::fake(['login.microsoftonline.com/*'=>Http::response(['access_token'=>'fake-token'],200),'graph.microsoft.com/*'=>Http::response(null,202)]);
+config(['attendance.mail.driver'=>'off']); $n->send([$u],'test.mail','TEST off','x','/absence');
+echo 'OFF '.count(Http::recorded()).PHP_EOL;
+config(['attendance.mail.driver'=>'graph','attendance.mail.sender'=>'attendance@test.invalid','attendance.mail.tenant_id'=>'tenant-1',
+  'attendance.mail.client_id'=>'client-1','attendance.mail.client_secret'=>'not-a-secret','attendance.mail.authority'=>'https://login.microsoftonline.com',
+  'attendance.mail.graph_url'=>'https://graph.microsoft.com/v1.0']);
+Cache::forget('mail:graph-token');
+$n->send([$u],'test.mail','TEST waiting for you','Family · Mon 7 Dec','/absence');
+$n->send([$u],'test.group','TEST photo checks','one','/corrections','test-group');
+$n->send([$u],'test.group','TEST photo checks','two','/corrections','test-group');
+$calls = collect(Http::recorded())->map(fn($p)=>$p[0]);
+$mails = $calls->filter(fn($r)=>str_contains($r->url(),'/sendMail'))->values();
+echo 'TOKEN '.($calls->contains(fn($r)=>str_contains($r->url(),'/tenant-1/oauth2/v2.0/token') && $r['grant_type']==='client_credentials') ? 'yes':'no').PHP_EOL;
+echo 'MAILS '.$mails->count().PHP_EOL;
+$m = $mails->first();
+echo 'URL '.($m && str_ends_with($m->url(),'/users/attendance%40test.invalid/sendMail') ? 'yes':'no').PHP_EOL;
+echo 'AUTH '.($m && $m->hasHeader('Authorization','Bearer fake-token') ? 'yes':'no').PHP_EOL;
+echo 'TO '.($m ? $m['message']['toRecipients'][0]['emailAddress']['address'] : '').PHP_EOL;
+echo 'LINK '.($m && str_contains($m['message']['body']['content'],'https://trust-attendance.support-si.quest/attendance/absence') ? 'yes':'no').PHP_EOL;
+echo 'STAMPED '.Notification::where('user_id',$u->id)->where('kind','test.mail')->whereNotNull('emailed_at')->count().PHP_EOL;
+Notification::where('user_id',$u->id)->where('kind','like','test.%')->delete(); Cache::forget('mail:graph-token');
+"""
+    out = ab.tinker(php)
+    got = dict(line.split(' ', 1) for line in out.splitlines() if line.split(' ', 1)[0] in ('OFF', 'TOKEN', 'MAILS', 'URL', 'AUTH', 'TO', 'LINK', 'STAMPED'))
+    check('email off: nothing is sent', got.get('OFF') == '0', out[-400:])
+    check('email on: the app gets a Microsoft token (client credentials)', got.get('TOKEN') == 'yes', got)
+    check('… and sends with Graph sendMail from the sender mailbox, with that token', got.get('URL') == 'yes' and got.get('AUTH') == 'yes', got)
+    check("… to the user's address, with a link to the page", got.get('TO') == 'test-abs-sup@test.invalid' and got.get('LINK') == 'yes', got)
+    check('folded repeats are not emailed again (2 emails for 3 notices)', got.get('MAILS') == '2', got)
+    check('the notification records when it was emailed', got.get('STAMPED') == '1', got)
 
     print(f'\n{"All checks passed" if not t.failures else f"{len(t.failures)} check(s) failed"}')
     raise SystemExit(1 if t.failures else 0)

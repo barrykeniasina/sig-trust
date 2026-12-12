@@ -204,6 +204,13 @@ services:
       ENTRA_EMPLOYEE_ID_ATTRIBUTE: ${ENTRA_EMPLOYEE_ID_ATTRIBUTE:-employeeId}
       ENTRA_AUTO_PROVISION: ${ENTRA_AUTO_PROVISION:-true}
       ENTRA_MANAGERS_SUPERVISE: ${ENTRA_MANAGERS_SUPERVISE:-true}
+      # Email copies of notifications via Microsoft Graph (docs/email-notifications.md). off | log | graph
+      ATTENDANCE_MAIL_DRIVER: ${ATTENDANCE_MAIL_DRIVER:-off}
+      ATTENDANCE_MAIL_SENDER: ${ATTENDANCE_MAIL_SENDER:-}
+      ATTENDANCE_MAIL_TENANT_ID: ${ATTENDANCE_MAIL_TENANT_ID:-}
+      ATTENDANCE_MAIL_CLIENT_ID: ${ATTENDANCE_MAIL_CLIENT_ID:-}
+      ATTENDANCE_MAIL_CLIENT_SECRET: ${ATTENDANCE_MAIL_CLIENT_SECRET:-}
+      ATTENDANCE_PORTAL_URL: ${ATTENDANCE_PORTAL_URL:-https://trust-attendance.support-si.quest/attendance}
     volumes:
       - ../config/employees.csv:/config/employees.csv:ro
     networks: [default, face]
