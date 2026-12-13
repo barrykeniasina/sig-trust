@@ -221,6 +221,10 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
 - [x] Email copies of notifications through Microsoft 365 (Microsoft Graph sendMail, app-only,
   limited to one sender mailbox); off until configured, see `docs/email-notifications.md`.
 - [x] Ministry administrators see and decide absence and lateness reasons (Read + Update).
+- [x] Approved leave in the person's own Outlook calendar (all-day, Out of office, private;
+  deleted when cancelled; Microsoft Graph, app-only, limited to staff mailboxes); off until
+  configured, see `docs/outlook-calendar.md`. Test: `scripts/test-outlook.py`.
+- [x] Rebranded as SIG TIME (logo, web app, PDF summary, emails, kiosk app; APK not rebuilt yet).
 - [x] Laravel 12.77 (no open Composer security advisories).
 - [ ] Timesheet approval; a stand-in named on the supervisor's own leave request.
 - [ ] OIDC sign-in, managed-device kiosk identity (mTLS), least-privilege SQL login.

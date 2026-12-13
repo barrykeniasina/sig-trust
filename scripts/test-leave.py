@@ -15,6 +15,7 @@ SIG-LVT-00x, accounts test-lv-*). All leave is in 2027 and earlier test leave is
 cancelled at the start of each run. The annual leave type's settings are restored.
 """
 import importlib.util
+import subprocess
 
 import siglib
 
@@ -90,6 +91,17 @@ def main():
     for rec in body.get('leave', []):
         if rec['employee_id'] in PEOPLE and not rec['cancelled'] and not rec['from_request']:
             hr.call('POST', f'/leave/{rec["id"]}/cancel')
+    # Then delete the cancelled and rejected test requests (and their cancelled leave records),
+    # so they do not pile up past the 100 requests an officer's own list shows.
+    php = ("$ids = DB::table('leave_requests')->where('employee_id','like','SIG-LVT-%')"
+           "->whereIn('status',['cancelled','rejected'])->pluck('id')->all();"
+           "foreach (array_chunk($ids, 500) as $c) { DB::table('leave_and_duty')->whereIn('leave_request_id',$c)"
+           "->whereNotNull('cancelled_at')->delete(); DB::table('leave_and_duty')->whereIn('leave_request_id',$c)"
+           "->update(['leave_request_id'=>null]); DB::table('leave_requests')->whereIn('id',$c)->delete(); }"
+           "echo 'CLEARED '.count($ids);")
+    out = subprocess.run(['docker', 'exec', '-e', 'HOME=/tmp', 'sig-digital-trust-attendance-api-1', 'php', 'artisan', 'tinker',
+                          '--execute', php], capture_output=True, text=True, timeout=120).stdout
+    check('earlier test requests cleared', 'CLEARED' in out, out)
 
     # Leave types
     status, body = hr.call('GET', '/leave/types')

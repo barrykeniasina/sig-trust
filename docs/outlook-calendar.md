@@ -1,0 +1,88 @@
+# Approved leave in Outlook calendars (Microsoft 365)
+
+When leave is approved (a request approved by HR, or leave HR records directly), SIG TIME
+adds an all-day event to the person's own Outlook calendar:
+
+- subject "Annual leave (SIG TIME)" (the leave type name), category "SIG TIME";
+- shown as **Out of office**, marked **private**, no reminder, no meeting request;
+- covering the leave days in Solomon Islands time (Central Pacific Standard Time).
+
+Colleagues who share or view that calendar see "Out of office", and Teams and Outlook show
+the person as away. The reason for the leave is not copied into the event. When HR cancels
+the leave, the event is deleted.
+
+The event is added after the page has answered, so nobody waits for Microsoft 365. Each
+event has a fixed transaction id (`sigtime-leave-<record id>`), so a retry never makes a
+second copy.
+
+This is **off** until the settings below are in `.env`.
+
+## Set up (Microsoft 365 / Entra ID administrator)
+
+It uses the same app identity as email notifications (`docs/email-notifications.md`): the
+`ATTENDANCE_MAIL_TENANT_ID/CLIENT_ID/CLIENT_SECRET` settings, or the Entra sign-in app
+(`ENTRA_*`) when those are not set.
+
+1. **App registration** (Entra admin centre → App registrations): the mail app, or a new one.
+   - API permissions → Microsoft Graph → **Application** permission **Calendars.ReadWrite** →
+     Grant admin consent.
+   - Certificates & secrets → client secret (if this is a new app).
+2. **Limit the app to staff mailboxes.** Without this, Calendars.ReadWrite lets the app change
+   every calendar in the tenant, including the Minister's. In Exchange Online PowerShell
+   (RBAC for Applications):
+
+   ```powershell
+   Connect-ExchangeOnline
+   # once per app (skip if done for email):
+   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "SIG TIME"
+   # the mailboxes SIG TIME may write to, e.g. a mail-enabled security group of pilot staff:
+   New-ManagementScope -Name "SIG TIME calendars" -RecipientRestrictionFilter "MemberOfGroup -eq '<group distinguished name>'"
+   New-ManagementRoleAssignment -App <client-id> -Role "Application Calendars.ReadWrite" -CustomResourceScope "SIG TIME calendars"
+   ```
+
+   Then remove the tenant-wide Calendars.ReadWrite consent from the app registration, so only
+   the scoped Exchange role applies. Check with
+   `Test-ServicePrincipalAuthorization -Identity <client-id> -Resource <a staff address>`.
+   For a first trial, the scope can be a single mailbox:
+   `-RecipientRestrictionFilter "PrimarySmtpAddress -eq '<your address>'"`.
+
+## Switch it on
+
+Add to `sig-digital-trust/.env` (never commit this file), next to the mail settings:
+
+```
+ATTENDANCE_CALENDAR_DRIVER=graph
+ATTENDANCE_CALENDAR_DOMAINS=<ministry domain>,<another domain>
+```
+
+`ATTENDANCE_CALENDAR_DOMAINS` lists the Microsoft 365 email domains. Set it: addresses on
+other domains (a personal Gmail on a staff record) are skipped instead of being sent to
+Microsoft. Then recreate the API and reload the gateway:
+
+```
+docker compose --env-file .env -f deploy/compose/compose.yaml up -d attendance-api
+docker exec sig-digital-trust-gateway-1 nginx -s reload
+```
+
+## Whose calendar
+
+The person's Microsoft account if they have signed in with Microsoft (Entra object id), else
+the first address on an allowed domain from: their account email, their staff record email,
+their username. People with none of these are **skipped** (the leave is still approved; only
+the calendar entry is missing).
+
+Each leave record keeps `outlook_mailbox`, `outlook_event_id`, `outlook_status`
+(created, removed, skipped, failed), `outlook_error` and `outlook_synced_at`.
+
+## Leave approved before this was switched on, and retries
+
+```
+docker exec -e HOME=/tmp sig-digital-trust-attendance-api-1 php artisan attendance:outlook-sync --dry-run
+docker exec -e HOME=/tmp sig-digital-trust-attendance-api-1 php artisan attendance:outlook-sync [--employee=<employee id>]
+```
+
+It adds events for approved leave ending in the last 30 days or later that has none yet
+(never tried, failed, or skipped because there was no address then), and deletes events of
+cancelled leave. Run it after fixing someone's email, or after Microsoft 365 was unavailable.
+
+Test: `scripts/test-outlook.py` (uses a fake Microsoft endpoint; nothing is sent).
