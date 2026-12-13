@@ -121,7 +121,7 @@ echo 'OFF '.count(Http::recorded()).PHP_EOL;
 config(['attendance.mail.driver'=>'graph','attendance.mail.sender'=>'attendance@test.invalid','attendance.mail.tenant_id'=>'tenant-1',
   'attendance.mail.client_id'=>'client-1','attendance.mail.client_secret'=>'not-a-secret','attendance.mail.authority'=>'https://login.microsoftonline.com',
   'attendance.mail.graph_url'=>'https://graph.microsoft.com/v1.0']);
-Cache::forget('mail:graph-token');
+Cache::forget(App\Services\Microsoft\GraphApp::TOKEN_CACHE);
 $n->send([$u],'test.mail','TEST waiting for you','Family · Mon 7 Dec','/absence');
 $n->send([$u],'test.group','TEST photo checks','one','/corrections','test-group');
 $n->send([$u],'test.group','TEST photo checks','two','/corrections','test-group');
@@ -135,7 +135,7 @@ echo 'AUTH '.($m && $m->hasHeader('Authorization','Bearer fake-token') ? 'yes':'
 echo 'TO '.($m ? $m['message']['toRecipients'][0]['emailAddress']['address'] : '').PHP_EOL;
 echo 'LINK '.($m && str_contains($m['message']['body']['content'],'https://trust-attendance.support-si.quest/attendance/absence') ? 'yes':'no').PHP_EOL;
 echo 'STAMPED '.Notification::where('user_id',$u->id)->where('kind','test.mail')->whereNotNull('emailed_at')->count().PHP_EOL;
-Notification::where('user_id',$u->id)->where('kind','like','test.%')->delete(); Cache::forget('mail:graph-token');
+Notification::where('user_id',$u->id)->where('kind','like','test.%')->delete(); Cache::forget(App\Services\Microsoft\GraphApp::TOKEN_CACHE);
 """
     out = ab.tinker(php)
     got = dict(line.split(' ', 1) for line in out.splitlines() if line.split(' ', 1)[0] in ('OFF', 'TOKEN', 'MAILS', 'URL', 'AUTH', 'TO', 'LINK', 'STAMPED'))

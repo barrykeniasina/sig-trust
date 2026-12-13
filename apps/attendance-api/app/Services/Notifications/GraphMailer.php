@@ -2,8 +2,7 @@
 
 namespace App\Services\Notifications;
 
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
+use App\Services\Microsoft\GraphApp;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -17,7 +16,7 @@ class GraphMailer
     {
         $c = config('attendance.mail');
 
-        return $c['driver'] === 'log' || ($c['driver'] === 'graph' && $c['sender'] && $c['tenant_id'] && $c['client_id'] && $c['client_secret']);
+        return $c['driver'] === 'log' || ($c['driver'] === 'graph' && $c['sender'] && GraphApp::configured());
     }
 
     /** True when sent (or written to the log in "log" mode). Never throws. */
@@ -30,8 +29,7 @@ class GraphMailer
 
                 return true;
             }
-            $response = Http::withToken($this->token())->acceptJson()->timeout(20)
-                ->post($c['graph_url'].'/users/'.rawurlencode($c['sender']).'/sendMail', [
+            $response = GraphApp::client()->post('/users/'.rawurlencode($c['sender']).'/sendMail', [
                     'message' => [
                         'subject' => $subject,
                         'body' => ['contentType' => 'HTML', 'content' => $html],
@@ -40,7 +38,7 @@ class GraphMailer
                     'saveToSentItems' => false,
                 ]);
             if ($response->status() === 401) {
-                Cache::forget('mail:graph-token');
+                GraphApp::forgetToken();
             }
             if ($response->status() !== 202) {
                 Log::warning('email not sent', ['status' => $response->status(), 'error' => $response->json('error.code')]);
@@ -54,23 +52,5 @@ class GraphMailer
 
             return false;
         }
-    }
-
-    private function token(): string
-    {
-        return Cache::remember('mail:graph-token', 3000, function () {
-            $c = config('attendance.mail');
-            $response = Http::asForm()->timeout(15)->post($c['authority'].'/'.rawurlencode($c['tenant_id']).'/oauth2/v2.0/token', [
-                'client_id' => $c['client_id'],
-                'client_secret' => $c['client_secret'],
-                'grant_type' => 'client_credentials',
-                'scope' => 'https://graph.microsoft.com/.default',
-            ]);
-            if (! $response->ok() || ! is_string($response->json('access_token'))) {
-                throw new \RuntimeException('mail token HTTP '.$response->status().' '.$response->json('error'));
-            }
-
-            return $response->json('access_token');
-        });
     }
 }

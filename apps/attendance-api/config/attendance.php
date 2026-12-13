@@ -1,6 +1,6 @@
 <?php
 
-// SIG Smart Attendance settings. Values come from the Compose environment
+// SIG TIME settings. Values come from the Compose environment
 // (project .env); the defaults are for local development only.
 return [
     // Local time used for display and day boundaries. Events are stored in UTC.
@@ -85,6 +85,18 @@ return [
         'graph_url' => rtrim(env('ENTRA_GRAPH_URL', 'https://graph.microsoft.com/v1.0'), '/'),
         // Links in emails point here.
         'portal_url' => rtrim(env('ATTENDANCE_PORTAL_URL', 'https://trust-attendance.support-si.quest/attendance'), '/'),
+    ],
+
+    // Approved leave in the employee's own Outlook calendar (all day, shown as Out of office),
+    // removed again when the leave is cancelled. Same app as email (attendance.mail), with the
+    // Graph application permission Calendars.ReadWrite limited to staff mailboxes.
+    // driver: off (default) | graph. domains: only addresses on these domains are used as
+    // Microsoft 365 mailboxes (comma-separated, e.g. "sig.gov.sb,mof.gov.sb"); empty = any.
+    'calendar' => [
+        'driver' => env('ATTENDANCE_CALENDAR_DRIVER') ?: 'off',
+        'domains' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('ATTENDANCE_CALENDAR_DOMAINS', '')))))),
+        // Windows time zone name Outlook uses for Solomon Islands time (UTC+11).
+        'time_zone' => 'Central Pacific Standard Time',
     ],
 
     'entra' => [

@@ -44,8 +44,8 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
   return (
     <div className="login">
       <div className="card login-card">
-        <img src={LOGO_URL} alt="SIG Trust" className="login-logo" />
-        <h1>Attendance</h1>
+        <img src={LOGO_URL} alt="SIG TIME" className="login-logo" />
+        <h1>Sign in to SIG TIME</h1>
         <p className="muted">Development environment. Synthetic records only.</p>
         <Notice kind="error">{error}</Notice>
         {options.entra && (

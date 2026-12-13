@@ -294,7 +294,9 @@ class LeaveService
             }
             $now = now()->format('Y-m-d H:i:s.v');
             if ($request->status === 'approved') {
+                $ids = LeaveRecord::current()->where('leave_request_id', $request->id)->pluck('id')->all();
                 LeaveRecord::current()->where('leave_request_id', $request->id)->update(['cancelled_by' => $user->id, 'cancelled_at' => $now]);
+                \App\Services\Microsoft\OutlookCalendar::soon($ids); // take it out of Outlook
             }
             $request->fill(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancelled_at' => $now, 'cancel_note' => $note])->save();
             Audit::record(Audit::actorFor($user), 'leave.cancelled', 'leave-request:'.$request->id, ['employee' => $request->employee_id]);

@@ -188,9 +188,9 @@ function Header({ terminal, online, queued, onLongPress }: { terminal: Terminal 
   return (
     <View style={styles.header}>
       <Pressable onLongPress={onLongPress} delayLongPress={3000} style={styles.headerTitle}>
-        <Image source={require('./assets/sig-trust-logo.png')} style={styles.logo} />
+        <Image source={require('./assets/sig-time-logo.png')} style={styles.logo} />
         <View>
-          <Text style={styles.headerText}>SIG Smart Attendance</Text>
+          <Text style={styles.headerText}>SIG TIME</Text>
           {terminal && <Text style={styles.headerSub}>{terminal.site} · {terminal.terminal}</Text>}
         </View>
       </Pressable>

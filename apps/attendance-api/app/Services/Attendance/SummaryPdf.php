@@ -28,6 +28,14 @@ final class SummaryPdf
         return (string) $pdf->output();
     }
 
+    /** The SIG TIME logo as a data URI (dompdf reads no remote files). */
+    private static function logo(): string
+    {
+        $file = resource_path('branding/sig-time-logo.png');
+
+        return is_file($file) ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($file)) : '';
+    }
+
     public static function html(array $s): string
     {
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -88,6 +96,7 @@ final class SummaryPdf
 @page { margin: 14mm 13mm 12mm 13mm; }
 body { font-family: "DejaVu Sans", sans-serif; font-size: 8.6pt; color: #1d2a36; }
 .band { border-bottom: 2.5px solid #1f5f8b; padding-bottom: 6px; margin-bottom: 8px; }
+.logo { float: left; width: 46px; height: 46px; margin: 0 10px 0 0; }
 .org { font-size: 7.6pt; letter-spacing: 0.6px; color: #1f5f8b; font-weight: bold; }
 h1 { font-size: 15pt; margin: 3px 0 2px; }
 .sub { font-size: 8.6pt; color: #4b5a68; }
@@ -113,7 +122,7 @@ table { border-collapse: collapse; width: 100%; }
 </style></head><body>
 <div class="band">
   <div class="to">For the Director / Permanent Secretary<br>Prepared by '.$e($s['prepared_by']).'<br>'.$e($s['generated_at']).'</div>
-  <div class="org">SOLOMON ISLANDS GOVERNMENT · SIG SMART ATTENDANCE</div>
+  <img class="logo" src="'.self::logo().'" alt="SIG TIME"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TIME</div>
   <h1>Attendance summary '.$e($s['year']).'</h1>
   <div class="sub">'.$e($s['organisation']).' · '.$e($period).' · '.$num($s['staff']).' staff</div>
 </div>
@@ -136,7 +145,7 @@ Attendance rate: days with a clock-in, divided by days due less approved leave a
 with an absence reason (for example a doctor\'s report) accepted by a supervisor or HR. Unexplained absence: no clock-in,
 no leave and no accepted reason. It includes forgotten clock-ins, so it shows where to follow up and is not proof of absence.
 Hours are paired clock-in and clock-out times, in hours and minutes. Worked on public holidays or days off: '.$num($t['worked_days_off']).' days (not counted as days due).</div>
-<div class="foot">SIG Smart Attendance · attendance summary '.$e($s['year']).' · '.$e($s['organisation']).' · pilot data</div>
+<div class="foot">SIG TIME · attendance summary '.$e($s['year']).' · '.$e($s['organisation']).' · pilot data</div>
 </body></html>';
     }
 }

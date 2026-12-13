@@ -6,14 +6,14 @@ const allowHttp = process.env.KIOSK_ALLOW_HTTP === '1';
 
 module.exports = {
   expo: {
-    name: 'SIG Kiosk',
+    name: 'SIG TIME Kiosk',
     slug: 'sig-kiosk',
     version: '0.2.0',
     orientation: 'landscape',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     backgroundColor: '#f4f6f9',
-    splash: { image: './assets/sig-trust-logo.png', resizeMode: 'contain', backgroundColor: '#0b2a5e' },
+    splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#ffffff' },
     android: {
       package: 'sb.gov.sig.kiosk',
       versionCode: 3,

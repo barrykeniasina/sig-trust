@@ -69,7 +69,7 @@ export default function Register() {
   return (
     <div className="login">
       <div className="card login-card">
-        <img src={LOGO_URL} alt="SIG Trust" className="login-logo" />
+        <img src={LOGO_URL} alt="SIG TIME" className="login-logo" />
         <h1>Request an attendance account</h1>
         {done ? (
           <>

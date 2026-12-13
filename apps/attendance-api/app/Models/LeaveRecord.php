@@ -20,6 +20,17 @@ class LeaveRecord extends Model
         return ['start_date' => 'date', 'end_date' => 'date', 'days' => 'float', 'leave_type_id' => 'integer', 'cancelled_at' => 'datetime'];
     }
 
+    /** Approved leave goes into the person's Outlook calendar; cancelling removes it. */
+    protected static function booted(): void
+    {
+        static::created(fn (LeaveRecord $r) => \App\Services\Microsoft\OutlookCalendar::soon([$r->id]));
+        static::updated(function (LeaveRecord $r) {
+            if ($r->wasChanged('cancelled_at') && $r->cancelled_at) {
+                \App\Services\Microsoft\OutlookCalendar::soon([$r->id]);
+            }
+        });
+    }
+
     /** Records that count (not cancelled). */
     public function scopeCurrent($query)
     {

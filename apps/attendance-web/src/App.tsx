@@ -149,7 +149,7 @@ function Portal() {
 }
 
 /**
- * The SIG AMIS app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
+ * The SIG TIME app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
  * a 64 px header with the breadcrumb and the user menu, the page, and a footer bar.
  * The sidebar folds to icons on wide screens and slides in on small ones.
  */
@@ -207,11 +207,11 @@ function Shell({
     <div className={`ax-shell${drawer ? ' is-drawer' : ''}`}>
       <header className="ax-topbar">
         <div className="ax-topbar-inner">
-          <Link to="/" className="ax-brand-link" title="Attendance">
+          <Link to="/" className="ax-brand-link" title="SIG TIME">
             <span className="ax-brand-mark">
               <img src={LOGO_URL} alt="" />
             </span>
-            <span className="ax-brand-name">Attendance</span>
+            <span className="ax-brand-name">SIG TIME</span>
           </Link>
 
           <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
@@ -320,7 +320,7 @@ function Shell({
       <div className="ax-subbar">
         <div className="ax-subbar-inner">
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
-            <Link to="/">Attendance</Link>
+            <Link to="/">SIG TIME</Link>
             <ChevronRight size={13} aria-hidden />
             <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
           </nav>
@@ -334,7 +334,7 @@ function Shell({
       <main className="ax-main page">{children}</main>
       <footer className="ax-footer">
         <span className="ax-footer-group">
-          <strong>SIG Smart Attendance</strong>
+          <strong>SIG TIME</strong>
           <span className="ax-footer-sep">·</span>
           <span>Solomon Islands Government</span>
         </span>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test of how officers get into SIG Smart Attendance.
+"""End-to-end test of how officers get into SIG TIME.
 
 Self-registration: an officer requests an account, HR approves it, the officer signs
 in, requests their own wallet credential offer, a software wallet redeems it with the

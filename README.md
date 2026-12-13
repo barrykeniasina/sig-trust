@@ -42,7 +42,7 @@ with a hidden transaction code and a countdown. Activity is written to an audit 
 One shared operator login is a development measure: UAT needs SSO, issuance approval
 and separated duties.
 
-## Smart Attendance web app (Phase 2)
+## SIG TIME attendance web app (Phase 2)
 
 Laravel 12 API (`apps/attendance-api`, PHP 8.4 FPM), SQL Server 2022 (Developer edition,
 development only) and a React web app (`apps/attendance-web`). Loopback gateway only;

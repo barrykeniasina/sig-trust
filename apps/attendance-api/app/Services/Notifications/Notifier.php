@@ -120,12 +120,12 @@ class Notifier
                     continue;
                 }
                 $link = $portal.($n->link ?? '/');
-                $text = $n->title."\n\n".($n->body ? $n->body."\n\n" : '')."Open: $link\n\nSIG Smart Attendance. You get this email because something waits for you or was decided for you.";
+                $text = $n->title."\n\n".($n->body ? $n->body."\n\n" : '')."Open: $link\n\nSIG TIME. You get this email because something waits for you or was decided for you.";
                 $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                 $html = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1d2a36">'
                     .'<p style="font-size:16px;font-weight:600;margin:0 0 8px">'.$e($n->title).'</p>'
                     .($n->body ? '<p style="margin:0 0 16px">'.$e($n->body).'</p>' : '')
-                    .'<p><a href="'.$e($link).'" style="background:#1f5f8b;color:#fff;padding:8px 14px;border-radius:4px;text-decoration:none">Open in SIG Smart Attendance</a></p>'
+                    .'<p><a href="'.$e($link).'" style="background:#1f5f8b;color:#fff;padding:8px 14px;border-radius:4px;text-decoration:none">Open in SIG TIME</a></p>'
                     .'<p style="font-size:12px;color:#6b7a88;margin-top:24px">You get this email because something waits for you or was decided for you.</p></div>';
                 if ($mailer->send($to, $n->title, $text, $html)) {
                     $n->forceFill(['emailed_at' => now('UTC')->format('Y-m-d H:i:s.v')])->save();

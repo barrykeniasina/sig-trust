@@ -131,7 +131,7 @@ services:
     logging: *logging
     restart: unless-stopped
 
-  # --- Phase 2: SIG Smart Attendance (loopback gateway only) -------------------------
+  # --- Phase 2: SIG TIME (attendance) (loopback gateway only) -------------------------
   attendance-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -155,7 +155,7 @@ services:
     build: ../../apps/attendance-api
     image: sig-attendance-api:dev
     environment:
-      APP_NAME: SIG Smart Attendance
+      APP_NAME: SIG TIME
       APP_ENV: local
       APP_DEBUG: "false"
       APP_KEY: ${ATTENDANCE_APP_KEY:?Run scripts/bootstrap.py}
@@ -211,6 +211,9 @@ services:
       ATTENDANCE_MAIL_CLIENT_ID: ${ATTENDANCE_MAIL_CLIENT_ID:-}
       ATTENDANCE_MAIL_CLIENT_SECRET: ${ATTENDANCE_MAIL_CLIENT_SECRET:-}
       ATTENDANCE_PORTAL_URL: ${ATTENDANCE_PORTAL_URL:-https://trust-attendance.support-si.quest/attendance}
+      # Approved leave in Outlook calendars (docs/outlook-calendar.md). off | graph
+      ATTENDANCE_CALENDAR_DRIVER: ${ATTENDANCE_CALENDAR_DRIVER:-off}
+      ATTENDANCE_CALENDAR_DOMAINS: ${ATTENDANCE_CALENDAR_DOMAINS:-}
     volumes:
       - ../config/employees.csv:/config/employees.csv:ro
     networks: [default, face]

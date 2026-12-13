@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * The modules of SIG Smart Attendance and what Create, Read, Update and Delete mean in
+ * The modules of SIG TIME and what Create, Read, Update and Delete mean in
  * each. A role holds any of the four actions per module (role_permissions). Which
  * people a role sees is its scope: own (only themselves), team (their unit, the units
  * below it, and everyone who reports to them), organisation (the ministry, division or
