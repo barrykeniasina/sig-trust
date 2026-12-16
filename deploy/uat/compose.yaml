@@ -1,0 +1,294 @@
+# SIG Digital Trust UAT server: attendance and leave, wallet issuer and verifier.
+# Run it through ./uat.sh, which supplies the settings (uat.env) and passwords (runtime/secrets.env).
+# Only the gateway has ports. Images come with the package; nothing is downloaded.
+name: ${COMPOSE_PROJECT:-sig-trust-uat}
+
+x-service: &service
+  pull_policy: never
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  database:
+    <<: *service
+    image: postgres:15-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      CERTIFY_DB_PASSWORD: ${CERTIFY_DB_PASSWORD:?}
+      VERIFY_DB_PASSWORD: ${VERIFY_DB_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./app/config/10-certify.sql:/docker-entrypoint-initdb.d/10-certify.sql:ro
+      - ./app/config/20-verify.sql:/docker-entrypoint-initdb.d/20-verify.sql:ro
+      - ./app/config/30-service-roles.sh:/docker-entrypoint-initdb.d/30-service-roles.sh:ro
+    healthcheck:
+      # Over TCP: the temporary server used while the init scripts run does not listen there.
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d inji_verify"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Pending credential offers: they survive a restart of Certify.
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDISCLI_AUTH"']
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  certify:
+    <<: *service
+    image: injistack/inji-certify-with-plugins:0.14.0
+    user: root
+    environment:
+      container_user: mosip
+      # Later profiles win: the UAT file only has the differences.
+      active_profile_env: default,sig-dev,sig-uat
+      SPRING_CONFIG_NAME: certify
+      SPRING_CONFIG_LOCATION: /home/mosip/config/
+      enable_certify_artifactory: "false"
+      download_hsm_client: "false"
+      SIG_ISSUER_URL: https://${ISSUER_HOST:?}
+      SIG_ISSUER_DID: did:web:${ISSUER_HOST:?}
+      POSTGRES_PASSWORD: ${CERTIFY_DB_PASSWORD:?}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      CERTIFY_KEYSTORE_PASSWORD: ${CERTIFY_KEYSTORE_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
+    volumes:
+      - ./app/config/certify:/home/mosip/config:ro
+      - certify-keys:/home/mosip/CERTIFY_PKCS12
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8090/v1/certify/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 18
+    depends_on:
+      database: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  verify-service:
+    <<: *service
+    image: injistack/inji-verify-service:0.18.2
+    user: root
+    environment:
+      active_profile_env: default
+      DATABASE_HOST: database
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: inji_verify
+      DATABASE_SCHEMA: verify
+      DATABASE_USERNAME: sig_verify
+      DATABASE_PASSWORD: ${VERIFY_DB_PASSWORD:?}
+      INJI_VP_SUBMISSION_BASE_URL: https://${VERIFY_HOST:?}/v1/verify
+      INJI_DID_VERIFY_URI: did:web:${VERIFY_HOST:?}:v1:verify
+      INJI_DID_VERIFY_PUBLIC_KEY_URI: did:web:${VERIFY_HOST:?}:v1:verify#key-0
+      INJI_VERIFY_REDIRECT_URI: https://${VERIFY_HOST:?}
+      INJI_KEYSTORE_FILE_PATH: file:/run/sig/verify.p12
+      INJI_KEYSTORE_FILE_PASS: ${VERIFY_KEYSTORE_PASSWORD:?}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
+      # Trust the CA of the server certificate (it reads the issuer's DID through the gateway).
+      USE_SYSTEM_CA_CERTS: "1"
+    volumes:
+      - ./runtime/keys/verify.p12:/run/sig/verify.p12:ro
+      - ./runtime/trust:/certificates:ro
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/v1/verify/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 18
+    depends_on:
+      database: { condition: service_healthy }
+
+  verify-ui:
+    <<: *service
+    image: injistack/inji-verify-ui:0.18.2
+    environment:
+      DEFAULT_TITLE: SIG Trust Verify (UAT)
+      DEFAULT_THEME: car_theme
+      DEFAULT_FAVICON: favicon.ico
+      DEFAULT_LANG: en
+      INTERNET_CONNECTIVITY_CHECK_ENDPOINT: /healthz
+      INTERNET_CONNECTIVITY_CHECK_TIMEOUT: "10000"
+      OVP_QR_HEADER: "INJI_OVP://payload="
+      VERIFIABLE_CLAIMS_CONFIG_URL: /assets/config.json
+      VP_SUBMISSION_SUPPORTED: "false"
+      CLIENT_ID: inji-verify-ui
+      CLIENT_ID_DID: did:web:${VERIFY_HOST:?}:v1:verify
+      DISPLAY_TIMEOUT: "60000"
+    volumes:
+      - ./app/config/verify-ui.json:/usr/share/nginx/html/assets/config.json:ro
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO /dev/null http://127.0.0.1:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  issuer-portal:
+    <<: *service
+    image: sig-issuer-portal:uat-${VERSION:?}
+    environment:
+      PORTAL_ENV_NAME: UAT
+      REGISTRY_CSV: /config/registry/employees.csv
+      ISSUER_PORTAL_PASSWORD: ${ISSUER_PORTAL_PASSWORD:?}
+      ISSUER_PORTAL_SECRET: ${ISSUER_PORTAL_SECRET:?}
+      CERTIFY_INTERNAL_URL: http://certify:8090/v1/certify
+    volumes:
+      - ./runtime/registry:/config/registry:ro
+      - ./runtime/config/credentials:/config/credentials:ro
+      - issuer-portal:/data
+    depends_on:
+      certify: { condition: service_healthy }
+
+  attendance-db:
+    <<: *service
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      # Developer edition: free for development and testing (UAT), not for production.
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${ATTENDANCE_SA_PASSWORD:?}
+      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_MB:-3072}
+    volumes:
+      - attendance-db:/var/opt/mssql
+    healthcheck:
+      test: [CMD-SHELL, "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 18
+
+  attendance-api:
+    <<: *service
+    image: sig-attendance-api:uat-${VERSION:?}
+    environment:
+      APP_NAME: SIG TIME
+      APP_ENV: uat
+      APP_DEBUG: "false"
+      APP_KEY: ${ATTENDANCE_APP_KEY:?}
+      APP_URL: https://${ATTENDANCE_HOST:?}/attendance
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: info
+      DB_CONNECTION: sqlsrv
+      DB_HOST: attendance-db
+      DB_PORT: "1433"
+      DB_DATABASE: sig_attendance
+      # Its own login, only for this database (made by uat.sh). Never sa.
+      DB_USERNAME: sig_attendance
+      DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:?}
+      DB_TRUST_SERVER_CERTIFICATE: "true"
+      SESSION_DRIVER: database
+      SESSION_COOKIE: sig_attendance_session
+      SESSION_PATH: /attendance
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_SAME_SITE: lax
+      SESSION_LIFETIME: "60"
+      CACHE_STORE: file
+      VERIFY_INTERNAL_URL: http://verify-service:8080/v1/verify
+      ISSUER_DID_DOCUMENT_URL: http://certify:8090/v1/certify/.well-known/did.json
+      CERTIFY_INTERNAL_URL: http://certify:8090/v1/certify
+      SIG_ISSUER_URL: https://${ISSUER_HOST:?}
+      SIG_ISSUER_DID: did:web:${ISSUER_HOST:?}
+      SIG_VERIFY_DID: did:web:${VERIFY_HOST:?}:v1:verify
+      SIG_CREDENTIAL_CONFIG_ID: SIGEmployeeCredential_sd_jwt_uat
+      SIG_EMPLOYEE_VCT: urn:sig:vct:employee-credential:uat:1
+      ATTENDANCE_SESSION_TTL: "60"
+      ATTENDANCE_REGISTRY_CSV: /config/registry/employees.csv
+      ATTENDANCE_ADMIN_PASSWORD: ${ATTENDANCE_ADMIN_PASSWORD:?}
+      # Empty = no test accounts (uat.sh sets it from TEST_ACCOUNTS).
+      ATTENDANCE_DEMO_PASSWORD: ${ATTENDANCE_DEMO_PASSWORD:-}
+      # Kiosks are registered in Administration, so there is no built-in kiosk token.
+      ATTENDANCE_DEV_TERMINAL_TOKEN: ${ATTENDANCE_DEV_TERMINAL_TOKEN:-}
+      FACE_SERVICE_URL: http://face-service:8080
+      ATTENDANCE_SELF_REGISTRATION: ${ATTENDANCE_SELF_REGISTRATION:-true}
+      ATTENDANCE_PORTAL_URL: https://${ATTENDANCE_HOST:?}/attendance
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
+      ENTRA_REDIRECT_URI: https://${ATTENDANCE_HOST:?}/attendance/api/v1/auth/entra/callback
+      ENTRA_SYNC_GROUP_ID: ${ENTRA_SYNC_GROUP_ID:-}
+      ATTENDANCE_MAIL_DRIVER: ${ATTENDANCE_MAIL_DRIVER:-off}
+      ATTENDANCE_MAIL_SENDER: ${ATTENDANCE_MAIL_SENDER:-}
+      ATTENDANCE_CALENDAR_DRIVER: ${ATTENDANCE_CALENDAR_DRIVER:-off}
+      ATTENDANCE_CALENDAR_DOMAINS: ${ATTENDANCE_CALENDAR_DOMAINS:-}
+    volumes:
+      - ./runtime/registry:/config/registry:ro
+    networks: [default, face]
+    healthcheck:
+      # php-fpm answers only after the database is up to date (entrypoint).
+      test: [CMD, php, -r, "exit(@fsockopen('127.0.0.1', 9000, $$e, $$m, 2) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      start_period: 300s
+      start_interval: 3s
+      retries: 6
+    depends_on:
+      attendance-db: { condition: service_healthy }
+      face-service: { condition: service_healthy }
+      certify: { condition: service_healthy }
+      verify-service: { condition: service_healthy }
+
+  # Internal only, no route out: photos and face templates never leave this server.
+  face-service:
+    <<: *service
+    image: sig-face-service:uat-${VERSION:?}
+    read_only: true
+    environment:
+      ORT_DISABLE_TELEMETRY: "1"
+    networks: [face]
+
+  attendance-web:
+    <<: *service
+    image: sig-attendance-web:uat-${VERSION:?}
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO /dev/null http://127.0.0.1:8000/attendance/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    <<: *service
+    image: nginx:stable-alpine
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:443:443"
+      - "${BIND_ADDRESS:-0.0.0.0}:80:80"
+      - "127.0.0.1:${ADMIN_PORT:-9443}:9443"
+    volumes:
+      - ./runtime/gateway:/etc/nginx/conf.d:ro
+      - ./runtime/tls:/etc/nginx/tls:ro
+      - ./app/branding:/usr/share/nginx/sig-branding:ro
+      - ./runtime/wallet-config:/usr/share/nginx/wallet-config:ro
+    networks:
+      default:
+        # The verifier reads the issuer's public address without leaving the server.
+        aliases: ["${ISSUER_HOST:?}", "${VERIFY_HOST:?}"]
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsk -o /dev/null https://127.0.0.1:9443/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres:
+  redis:
+  certify-keys:
+  issuer-portal:
+  attendance-db:
+
+# Fixed ranges: Docker's automatic ones can be the same as a range of the government network.
+networks:
+  default:
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-192.168.250.0/25}" }] }
+  face:
+    internal: true
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET_FACE:-192.168.250.128/25}" }] }

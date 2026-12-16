@@ -43,6 +43,13 @@ app.config.update(
     SESSION_COOKIE_SAMESITE='Strict',
     PERMANENT_SESSION_LIFETIME=8 * 3600,
 )
+
+
+@app.context_processor
+def environment_name():
+    return {'env_name': os.environ.get('PORTAL_ENV_NAME', 'Development')}
+
+
 _failed_logins = []
 
 

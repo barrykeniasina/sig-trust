@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# SIG Digital Trust UAT server: install, start, check, back up and restore.
+#
+#   ./uat.sh init          Make uat.env, the passwords and the keys (safe to run again)
+#   ./uat.sh make-test-ca  Make a private CA and certificate, for a first test without the real one
+#   ./uat.sh start         Load the images and start everything (also after an update or a settings change)
+#   ./uat.sh status        Check all parts through the HTTPS addresses
+#   ./uat.sh users         Show the first accounts and their passwords
+#   ./uat.sh sync          Read the employee file again; Entra ID and Outlook too, when they are on
+#   ./uat.sh logs [part]   Show the last log lines
+#   ./uat.sh stop          Stop everything. The data stays
+#   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
+#   ./uat.sh restore DIR   Replace all data and keys with a backup
+#   ./uat.sh reset         Delete ALL data and keys (it asks first)
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+
+RT=runtime
+VERSION=$(<VERSION); export VERSION
+VOLUMES='postgres redis certify-keys issuer-portal attendance-db'
+step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+ok()   { printf '  \033[32mOK\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; }
+die()  { printf '\033[31mERROR\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- settings
+load_env() {
+  set -a; . ./uat.env; set +a
+  local n
+  for n in ATTENDANCE_HOST ISSUER_HOST VERIFY_HOST; do
+    [[ ${!n:-} =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && ${!n} == *.* ]] || die "$n in uat.env is not a valid host name: ${!n:-empty}"
+  done
+  [[ $ATTENDANCE_HOST != "$ISSUER_HOST" && $ISSUER_HOST != "$VERIFY_HOST" && $ATTENDANCE_HOST != "$VERIFY_HOST" ]] || die 'The three host names in uat.env must be different.'
+}
+load_settings() {
+  [[ -f uat.env && -f $RT/secrets.env ]] || die 'Run "./uat.sh init" first.'
+  load_env
+  set -a; . ./$RT/secrets.env; set +a
+  if [[ ${TEST_ACCOUNTS:-yes} == yes ]]; then export ATTENDANCE_DEMO_PASSWORD=$TEST_ACCOUNTS_PASSWORD; else export ATTENDANCE_DEMO_PASSWORD=; fi
+}
+dc() { docker compose --env-file uat.env --env-file $RT/secrets.env -f compose.yaml "$@"; }
+need_docker() {
+  local c; for c in docker openssl curl; do command -v "$c" >/dev/null || die "$c is not installed."; done
+  docker info >/dev/null 2>&1 || die 'Docker does not answer. Does it run, and is your user in the "docker" group?'
+  docker compose version >/dev/null 2>&1 || die 'The Docker Compose plugin is not installed.'
+}
+
+# ---------------------------------------------------------------- init
+hex() { openssl rand -hex "$1"; }
+make_secrets() {
+  [[ -f $RT/secrets.env ]] && { ok 'The passwords exist already'; return; }
+  {
+    echo '# Made by "./uat.sh init". Secret. Never change these by hand: the databases and the stored photos use them.'
+    for n in POSTGRES CERTIFY_DB VERIFY_DB REDIS CERTIFY_KEYSTORE VERIFY_KEYSTORE; do echo "${n}_PASSWORD=$(hex 20)"; done
+    # SQL Server wants upper case, lower case, digits and a symbol.
+    echo "ATTENDANCE_SA_PASSWORD=Sa1_$(hex 20)"
+    echo "ATTENDANCE_DB_PASSWORD=Ap1_$(hex 20)"
+    echo "ATTENDANCE_APP_KEY=base64:$(openssl rand -base64 32)"
+    echo "ATTENDANCE_ADMIN_PASSWORD=Adm-$(hex 8)"
+    echo "TEST_ACCOUNTS_PASSWORD=Uat-$(hex 5)"
+    echo "ISSUER_PORTAL_PASSWORD=Iss-$(hex 8)"
+    echo "ISSUER_PORTAL_SECRET=$(hex 24)"
+  } > $RT/secrets.env
+  ok 'Passwords made'
+}
+make_keys() {
+  mkdir -p $RT/keys
+  [[ -f $RT/keys/verify.p12 ]] && { ok 'The verifier key exists already'; return; }
+  openssl genpkey -algorithm ED25519 -out $RT/keys/verify.key
+  openssl req -new -x509 -key $RT/keys/verify.key -out $RT/keys/verify.crt -days 1825 -subj "/C=SB/O=SIG UAT/CN=$VERIFY_HOST"
+  openssl pkcs12 -export -inkey $RT/keys/verify.key -in $RT/keys/verify.crt -name sig-uat-verifier \
+    -out $RT/keys/verify.p12 -passout "pass:$VERIFY_KEYSTORE_PASSWORD"
+  ok 'Verifier key made. The issuer makes its own keys at the first start'
+}
+make_registry() {
+  mkdir -p $RT/registry
+  [[ -f $RT/registry/employees.csv ]] && return
+  if [[ ${TEST_ACCOUNTS:-yes} == yes ]]; then cp app/config/employees-test.csv $RT/registry/employees.csv
+  else head -1 app/config/employees-test.csv > $RT/registry/employees.csv; fi
+  ok "$RT/registry/employees.csv made"
+}
+# Fill in the @@NAME@@ markers of templates/.
+render() {
+  local f out
+  while IFS= read -r f; do
+    out=$RT/${f#templates/}; mkdir -p "$(dirname "$out")"
+    sed -e "s/@@ATTENDANCE_HOST@@/$ATTENDANCE_HOST/g" -e "s/@@ISSUER_HOST@@/$ISSUER_HOST/g" -e "s/@@VERIFY_HOST@@/$VERIFY_HOST/g" "$f" > "$out.new"
+    mv "$out.new" "$out"
+  done < <(find templates -type f)
+}
+permissions() {
+  # The containers run as other users, so mounted files must be readable for them. runtime/ itself
+  # stays closed (700): other users of this server cannot get in.
+  chmod -R a+rX app
+  local d; for d in gateway registry config wallet-config trust; do [[ ! -d $RT/$d ]] || chmod -R a+rX $RT/$d; done
+  chmod 700 $RT; chmod 600 $RT/secrets.env
+}
+identity() { echo "$ISSUER_HOST $VERIFY_HOST"; }
+init() {
+  command -v openssl >/dev/null || die 'openssl is not installed.'
+  mkdir -p $RT certs backups; chmod 700 $RT certs backups
+  if [[ ! -f uat.env ]]; then
+    cp uat.env.example uat.env
+    ok 'uat.env made. Set the host names in it, then run "./uat.sh init" again.'; return
+  fi
+  step 'Settings'
+  load_env
+  # Until the first start nothing is tied to the names, so they may still change.
+  if [[ -f $RT/identity && $(<$RT/identity) != "$(identity)" ]]; then
+    die "The issuer or verifier name changed (was: $(<$RT/identity)). Issued credentials have the old names. Put them back, or run \"./uat.sh reset\" and install again."
+  fi
+  make_secrets; load_settings; make_keys; make_registry; render; permissions
+  ok "Attendance $ATTENDANCE_HOST, issuer $ISSUER_HOST, verifier $VERIFY_HOST"
+  [[ -f certs/server.crt && -f certs/server.key ]] || echo '
+Next: put the wildcard certificate in certs/server.crt and certs/server.key (see DEPLOY.md).'
+}
+
+# ---------------------------------------------------------------- certificate
+make_test_ca() {
+  load_settings
+  [[ ! -f certs/server.crt ]] || die 'certs/server.crt exists already.'
+  openssl req -x509 -newkey rsa:3072 -nodes -days 365 -keyout certs/ca.key -out certs/ca.crt -subj '/C=SB/O=SIG UAT/CN=SIG UAT test CA' \
+    -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2>/dev/null
+  openssl req -new -newkey rsa:2048 -nodes -keyout certs/server.key -out certs/server.csr -subj "/C=SB/O=SIG UAT/CN=$ATTENDANCE_HOST" 2>/dev/null
+  openssl x509 -req -in certs/server.csr -CA certs/ca.crt -CAkey certs/ca.key -CAcreateserial -days 365 -out certs/server.crt \
+    -extfile <(printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid\n' "$ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST") 2>/dev/null
+  rm -f certs/server.csr certs/ca.srl
+  ok 'Made certs/ca.crt and certs/server.crt. Computers must trust certs/ca.crt. Phones and tablets do not accept it.'
+}
+install_certificate() {
+  [[ -f certs/server.crt && -f certs/server.key ]] || die 'No certificate. Put it in certs/ (see DEPLOY.md), or run "./uat.sh make-test-ca".'
+  cmp -s <(openssl x509 -in certs/server.crt -noout -pubkey) <(openssl pkey -in certs/server.key -pubout) || die 'certs/server.key does not belong to certs/server.crt. The server certificate must come first in the file.'
+  local h
+  for h in "$ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST"; do
+    openssl x509 -in certs/server.crt -noout -checkhost "$h" | grep -q 'does match' || die "The certificate is not valid for $h. A wildcard covers one level only."
+  done
+  openssl x509 -in certs/server.crt -noout -checkend 0 >/dev/null || die 'The certificate has expired.'
+  openssl x509 -in certs/server.crt -noout -checkend 2592000 >/dev/null || echo '  NOTE  The certificate expires in less than 30 days.'
+  # Phones do not fetch a missing intermediate certificate, so check the chain like they do.
+  local trust=(); [[ ! -f certs/ca.crt ]] || trust=(-CAfile certs/ca.crt)
+  openssl verify "${trust[@]}" -untrusted certs/server.crt certs/server.crt >/dev/null 2>&1 \
+    || die 'The certificate chain is not complete or not trusted. Add the intermediate certificates to certs/server.crt, after the server certificate. For an internal CA, put its certificate in certs/ca.crt.'
+  mkdir -p $RT/tls $RT/trust
+  cp certs/server.crt certs/server.key $RT/tls/
+  rm -f $RT/trust/*; [[ ! -f certs/ca.crt ]] || cp certs/ca.crt $RT/trust/ca.crt
+  ok 'The certificate is correct for the three names'
+}
+
+# ---------------------------------------------------------------- start
+load_images() {
+  local i f missing=0
+  for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing=1; done
+  if ((missing)); then
+    f=sig-trust-uat-images-$VERSION.tar.gz
+    [[ -f $f ]] || die "Images are missing. Copy $f to this folder ($PWD)."
+    [[ ! -f $f.sha256 ]] || sha256sum -c --quiet "$f.sha256" || die "$f is damaged. Copy it again."
+    echo '  Loading the images. This takes some minutes.'
+    docker load -q -i "$f"
+    for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || die "The image $i is not in $f."; done
+  fi
+  ok 'All images are here'
+}
+up() { dc up -d --wait --wait-timeout 600 --remove-orphans "$@" || { dc ps -a; die 'A part did not start. See: ./uat.sh logs <part>'; }; }
+# The attendance database and its own login. The password goes over standard input, not the command line.
+attendance_database() {
+  dc exec -T attendance-db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -i /dev/stdin' >/dev/null <<SQL || die 'The attendance database was not made.'
+IF DB_ID('sig_attendance') IS NULL
+BEGIN
+  CREATE DATABASE sig_attendance;
+  ALTER DATABASE sig_attendance SET READ_COMMITTED_SNAPSHOT ON;
+END
+GO
+IF SUSER_ID('sig_attendance') IS NULL
+  CREATE LOGIN sig_attendance WITH PASSWORD = '$ATTENDANCE_DB_PASSWORD', DEFAULT_DATABASE = sig_attendance;
+GO
+USE sig_attendance;
+IF USER_ID('sig_attendance') IS NULL CREATE USER sig_attendance FOR LOGIN sig_attendance;
+ALTER ROLE db_owner ADD MEMBER sig_attendance;
+GO
+SQL
+  ok 'Attendance database and its login'
+}
+register_credentials() {
+  local f id code method url base=http://certify:8090/v1/certify/credential-configurations
+  for f in $RT/config/credentials/*.json; do
+    id=$(grep -oE '"credentialConfigKeyId": *"[^"]+"' "$f" | cut -d'"' -f4)
+    if dc exec -T gateway curl -s -m 15 "$base/$id" | grep -q '"credentialConfigKeyId"'; then method=PUT url=$base/$id; else method=POST url=$base; fi
+    code=$(dc exec -T gateway curl -s -m 30 -X $method -H 'Content-Type: application/json' --data-binary @- "$url" < "$f")
+    web "$ISSUER_HOST" /.well-known/openid-credential-issuer | grep -q "\"$id\"" || die "The issuer refused the credential type $id: $code"
+    ok "Credential type $id"
+  done
+}
+start() {
+  need_docker; load_settings
+  step '1/5 Settings, certificate and images'
+  [[ ! -f $RT/identity || $(<$RT/identity) == "$(identity)" ]] || die 'The issuer or verifier name changed. Run "./uat.sh init" for the details.'
+  make_registry; render; install_certificate; permissions; load_images
+  # Containers keep old settings files open: make them again when the files are different.
+  local now; now=$(cat VERSION compose.yaml; find app $RT/gateway $RT/config $RT/wallet-config $RT/tls $RT/trust -type f -print0 | sort -z | xargs -0 sha256sum)
+  now=$(sha256sum <<<"$now")
+  if [[ $(cat $RT/applied 2>/dev/null || true) != "$now" ]]; then dc down --remove-orphans >/dev/null 2>&1; fi
+  step '2/5 Databases';            up database redis attendance-db; attendance_database
+  identity > $RT/identity
+  step '3/5 Issuer and verifier';  up certify verify-service verify-ui issuer-portal
+  step '4/5 Attendance';           up
+  echo "$now" > $RT/applied
+  step '5/5 Credential types';     register_credentials
+  status
+}
+
+# ---------------------------------------------------------------- checks
+web() {  # like a browser on the network, but without the DNS server
+  local host=$1 path=$2 address=${BIND_ADDRESS:-0.0.0.0}; shift 2
+  [[ $address != 0.0.0.0 ]] || address=127.0.0.1
+  local ca=(); [[ ! -f certs/ca.crt ]] || ca=(--cacert certs/ca.crt)
+  curl -s -m 15 "${ca[@]}" --noproxy '*' --resolve "$host:443:$address" "$@" "https://$host$path"
+}
+status() {
+  load_settings
+  local fails=0 c name host path want code
+  step 'Addresses'
+  for c in "SIG TIME web app|$ATTENDANCE_HOST|/attendance/|200" "SIG TIME API|$ATTENDANCE_HOST|/attendance/api/healthz|200" \
+           "SIG TIME database|$ATTENDANCE_HOST|/attendance/api/v1/registrations/departments|200" \
+           "Issuer information|$ISSUER_HOST|/.well-known/openid-credential-issuer|200" "Issuer keys|$ISSUER_HOST|/v1/certify/.well-known/jwks.json|200" \
+           "Wallet settings|$ISSUER_HOST|/v1/mimoto/allProperties|200" "Card logo|$ISSUER_HOST|/branding/sig-trust-logo.png|200" \
+           "Verifier page|$VERIFY_HOST|/|200" "Verifier DID|$VERIFY_HOST|/v1/verify/did.json|200"; do
+    IFS='|' read -r name host path want <<<"$c"
+    code=$(web "$host" "$path" -o /dev/null -w '%{http_code}' || true)
+    if [[ $code == "$want" ]]; then ok "$name"; else bad "$name (HTTP $code): https://$host$path"; fails=$((fails + 1)); fi
+  done
+  if web "$ISSUER_HOST" /.well-known/did.json | grep -q "\"did:web:$ISSUER_HOST\""; then ok "The issuer is did:web:$ISSUER_HOST"; else bad 'The issuer DID is wrong'; fails=$((fails + 1)); fi
+  step 'Closed addresses (must give 404)'
+  for c in "$ISSUER_HOST|/v1/certify/credential-configurations" "$ISSUER_HOST|/v1/certify/pre-authorized-data" "$ISSUER_HOST|/v1/certify/ledger-search" \
+           "$ISSUER_HOST|/v1/certify/actuator/health" "$ISSUER_HOST|/issuer/" "$VERIFY_HOST|/v1/verify/actuator/health" "$VERIFY_HOST|/v1/certify/ledger-search" \
+           "$ATTENDANCE_HOST|/issuer/" "$ATTENDANCE_HOST|/v1/certify/credential-configurations"; do
+    IFS='|' read -r host path <<<"$c"
+    code=$(web "$host" "$path" -o /dev/null -w '%{http_code}' || true)
+    if [[ $code == 404 ]]; then ok "$host$path"; else bad "$host$path is open (HTTP $code)"; fails=$((fails + 1)); fi
+  done
+  step 'Containers'
+  local all running; all=$(dc config --services | wc -l); running=$(dc ps --services --status running | wc -l)
+  if [[ $all == "$running" ]]; then ok "$running of $all run"; else bad "$running of $all run. See: ./uat.sh logs"; fails=$((fails + 1)); fi
+  echo; if ((fails)); then bad "$fails checks failed"; return 1; fi
+  echo "All checks passed. Open https://$ATTENDANCE_HOST"
+}
+users() {
+  load_settings
+  echo "SIG TIME, https://$ATTENDANCE_HOST (first passwords: they do not follow later changes)"
+  echo "  admin        $ATTENDANCE_ADMIN_PASSWORD"
+  [[ ${TEST_ACCOUNTS:-yes} != yes ]] || echo "  officer1, supervisor1, hr1, auditor1    $TEST_ACCOUNTS_PASSWORD"
+  echo "Issuer portal, only on this server: https://localhost:${ADMIN_PORT:-9443}/issuer/"
+  echo "  operator     $ISSUER_PORTAL_PASSWORD"
+}
+sync() {
+  load_settings
+  dc exec -T attendance-api php artisan sig:registry-sync
+  [[ -z ${ENTRA_CLIENT_SECRET:-} ]] || dc exec -T attendance-api php artisan sig:entra-sync
+  [[ ${ATTENDANCE_CALENDAR_DRIVER:-off} == off ]] || dc exec -T attendance-api php artisan attendance:outlook-sync
+}
+
+# ---------------------------------------------------------------- backup and restore
+volume() { echo "${COMPOSE_PROJECT:-sig-trust-uat}_$1"; }
+helper() { docker run --rm -i --network none --pull never --entrypoint sh "$@"; }
+backup() {
+  need_docker; load_settings
+  local dir v; dir=backups/$(date +%Y%m%d-%H%M%S)
+  for v in $VOLUMES; do docker volume inspect "$(volume "$v")" >/dev/null 2>&1 || die "Docker volume not found: $(volume "$v")"; done
+  mkdir "$dir"
+  step 'Backup (the system stops for a short time)'
+  trap 'dc start >/dev/null 2>&1 || true' EXIT
+  dc stop >/dev/null 2>&1
+  for v in $VOLUMES; do
+    helper -v "$(volume "$v"):/v:ro" postgres:15-bookworm -c 'tar -C /v -czf - .' > "$dir/$v.tar.gz"; ok "$v"
+  done
+  tar -czf "$dir/settings-and-keys.tar.gz" uat.env certs $RT; ok 'settings and keys'
+  cp VERSION "$dir/VERSION"
+  (cd "$dir" && sha256sum -- *.tar.gz VERSION > SHA256SUMS)
+  trap - EXIT
+  step 'Start again'; up; status
+  echo; ok "$dir ($(du -sh "$dir" | cut -f1)). It has ALL records and keys. Copy it to a safe place, not on this server."
+}
+restore() {
+  local dir=${1:-} v answer
+  [[ -d $dir && -f $dir/SHA256SUMS ]] || die 'Give the backup folder: ./uat.sh restore backups/<name>'
+  dir=$(readlink -f "$dir"); need_docker
+  (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die 'The backup is damaged.'
+  [[ $(<"$dir/VERSION") == "$VERSION" ]] || echo "  NOTE  The backup is from version $(<"$dir/VERSION"), this package is $VERSION. The database is updated at the start."
+  read -rp 'This replaces ALL data and keys on this server. Type "restore" to continue: ' answer
+  [[ $answer == restore ]] || die 'Stopped. Nothing changed.'
+  step 'Restore'
+  if [[ -f uat.env && -f $RT/secrets.env ]]; then load_settings; dc down --remove-orphans >/dev/null 2>&1; fi
+  rm -rf $RT; tar -xzf "$dir/settings-and-keys.tar.gz"; rm -f $RT/applied
+  load_settings; render; permissions; load_images
+  for v in $VOLUMES; do docker volume rm -f "$(volume "$v")" >/dev/null; done
+  dc create >/dev/null 2>&1   # makes the empty volumes
+  for v in $VOLUMES; do
+    helper -v "$(volume "$v"):/v" postgres:15-bookworm -c 'find /v -mindepth 1 -delete; tar -C /v -xzf -' < "$dir/$v.tar.gz"; ok "$v"
+  done
+  start
+}
+reset() {
+  need_docker; load_settings; local answer
+  read -rp "This deletes ALL records, accounts and keys. Type $ATTENDANCE_HOST to continue: " answer
+  [[ $answer == "$ATTENDANCE_HOST" ]] || die 'Stopped. Nothing changed.'
+  dc down -v --remove-orphans; rm -rf $RT
+  ok 'Deleted. uat.env, certs/ and backups/ are still here. To install again: ./uat.sh init, then ./uat.sh start'
+}
+
+case "${1:-}" in
+  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;;
+  logs) load_settings; shift; dc logs --tail 200 "$@" ;;
+  stop) load_settings; dc stop ;;
+  backup) backup ;; restore) shift; restore "$@" ;; reset) reset ;;
+  *) sed -n '2,/^set -e/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; [[ -z ${1:-} ]] || exit 2 ;;
+esac

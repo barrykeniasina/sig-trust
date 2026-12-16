@@ -13,13 +13,16 @@ credentials are only issued through credential offer QR codes.
 """
 import base64
 import json
+import os
 import re
 import shutil
 import sys
 from pathlib import Path
 
-APP_NAME = 'SIG Trust Wallet'
-APP_ID = 'sb.gov.sig.trustwallet.dev'
+# WALLET_ENV=uat builds a separate app that can be installed next to the development one.
+WALLET_ENV = os.environ.get('WALLET_ENV', 'dev')
+APP_NAME = 'SIG Trust Wallet' + ('' if WALLET_ENV == 'dev' else f' {WALLET_ENV.upper()}')
+APP_ID = f'sb.gov.sig.trustwallet.{WALLET_ENV}'
 VERSION = '0.22.1-sig.5'
 PALETTE = {  # upstream colour -> SIG colour (case-insensitive)
     'FF5300': '005CB9', 'FB5103': '005CB9', 'EE8123': '005CB9',
@@ -45,6 +48,8 @@ def embedded_svg(png: Path, width, height, box=None):
 
 def settings_host():
     """Public SIG issuer URL from the project .env (the wallet's settings server)."""
+    if os.environ.get('SIG_ISSUER_URL'):
+        return os.environ['SIG_ISSUER_URL'].rstrip('/')
     env = Path(__file__).resolve().parents[2] / '.env'
     for line in env.read_text().splitlines() if env.exists() else []:
         if line.startswith('SIG_ISSUER_URL='):
@@ -54,6 +59,8 @@ def settings_host():
 
 def sig_auto_share_verifiers():
     """OpenID4VP client_id(s) of the SIG attendance verifier, from the project .env."""
+    if os.environ.get('SIG_VERIFY_DID'):
+        return [os.environ['SIG_VERIFY_DID']]
     env = Path(__file__).resolve().parents[2] / '.env'
     for line in env.read_text().splitlines() if env.exists() else []:
         if line.startswith('SIG_VERIFY_DID='):

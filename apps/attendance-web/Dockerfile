@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+ARG ENV_NAME=Development
+ENV VITE_ENV_NAME=$ENV_NAME
 RUN npm run build
 
 FROM nginx:stable-alpine

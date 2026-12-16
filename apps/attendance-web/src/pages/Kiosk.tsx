@@ -1,3 +1,4 @@
+import { ENV_NAME } from '../environment';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import { api, ApiError } from '../api';
@@ -207,7 +208,7 @@ export default function Kiosk() {
           </div>
         )}
       </main>
-      <footer className="kiosk-footer">Attendance · Development · No biometric data is collected.</footer>
+      <footer className="kiosk-footer">Attendance · {ENV_NAME} · No biometric data is collected.</footer>
     </div>
   );
 }
@@ -244,7 +245,7 @@ function KioskSetup({ error, onSave }: { error?: string; onSave: (token: string)
         <button className="primary" type="submit">
           Save
         </button>
-        <p className="hint">Development measure. Production kiosks use managed-device certificates.</p>
+        <p className="hint">{ENV_NAME} measure. Production kiosks use managed-device certificates.</p>
       </form>
     </div>
   );

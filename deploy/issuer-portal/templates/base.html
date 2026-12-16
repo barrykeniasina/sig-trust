@@ -13,7 +13,7 @@
       <img src="/branding/sig-trust-logo.png" alt="" width="42" height="42">
       <span><strong>SIG Trust</strong> Issuer</span>
     </a>
-    <span class="env">Development · synthetic data only</span>
+    <span class="env">{{ env_name }} · synthetic data only</span>
     {% if session.user %}
     <form method="post" action="{{ url_for('logout') }}" class="logout">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">

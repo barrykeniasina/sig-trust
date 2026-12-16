@@ -1,3 +1,4 @@
+import { ENV_NAME } from './environment';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -256,9 +257,9 @@ function Shell({
                 <UserCheck size={13} aria-hidden /> Acting for {user.acting_for.map((a) => a.display_name).join(', ')}
               </Link>
             )}
-            <span className="ax-env-pill" title="Development environment with synthetic data only">
+            <span className="ax-env-pill" title={`${ENV_NAME} environment with synthetic data only`}>
               <span className="ax-dot is-pending" />
-              Development
+              {ENV_NAME}
             </span>
             <Bell />
             <div className="ax-user" ref={menuRef}>
