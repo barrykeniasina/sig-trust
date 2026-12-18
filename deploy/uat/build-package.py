@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Build the UAT server package in deploy/uat/dist/.
+"""Build the offline UAT server package: deploy/uat/dist/sig-trust-uat-<version>-offline.tar
 
-    python3 deploy/uat/build-package.py               # package and images
-    python3 deploy/uat/build-package.py --no-images   # package only (images already on the server)
+    python3 deploy/uat/build-package.py --folder   # make dist/sig-trust-uat/ with the images, to test it
+    python3 deploy/uat/build-package.py --pack     # pack the tested folder into one file
+    python3 deploy/uat/build-package.py            # both
+    python3 deploy/uat/build-package.py --no-images   # a small -update package, without images and Docker
 
-  sig-trust-uat-<version>.tar.gz          settings, script and guide (small)
-  sig-trust-uat-images-<version>.tar.gz   all Docker images, so the server downloads nothing (large)
-
+The package has everything: the settings, uat.sh, the guide, all Docker images (images/), and Docker for
+Ubuntu 24.04 with its dependencies (docker/, a small apt repository). The server needs no internet access.
 Change deploy/uat/VERSION for every release: the application images are tagged with it.
 No password, key or .env file of this computer goes into the package; the build stops if it finds one.
 """
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import os
 import tarfile
 
 HERE = Path(__file__).resolve().parent
@@ -27,6 +29,7 @@ DIST = HERE / 'dist'
 VERSION = (HERE / 'VERSION').read_text().strip()
 NAME = 'sig-trust-uat'
 OUT = DIST / NAME
+DEBS = DIST / 'docker-files'  # cache: download Docker only once
 CONFIG = ROOT / 'deploy/config'
 MARKERS = {
     '${SIG_ISSUER_URL}': 'https://@@ISSUER_HOST@@', '${SIG_ISSUER_DID}': 'did:web:@@ISSUER_HOST@@',
@@ -42,7 +45,8 @@ IMAGES = {  # application images: name -> (context, extra arguments)
 
 
 def run(*args, **kw):
-    return subprocess.run(args, check=True, cwd=ROOT, **kw)
+    kw.setdefault('cwd', ROOT)
+    return subprocess.run(args, check=True, **kw)
 
 
 def mark(text):
@@ -65,7 +69,7 @@ def files():
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    for name in ('compose.yaml', 'uat.sh', 'uat.env.example', 'DEPLOY.md', 'VERSION', 'templates'):
+    for name in ('compose.yaml', 'uat.sh', 'install-server.sh', 'uat.env.example', 'SIG-TRUST-UAT.md', 'VERSION', 'templates'):
         copy(HERE / name, OUT / name)
     app = OUT / 'app/config'
     for name in ('10-certify.sql', '20-verify.sql', 'verify-ui.json'):
@@ -125,29 +129,60 @@ def images():
         info = json.loads(run('docker', 'image', 'inspect', name, capture_output=True).stdout)[0]
         if name in lock and not any(d.endswith(lock[name]) for d in info['RepoDigests']):
             sys.exit(f'{name} is not the version in images.lock.yaml ({lock[name]})')
-    target = DIST / f'{NAME}-images-{VERSION}.tar.gz'
+    (OUT / 'images').mkdir()
+    target = OUT / 'images/images.tar.gz'
     print(f'== saving {len(names)} images (some minutes)', flush=True)
     with subprocess.Popen(['docker', 'save', *names], stdout=subprocess.PIPE) as save, gzip.open(target, 'wb', compresslevel=1) as out:
         shutil.copyfileobj(save.stdout, out, 1 << 20)
     if save.returncode:
         sys.exit('docker save failed')
-    return target
+    target.chmod(0o644)
+
+
+def docker_files():
+    if not (DEBS / 'Packages').exists():
+        shutil.rmtree(DEBS, ignore_errors=True)
+        DEBS.mkdir(parents=True)
+        run('docker', 'run', '--rm', '-e', f'OWNER={os.getuid()}:{os.getgid()}', '-v', f'{DEBS}:/out',
+            '-v', f'{HERE / "docker-files.sh"}:/docker-files.sh:ro', 'ubuntu:24.04', 'bash', '/docker-files.sh')
+    shutil.copytree(DEBS, OUT / 'docker')
+
+
+def pack(images):
+    target = DIST / f"{NAME}-{VERSION}-{'offline' if images else 'update'}.tar"
+
+    def owner(info):  # not the user of this computer
+        info.uid = info.gid = 0
+        info.uname = info.gname = 'root'
+        return info
+    with tarfile.open(target, 'w') as tar:  # no compression: the images are compressed already
+        tar.add(OUT, NAME, filter=owner)
+    digest = sha256(target)
+    Path(f'{target}.sha256').write_text(f'{digest}  {target.name}\n')
+    print(f'{target.relative_to(ROOT)}  {target.stat().st_size / 1e9:.2f} GB\nsha256 {digest}')
 
 
 def main():
+    if '--pack' in sys.argv[1:]:
+        run('sh', '-c', 'sha256sum -c --quiet SHA256SUMS', cwd=OUT)
+        if (OUT / 'VERSION').read_text().strip() != VERSION:
+            sys.exit('dist/sig-trust-uat/ is from another version. Make it again with --folder.')
+        return pack((OUT / 'images').exists())
+    images_too = '--no-images' not in sys.argv[1:]
     files()
+    for name in ('uat.sh', 'install-server.sh'):
+        (OUT / name).chmod(0o755)
+    commit = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    (OUT / 'SOURCE').write_text(f'{VERSION} (source {commit})\n')
     check()
-    package = DIST / f'{NAME}-{VERSION}.tar.gz'
-    with tarfile.open(package, 'w:gz') as tar:
-        def owner(info):
-            info.uid = info.gid = 0
-            info.uname = info.gname = 'root'
-            return info
-        tar.add(OUT, NAME, filter=owner)
-    made = [package] + ([] if '--no-images' in sys.argv else [images()])
-    for path in made:
-        Path(f'{path}.sha256').write_text(f'{sha256(path)}  {path.name}\n')
-        print(f'{path.relative_to(ROOT)}  {path.stat().st_size / 1e6:.0f} MB')
+    if images_too:
+        images()
+        docker_files()
+    made = sorted(f for f in OUT.rglob('*') if f.is_file())
+    (OUT / 'SHA256SUMS').write_text(''.join(f'{sha256(f)}  {f.relative_to(OUT)}\n' for f in made))
+    if '--folder' in sys.argv[1:]:
+        return print(f'{OUT.relative_to(ROOT)}  {len(made) + 1} files. Test it, then run this command with --pack')
+    pack(images_too)
 
 
 if __name__ == '__main__':

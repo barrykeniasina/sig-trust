@@ -12,6 +12,8 @@ x-service: &service
 
 services:
   database:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.30" }
     <<: *service
     image: postgres:15-bookworm
     environment:
@@ -32,6 +34,8 @@ services:
 
   # Pending credential offers: they survive a restart of Certify.
   redis:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.31" }
     <<: *service
     image: redis:7-alpine
     environment:
@@ -46,6 +50,8 @@ services:
       retries: 20
 
   certify:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.32" }
     <<: *service
     image: injistack/inji-certify-with-plugins:0.14.0
     user: root
@@ -77,6 +83,8 @@ services:
       redis: { condition: service_healthy }
 
   verify-service:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.33" }
     <<: *service
     image: injistack/inji-verify-service:0.18.2
     user: root
@@ -111,6 +119,8 @@ services:
       database: { condition: service_healthy }
 
   verify-ui:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.34" }
     <<: *service
     image: injistack/inji-verify-ui:0.18.2
     environment:
@@ -135,6 +145,8 @@ services:
       retries: 12
 
   issuer-portal:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.35" }
     <<: *service
     image: sig-issuer-portal:uat-${VERSION:?}
     environment:
@@ -151,6 +163,8 @@ services:
       certify: { condition: service_healthy }
 
   attendance-db:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.22" }
     <<: *service
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -158,7 +172,7 @@ services:
       # Developer edition: free for development and testing (UAT), not for production.
       MSSQL_PID: Developer
       MSSQL_SA_PASSWORD: ${ATTENDANCE_SA_PASSWORD:?}
-      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_MB:-3072}
+      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_MB:-2048}
     volumes:
       - attendance-db:/var/opt/mssql
     healthcheck:
@@ -223,7 +237,9 @@ services:
       ATTENDANCE_CALENDAR_DOMAINS: ${ATTENDANCE_CALENDAR_DOMAINS:-}
     volumes:
       - ./runtime/registry:/config/registry:ro
-    networks: [default, face]
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.21" }
+      face: { ipv4_address: "${DOCKER_NET_FACE:-10.250.226}.21" }
     healthcheck:
       # php-fpm answers only after the database is up to date (entrypoint).
       test: [CMD, php, -r, "exit(@fsockopen('127.0.0.1', 9000, $$e, $$m, 2) ? 0 : 1);"]
@@ -245,9 +261,12 @@ services:
     read_only: true
     environment:
       ORT_DISABLE_TELEMETRY: "1"
-    networks: [face]
+    networks:
+      face: { ipv4_address: "${DOCKER_NET_FACE:-10.250.226}.23" }
 
   attendance-web:
+    networks:
+      default: { ipv4_address: "${DOCKER_NET:-10.250.225}.20" }
     <<: *service
     image: sig-attendance-web:uat-${VERSION:?}
     healthcheck:
@@ -270,6 +289,7 @@ services:
       - ./runtime/wallet-config:/usr/share/nginx/wallet-config:ro
     networks:
       default:
+        ipv4_address: "${DOCKER_NET:-10.250.225}.10"
         # The verifier reads the issuer's public address without leaving the server.
         aliases: ["${ISSUER_HOST:?}", "${VERIFY_HOST:?}"]
     healthcheck:
@@ -285,10 +305,11 @@ volumes:
   issuer-portal:
   attendance-db:
 
-# Fixed ranges: Docker's automatic ones can be the same as a range of the government network.
+# Fixed ranges and fixed addresses: Docker's automatic ones can be the same as a range of the government
+# network. Each part has its own address (see section 15 of SIG-TRUST-UAT.md).
 networks:
   default:
-    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-192.168.250.0/25}" }] }
+    ipam: { config: [{ subnet: "${DOCKER_NET:-10.250.225}.0/24" }] }
   face:
     internal: true
-    ipam: { config: [{ subnet: "${DOCKER_SUBNET_FACE:-192.168.250.128/25}" }] }
+    ipam: { config: [{ subnet: "${DOCKER_NET_FACE:-10.250.226}.0/24" }] }

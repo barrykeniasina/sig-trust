@@ -27,11 +27,9 @@ die()  { printf '\033[31mERROR\033[0m %s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------- settings
 load_env() {
   set -a; . ./uat.env; set +a
-  local n
-  for n in ATTENDANCE_HOST ISSUER_HOST VERIFY_HOST; do
-    [[ ${!n:-} =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && ${!n} == *.* ]] || die "$n in uat.env is not a valid host name: ${!n:-empty}"
-  done
-  [[ $ATTENDANCE_HOST != "$ISSUER_HOST" && $ISSUER_HOST != "$VERIFY_HOST" && $ATTENDANCE_HOST != "$VERIFY_HOST" ]] || die 'The three host names in uat.env must be different.'
+  [[ ${DOMAIN:-} =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "DOMAIN in uat.env is not a valid domain: ${DOMAIN:-empty}"
+  # A dash, not a dot: a certificate for *.sig.gov.sb covers one level of names only.
+  export ATTENDANCE_HOST=sigtime-$DOMAIN ISSUER_HOST=issuer-$DOMAIN VERIFY_HOST=verify-$DOMAIN
 }
 load_settings() {
   [[ -f uat.env && -f $RT/secrets.env ]] || die 'Run "./uat.sh init" first.'
@@ -102,7 +100,7 @@ init() {
   mkdir -p $RT certs backups; chmod 700 $RT certs backups
   if [[ ! -f uat.env ]]; then
     cp uat.env.example uat.env
-    ok 'uat.env made. Set the host names in it, then run "./uat.sh init" again.'; return
+    ok 'uat.env made. Set DOMAIN in it, then run "./uat.sh init" again.'; return
   fi
   step 'Settings'
   load_env
@@ -113,7 +111,7 @@ init() {
   make_secrets; load_settings; make_keys; make_registry; render; permissions
   ok "Attendance $ATTENDANCE_HOST, issuer $ISSUER_HOST, verifier $VERIFY_HOST"
   [[ -f certs/server.crt && -f certs/server.key ]] || echo '
-Next: put the wildcard certificate in certs/server.crt and certs/server.key (see DEPLOY.md).'
+Next: put the certificate in certs/server.crt and certs/server.key (see SIG-TRUST-UAT.md, section 3).'
 }
 
 # ---------------------------------------------------------------- certificate
@@ -129,11 +127,11 @@ make_test_ca() {
   ok 'Made certs/ca.crt and certs/server.crt. Computers must trust certs/ca.crt. Phones and tablets do not accept it.'
 }
 install_certificate() {
-  [[ -f certs/server.crt && -f certs/server.key ]] || die 'No certificate. Put it in certs/ (see DEPLOY.md), or run "./uat.sh make-test-ca".'
+  [[ -f certs/server.crt && -f certs/server.key ]] || die 'No certificate. Put it in certs/ (see SIG-TRUST-UAT.md, section 3), or run "./uat.sh make-test-ca".'
   cmp -s <(openssl x509 -in certs/server.crt -noout -pubkey) <(openssl pkey -in certs/server.key -pubout) || die 'certs/server.key does not belong to certs/server.crt. The server certificate must come first in the file.'
   local h
   for h in "$ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST"; do
-    openssl x509 -in certs/server.crt -noout -checkhost "$h" | grep -q 'does match' || die "The certificate is not valid for $h. A wildcard covers one level only."
+    openssl x509 -in certs/server.crt -noout -checkhost "$h" | grep -q 'does match' || die "The certificate is not valid for $h. Use the *.${DOMAIN#*.} certificate, or one with the three names."
   done
   openssl x509 -in certs/server.crt -noout -checkend 0 >/dev/null || die 'The certificate has expired.'
   openssl x509 -in certs/server.crt -noout -checkend 2592000 >/dev/null || echo '  NOTE  The certificate expires in less than 30 days.'
@@ -149,15 +147,15 @@ install_certificate() {
 
 # ---------------------------------------------------------------- start
 load_images() {
-  local i f missing=0
-  for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing=1; done
-  if ((missing)); then
-    f=sig-trust-uat-images-$VERSION.tar.gz
-    [[ -f $f ]] || die "Images are missing. Copy $f to this folder ($PWD)."
-    [[ ! -f $f.sha256 ]] || sha256sum -c --quiet "$f.sha256" || die "$f is damaged. Copy it again."
-    echo '  Loading the images. This takes some minutes.'
-    docker load -q -i "$f"
-    for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || die "The image $i is not in $f."; done
+  local i f=images/images.tar.gz missing=()
+  for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing+=("$i"); done
+  if ((${#missing[@]})); then
+    # An update package has no images: it needs the images of the version before.
+    [[ -f $f ]] || die "Images are missing (${missing[*]}), and this package has no $f. Use the -offline package. Nothing changed."
+    grep -q " $f\$" SHA256SUMS 2>/dev/null && { grep " $f\$" SHA256SUMS | sha256sum -c --quiet || die 'The package is damaged. Copy it again.'; }
+    echo '  Loading the images. This takes 5 to 10 minutes.'
+    docker load -q -i "$f" >/dev/null || die 'The images were not loaded. Check the free disk (df -h), then run "./uat.sh start" again.'
+    for i in "${missing[@]}"; do docker image inspect "$i" >/dev/null 2>&1 || die "The image $i is not in $f."; done
   fi
   ok 'All images are here'
 }
@@ -241,6 +239,11 @@ status() {
   step 'Containers'
   local all running; all=$(dc config --services | wc -l); running=$(dc ps --services --status running | wc -l)
   if [[ $all == "$running" ]]; then ok "$running of $all run"; else bad "$running of $all run. See: ./uat.sh logs"; fails=$((fails + 1)); fi
+  # Docker must not use addresses of the office network (see section 5 of SIG-TRUST-UAT.md).
+  local nets; nets=$({ ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}'; docker network inspect "$(volume default)" "$(volume face)" -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null; } | paste -sd' ')
+  if [[ -z $nets ]]; then bad 'The container addresses are not known'; fails=$((fails + 1))
+  elif grep -qE '(^| )172\.(1[6-9]|2[0-9]|3[01])\.' <<<"$nets"; then bad "Container addresses: $nets. 172.16-31.x.x is in use on the office network"; fails=$((fails + 1))
+  else ok "Container addresses: $nets"; fi
   echo; if ((fails)); then bad "$fails checks failed"; return 1; fi
   echo "All checks passed. Open https://$ATTENDANCE_HOST"
 }
@@ -301,8 +304,8 @@ restore() {
 }
 reset() {
   need_docker; load_settings; local answer
-  read -rp "This deletes ALL records, accounts and keys. Type $ATTENDANCE_HOST to continue: " answer
-  [[ $answer == "$ATTENDANCE_HOST" ]] || die 'Stopped. Nothing changed.'
+  read -rp "This deletes ALL records, accounts and keys. Type the domain ($DOMAIN) to continue: " answer
+  [[ $answer == "$DOMAIN" ]] || die 'Stopped. Nothing changed.'
   dc down -v --remove-orphans; rm -rf $RT
   ok 'Deleted. uat.env, certs/ and backups/ are still here. To install again: ./uat.sh init, then ./uat.sh start'
 }
