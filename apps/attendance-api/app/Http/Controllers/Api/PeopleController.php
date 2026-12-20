@@ -91,6 +91,10 @@ class PeopleController extends Controller
             'employee_id.regex' => 'Use letters, numbers, dot, dash or underscore only.',
             'account_id.exists' => 'That account is already linked to an employee.',
         ]);
+        $data['email'] = isset($data['email']) ? strtolower(trim($data['email'])) : null;
+        if ($data['email'] !== null && self::emailTaken($data['email'])) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['email' => ['Another employee has this email already.']]], 422);
+        }
         $actor = $request->user();
         if (! $actor->coversUnit((int) $data['department_id'])) {
             return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['department_id' => ['Choose a unit in your organisation.']]], 422);
@@ -122,6 +126,37 @@ class PeopleController extends Controller
 
             return response()->json(['employee_id' => $employee->employee_id, 'linked_account' => $linked?->username], 201);
         });
+    }
+
+    /**
+     * HR sets or changes an employee's work email. A Microsoft account without an employee number
+     * in Entra ID is linked to the employee with the same email (EntraDirectorySync), so each email
+     * belongs to one employee only.
+     */
+    public function updateEmail(Request $request, string $employeeId)
+    {
+        $employee = Employee::findOrFail($employeeId);
+        $data = $request->validate(['email' => 'nullable|email:rfc|max:254']);
+        $email = filled($data['email'] ?? null) ? strtolower(trim($data['email'])) : null;
+        if ($employee->source === 'entra') {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['email' => ['This email comes from Entra ID: change it there.']]], 422);
+        }
+        if ($email !== null && self::emailTaken($email, $employee->employee_id)) {
+            return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['email' => ['Another employee has this email already.']]], 422);
+        }
+        $old = $employee->email;
+        if (strtolower((string) $old) !== (string) $email) {
+            $employee->forceFill(['email' => $email])->save();
+            Audit::record(Audit::actorFor($request->user()), 'employee.email_changed', 'employee:'.$employee->employee_id, ['from' => $old, 'to' => $email]);
+        }
+
+        return ['employee_id' => $employee->employee_id, 'email' => $email];
+    }
+
+    private static function emailTaken(string $email, ?string $except = null): bool
+    {
+        return Employee::whereRaw('LOWER(email) = ?', [$email])
+            ->when($except !== null, fn ($q) => $q->where('employee_id', '!=', $except))->exists();
     }
 
     /** HR or an administrator issues a credential offer to show to the officer in person. */

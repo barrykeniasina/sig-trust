@@ -88,6 +88,19 @@ services:
     <<: *service
     image: injistack/inji-verify-service:0.18.2
     user: root
+    # The image's start script adds the CA of runtime/trust to Java's trust store, and fails on the
+    # next start of the same container (after a backup or a server restart): that certificate is in
+    # the store already. Start each time from the original store. Setting the entrypoint clears the
+    # image's command, so the command below is the image's own.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'c="$$JAVA_HOME/lib/security/cacerts"; [ -f "$$c.orig" ] || cp "$$c" "$$c.orig"; cp "$$c.orig" "$$c"; exec /__cacert_entrypoint.sh "$$@"'
+      - sh
+    command:
+      - /bin/sh
+      - -c
+      - 'java -jar -Dspring.cloud.config.label="$${spring_config_label_env}" -Dspring.profiles.active="$${active_profile_env}" -Dspring.cloud.config.uri="$${spring_config_url_env}" verify-service.jar'
     environment:
       active_profile_env: default
       DATABASE_HOST: database
@@ -231,6 +244,7 @@ services:
       ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
       ENTRA_REDIRECT_URI: https://${ATTENDANCE_HOST:?}/attendance/api/v1/auth/entra/callback
       ENTRA_SYNC_GROUP_ID: ${ENTRA_SYNC_GROUP_ID:-}
+      ENTRA_SIGNIN_NETWORKS: ${ENTRA_SIGNIN_NETWORKS:-}
       ATTENDANCE_MAIL_DRIVER: ${ATTENDANCE_MAIL_DRIVER:-off}
       ATTENDANCE_MAIL_SENDER: ${ATTENDANCE_MAIL_SENDER:-}
       ATTENDANCE_CALENDAR_DRIVER: ${ATTENDANCE_CALENDAR_DRIVER:-off}

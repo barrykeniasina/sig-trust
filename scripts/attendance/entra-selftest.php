@@ -241,6 +241,74 @@ try {
         check('disabled Entra employee cannot sign in', $e->reason === 'EMPLOYEE_INACTIVE', $e->reason);
     }
 
+    // Email matching: an Entra account without an employee number links to the one HR-controlled
+    // employee with the same email (case ignored), never to a self-registered one.
+    $unit = Employee::find('SIG-TEST-001')->department_id;
+    $mk = fn ($id, $email, $source) => Employee::create(['employee_id' => $id, 'hr_reference' => $id, 'display_name' => "Email Test $id",
+        'department_id' => $unit, 'employment_status' => 'active', 'source' => $source, 'email' => $email]);
+    $mk('SIG-MAIL-T01', 'Mail.Only@Example.gov.sb', 'manual');
+    $mk('SIG-MAIL-T02', 'dup@example.gov.sb', 'manual');
+    $mk('SIG-MAIL-T03', 'DUP@example.gov.sb', 'registry');
+    $mk('SIG-MAIL-T04', 'self.typed@example.gov.sb', 'self');
+    $oMail = '00000000-0000-0000-0000-0000000a0001';
+    $oDup = '00000000-0000-0000-0000-0000000a0002';
+    $oSelf = '00000000-0000-0000-0000-0000000a0003';
+    $oNone = '00000000-0000-0000-0000-0000000a0004';
+    $directory[] = ['id' => $oMail, 'displayName' => 'Name In Entra', 'mail' => null, 'userPrincipalName' => 'mail.only@example.gov.sb',
+        'accountEnabled' => true, 'department' => 'Somewhere Else', 'manager' => $mgr];
+    $directory[] = ['id' => $oDup, 'displayName' => 'Duplicate', 'mail' => 'dup@example.gov.sb', 'userPrincipalName' => 'dup@example.gov.sb', 'accountEnabled' => true];
+    $directory[] = ['id' => $oSelf, 'displayName' => 'Self Typed', 'mail' => 'self.typed@example.gov.sb', 'userPrincipalName' => 'st@example.gov.sb', 'accountEnabled' => true];
+    $directory[] = ['id' => $oNone, 'displayName' => 'Nobody', 'mail' => 'nobody@example.gov.sb', 'userPrincipalName' => 'nobody@example.gov.sb', 'accountEnabled' => true];
+    $before = Employee::count();
+    $counts = $sync->syncAll('system:selftest');
+    $m1 = Employee::find('SIG-MAIL-T01');
+    check('email match links an HR employee (sign-in name, case ignored)', $m1->entra_object_id === $oMail, json_encode($counts));
+    check('email match keeps HR data (name, unit, source)',
+        $m1->display_name === 'Email Test SIG-MAIL-T01' && $m1->department_id === $unit && $m1->source === 'manual');
+    check('email match takes the Entra manager as supervisor', $m1->supervisor_id === 'SIG-ENTRA-T03' && $m1->supervisor_source === 'entra',
+        $m1->supervisor_id.'/'.$m1->supervisor_source);
+    check('email matching several employees links none',
+        Employee::find('SIG-MAIL-T02')->entra_object_id === null && Employee::find('SIG-MAIL-T03')->entra_object_id === null);
+    check('self-registered email is never matched', Employee::find('SIG-MAIL-T04')->entra_object_id === null);
+    check('email matching creates no employee', Employee::count() === $before);
+    check('conflict of a shared email is in the audit log',
+        DB::table('audit_events')->where('action', 'entra.conflict')->where('metadata', 'like', '%several employees%')->exists());
+    check('email link is in the audit log', DB::table('audit_events')->where('action', 'entra.linked_by_email')->where('object_ref', 'employee:SIG-MAIL-T01')->exists());
+    $counts = $sync->syncAll('system:selftest');
+    check('repeat sync keeps the email link', Employee::find('SIG-MAIL-T01')->entra_object_id === $oMail && Employee::find('SIG-MAIL-T01')->source === 'manual');
+
+    $mailUser = $resolve->invoke($controller, ['oid' => $oMail, 'preferred_username' => 'mail.only@example.gov.sb', 'name' => 'Name In Entra'] + $valid);
+    check('Microsoft sign-in of an email-linked person gets their employee', $mailUser->employee_id === 'SIG-MAIL-T01' && $mailUser->auth_source === 'entra');
+    // A person signs in before any sync: the link is made at sign-in.
+    $mk('SIG-MAIL-T05', 'first.signin@example.gov.sb', 'registry');
+    $oFirst = '00000000-0000-0000-0000-0000000a0005';
+    $directory[] = ['id' => $oFirst, 'displayName' => 'First', 'mail' => 'FIRST.signin@example.gov.sb', 'userPrincipalName' => 'fs@example.gov.sb', 'accountEnabled' => true];
+    $firstUser = $resolve->invoke($controller, ['oid' => $oFirst, 'preferred_username' => 'fs@example.gov.sb'] + $valid);
+    check('first Microsoft sign-in links by email without a sync', $firstUser->employee_id === 'SIG-MAIL-T05'
+        && Employee::find('SIG-MAIL-T05')->entra_object_id === $oFirst);
+    foreach (['shared email' => $oDup, 'self-registered email' => $oSelf, 'unknown email' => $oNone] as $label => $oid) {
+        try {
+            $resolve->invoke($controller, ['oid' => $oid, 'preferred_username' => "x$oid@example.gov.sb"] + $valid);
+            check("Microsoft sign-in refused: $label", false, 'accepted');
+        } catch (EntraException $e) {
+            check("Microsoft sign-in refused: $label", $e->reason === 'ENTRA_NOT_EMPLOYEE', $e->reason);
+        }
+    }
+
+    // HR sets an email in the app: an email of another employee is refused, case ignored.
+    $hr = User::where('role', 'hr')->where('active', true)->first() ?? User::where('role', 'admin')->first();
+    $people = app(\App\Http\Controllers\Api\PeopleController::class);
+    $request = fn ($email) => tap(\Illuminate\Http\Request::create('/x', 'PUT', ['email' => $email]), fn ($r) => $r->setUserResolver(fn () => $hr));
+    $result = $people->updateEmail($request('New.Address@Example.gov.sb'), 'SIG-MAIL-T04');
+    check('HR changes an email (stored in lower case)', Employee::find('SIG-MAIL-T04')->email === 'new.address@example.gov.sb');
+    $result = $people->updateEmail($request('MAIL.ONLY@example.gov.sb'), 'SIG-MAIL-T04');
+    check('HR cannot give an email of another employee', $result instanceof \Illuminate\Http\JsonResponse && $result->status() === 422
+        && Employee::find('SIG-MAIL-T04')->email === 'new.address@example.gov.sb');
+    $result = $people->updateEmail($request('x@example.gov.sb'), 'SIG-ENTRA-T03');
+    check('email of an Entra employee is changed in Entra only', $result instanceof \Illuminate\Http\JsonResponse && $result->status() === 422);
+    check('email change is in the audit log', DB::table('audit_events')->where('action', 'employee.email_changed')->where('object_ref', 'employee:SIG-MAIL-T04')->exists());
+    $directory = array_values(array_filter($directory, fn ($u) => ! in_array($u['id'], [$oMail, $oDup, $oSelf, $oNone, $oFirst], true)));
+
     // The officer leaves the attendance scope: the next sync marks them removed, and sign-in stops.
     $directory = array_values(array_filter($directory, fn ($u) => $u['id'] !== '00000000-0000-0000-0000-00000000aaaa'));
     $counts = $sync->syncAll('system:selftest');

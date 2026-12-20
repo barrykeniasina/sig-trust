@@ -13,7 +13,7 @@ own passwords and keys, and no key comes from another computer.
 **Use made-up data only**, until the use of real staff data (names, photos, leave documents) is approved
 (see section 11).
 
-Last update: 18 December 2026. Current package: **1.1.1**.
+Last update: 21 December 2026. Current package: **1.1.2** (update for 1.1.1).
 
 ## Contents
 
@@ -248,7 +248,8 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 | Stop, and start again | `./uat.sh stop`, then `./uat.sh start` |
 | Change a setting | Change `uat.env`, then `./uat.sh start` |
 | New certificate | Replace `server.crt` and `server.key` in `certs/`. With a public certificate, delete `certs/ca.crt` and `certs/ca.key`. Then `./uat.sh start` |
-| Change the employee file | Change `runtime/registry/employees.csv`, then `./uat.sh sync` |
+| Change the employee file | Change `runtime/registry/employees.csv`, then `./uat.sh sync`. An optional `email` column holds the work email |
+| Link Microsoft accounts without an employee number | Give each staff record its work email (People page, "Add email", or the `email` column). The next sync or Microsoft sign-in links the account with the same email. Self-registered records are never linked by email |
 | Backup | `./uat.sh backup` |
 | Restore | `./uat.sh restore backups/<name>` |
 | Delete everything | `./uat.sh reset` (it asks for the domain first) |
@@ -265,16 +266,46 @@ old backups, so check the free disk space. With Microsoft sign-in or Outlook on,
 30 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh sync >> backups/sync.log 2>&1
 ```
 
+**Windows sign-ins as a secondary clock-in (from 1.1.3).** On a working day with no kiosk record and no
+leave, the first Windows sign-in on the MoF network counts as the clock-in and the last one as the
+clock-out. The day shows as present with the flag "From computer sign-in". Late arrivals are still
+flagged. A kiosk record always wins, and the sign-ins are then shown as evidence only. Entra ID records
+sign-ins but not sign-outs, so the clock-out is the last time the person signed in. Early departure is
+not flagged from sign-ins. Only sign-ins from the office network, by linked employees, are stored, and
+the IP address is not kept.
+
+To turn it on:
+
+1. The tenant needs an Entra ID P1 licence; the sign-in log needs it.
+2. In the app registration, a Global Administrator adds the Microsoft Graph Application permission
+   `AuditLog.Read.All` and grants admin consent.
+3. The MoF network team gives the public addresses that office computers reach Microsoft from. Put them
+   in `uat.env` as `ENTRA_SIGNIN_NETWORKS=` in CIDR form, separated by commas. Then run `./uat.sh start`.
+4. Run `./uat.sh signins` and check the counts. Add this line to the crontab:
+   `*/15 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh signins >> backups/signins.log 2>&1`
+
+Tell staff before turning it on: their Windows sign-in times are then part of their attendance record.
+
 **Update to a new package:** check the file with `sha256sum -c` first. Then, as the user `sigtrust`:
 
 ```bash
+cd /opt/sigtrust/sig-trust-uat
 ./uat.sh backup
-tar -xf /var/tmp/sig-trust-uat-<new version>-offline.tar -C /opt/sigtrust
+```
+
+When the backup says `OK`, then:
+
+```bash
+tar -xf /var/tmp/sig-trust-uat-<new version>-update.tar -C /opt/sigtrust
 ./uat.sh start
 ```
 
-A package with `-update` in its name has no images, so it is small. Use it only when the new version has the
-same images. If images are missing, `start` says so and changes nothing.
+Run the backup on its own line: the `uat.sh` of 1.1.1 and older reads the next pasted lines during the backup.
+
+A package with `-update` in its name has only the application images that changed. The server re-uses the
+images it has already (`images/IMAGES` lists them). Use it only on a server that has the version before. If
+images are missing, `start` says so and changes nothing. A package with `-offline` has everything, for a new
+server.
 
 `uat.env`, `certs/`, `runtime/` and `backups/` stay as they are.
 
@@ -331,7 +362,7 @@ same images. If images are missing, `start` says so and changes nothing.
 | Name | `sig-icttimeapp1` (`sig-icttimeapp1.mof.gov.sb`) |
 | Address | `192.168.4.87/23` |
 | System | Ubuntu 24.04.5, 4 CPU cores, 8 GB memory, 39 GB free disk |
-| Internet | None. The clock is correct (NTP) |
+| Internet | None, except `login.microsoftonline.com` and `graph.microsoft.com` (HTTPS works, checked 20 December 2026). The clock is correct (NTP) |
 | Administrator | `timetrack` (sudo with password) |
 | Domain | `uat.sig.gov.sb` |
 | Issuer | `did:web:issuer-uat.sig.gov.sb` |
@@ -416,6 +447,8 @@ computers.
 | 1.0.0 | Two files (package and images). Docker separately, without the container addresses | Copied to `~/sig-trust-upload` on the server, never installed. Replaced |
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
+| **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.3-update** | Windows sign-ins on the MoF network as a secondary clock-in and clock-out, flagged "From computer sign-in" (section 9, off until `ENTRA_SIGNIN_NETWORKS` is set). New `./uat.sh signins`. Fix: the Entra ID sync read only the first 999 users; it now reads them all | **Update for 1.1.2**: install 1.1.2 first (0.22 GB) |
 
 The package files are too large for git. They are in `deploy/uat/dist/` on the build computer. Each one has a
 `.sha256` file to check the copy. To make a package, run `python3 deploy/uat/build-package.py --folder`, test
@@ -445,6 +478,10 @@ permissions, identity, backup and restore tests on 17 December 2026.
 **1.1.1, same day, same clean container without network, with `DOMAIN=uat.sig.gov.sb`:** install, start, all status
 checks passed, and each of the 11 parts had its fixed address (section 15).
 
+**1.1.2-update, 20 December 2026, clean container without network:** 1.1.1 installed, backup, update, start: all
+status checks passed. Stop and start of the same containers: passed (before the fix the verifier restarted without
+end). Entra self-test 53 of 53, employee file email tests 5 of 5. Backup pasted with a next line: the line ran.
+
 **Not tested yet:** the real server, phones with the UAT wallet, and the guide steps that need `sudo` with a
 password.
 
@@ -457,6 +494,7 @@ password.
 | 18 December 2026 | The names changed to `.sig.gov.sb`. Package 1.1.0 made like the CRVS package: one offline file, Docker addresses set before Docker starts |
 | 18 December 2026 | 1.1.0 tested in a clean Ubuntu 24.04 container without network: install, start, credential issue, restart. All passed |
 | 18 December 2026 | DNS checked: `sigtime-uat`, `trust-issuer-uat` and `trust-verify-uat` point to `192.168.4.87` on 3 DNS servers. Domain set to `uat.sig.gov.sb` (without "trust"): `issuer-uat` and `verify-uat` requested |
+| 20 December 2026 | The server reaches `login.microsoftonline.com` and `graph.microsoft.com`: Microsoft sign-in is possible (tenant `dc3ff152-48e0-4809-a720-95d93ed9fb60`, app `10b3ef92-a3c8-4dea-9972-455c73d1c8ac`) |
 | 18 December 2026 | Package 1.1.1: a fixed address for each container. Tested without network: all checks passed |
 | 18 December 2026 | DNS records `issuer-uat` and `verify-uat` added. All 3 names correct on all 3 DNS servers |
 | 18 December 2026 | Copy to the server stopped: no connection from the build computer to `192.168.4.87` |

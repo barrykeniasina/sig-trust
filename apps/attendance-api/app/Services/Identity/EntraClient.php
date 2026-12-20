@@ -125,7 +125,7 @@ class EntraClient
             foreach ($response->json('value') ?? [] as $user) {
                 yield $user;
             }
-            $next = $response->json('@odata.nextLink');
+            $next = $response->json()['@odata.nextLink'] ?? null; // not json('@odata.nextLink'): the dot is not a path
             // Only follow paging links back to Graph itself.
             $url = is_string($next) && str_starts_with($next, config('attendance.entra.graph_url').'/') ? $next : null;
         }
@@ -165,6 +165,35 @@ class EntraClient
         }
 
         return $out;
+    }
+
+    /**
+     * Successful sign-ins to the given Entra ID applications since a time, oldest first is not
+     * guaranteed (Graph returns newest first). Needs the AuditLog.Read.All application permission
+     * and Entra ID P1. A Graph failure stops the whole read: nothing half-read is stored.
+     *
+     * @param  list<string>  $appIds
+     * @return \Generator<array> sign-in records (id, createdDateTime, userId, appId, appDisplayName, ipAddress, deviceDetail)
+     */
+    public function signIns(\DateTimeInterface $since, array $appIds): \Generator
+    {
+        $apps = implode(' or ', array_map(fn ($id) => "appId eq '".str_replace("'", "''", $id)."'", $appIds));
+        $filter = 'createdDateTime ge '.\Illuminate\Support\Carbon::instance($since)->utc()->format('Y-m-d\TH:i:s\Z')
+            .' and status/errorCode eq 0'.($apps !== '' ? " and ($apps)" : '');
+        $url = config('attendance.entra.graph_url').'/auditLogs/signIns?'.http_build_query([
+            '$filter' => $filter, '$top' => 999,
+        ]);
+        while ($url) {
+            $response = $this->graph(false)->get($url);
+            if (! $response->ok()) {
+                throw new EntraException('GRAPH_UNAVAILABLE', 'sign-ins HTTP '.$response->status().' '.$response->json('error.code'));
+            }
+            foreach ($response->json('value') ?? [] as $signIn) {
+                yield $signIn;
+            }
+            $next = $response->json()['@odata.nextLink'] ?? null; // not json('@odata.nextLink'): the dot is not a path
+            $url = is_string($next) && str_starts_with($next, config('attendance.entra.graph_url').'/') ? $next : null;
+        }
     }
 
     public function employeeIdOf(array $graphUser): ?string

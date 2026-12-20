@@ -134,6 +134,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::middleware('in_scope')->post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
                 ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
             Route::post('/entra/sync', [PeopleController::class, 'entraSync']);
+            Route::middleware('in_scope')->put('/people/{employeeId}/email', [PeopleController::class, 'updateEmail'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
         Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
             ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);

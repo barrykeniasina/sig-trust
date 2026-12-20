@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\DB;
  * registry CSV shared with the issuer. Registry employees missing from the file are
  * marked "removed", never deleted (attendance history keeps its references).
  * Employees from Entra ID or self-registration are not touched unless listed.
+ * Optional column "email": the work email, used to link a Microsoft account that has no
+ * employee number in Entra ID. Empty keeps the email HR entered in the app.
  */
 class RegistrySync extends Command
 {
@@ -38,7 +40,8 @@ class RegistrySync extends Command
         }
         $seen = [];
         $counts = ['created' => 0, 'updated' => 0, 'removed' => 0];
-        DB::transaction(function () use ($handle, $header, &$seen, &$counts) {
+        $problems = [];
+        DB::transaction(function () use ($handle, $header, &$seen, &$counts, &$problems) {
             while (($row = fgetcsv($handle, escape: '')) !== false) {
                 if ($row === [null] || count($row) !== count($header)) {
                     continue;
@@ -49,6 +52,14 @@ class RegistrySync extends Command
                 }
                 $department = $record['department'] !== '' ? Department::firstOrCreate(['name' => $record['department']]) : null;
                 $employee = Employee::find($record['id']) ?? new Employee(['employee_id' => $record['id']]);
+                $email = strtolower($record['email'] ?? '');
+                if ($email !== '' && (strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL))) {
+                    $problems[] = "{$record['id']}: \"{$record['email']}\" is not an email address; kept the old one";
+                    $email = '';
+                } elseif ($email !== '' && Employee::whereRaw('LOWER(email) = ?', [$email])->where('employee_id', '!=', $record['id'])->exists()) {
+                    $problems[] = "{$record['id']}: $email belongs to another employee already; kept the old one";
+                    $email = '';
+                }
                 // The HR registry is authoritative over Entra ID and self-registration.
                 $employee->fill([
                     'hr_reference' => $record['id'],
@@ -60,6 +71,7 @@ class RegistrySync extends Command
                     'organisation' => ($record['organisation'] ?? '') ?: null,
                     'division' => ($record['division'] ?? '') ?: null,
                     'position_title' => ($record['positionTitle'] ?? '') ?: $employee->position_title,
+                    'email' => $email ?: $employee->email,
                 ]);
                 if ($employee->isDirty() || ! $employee->exists) {
                     $counts[$employee->exists ? 'updated' : 'created']++;
@@ -74,6 +86,9 @@ class RegistrySync extends Command
                 ->update(['employment_status' => 'removed', 'updated_at' => now()->format('Y-m-d H:i:s.v')]);
         });
         fclose($handle);
+        foreach ($problems as $problem) {
+            $this->warn($problem);
+        }
         if (array_sum($counts) > 0) {
             Audit::record('system:registry-sync', 'registry.synced', null, $counts);
         }

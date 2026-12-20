@@ -121,6 +121,15 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
                       )}
                     </li>
                   ))}
+                  {d.computer && (
+                    <li>
+                      <small className="event-source" title="Windows sign-ins on the office network (Entra ID). Sign-outs are not recorded.">
+                        Computer sign-in {d.computer.first}
+                        {d.computer.count > 1 ? `, last seen ${d.computer.last}` : ''}
+                        {d.computer.used ? ' (used: no kiosk record)' : ''}
+                      </small>
+                    </li>
+                  )}
                 </ul>
               </td>
             </tr>
@@ -130,7 +139,8 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
       <p className="hint">
         Photo check: a QR card clock-in waiting for a supervisor or HR to compare the kiosk photo with the approved photo (Corrections).
         It counts meanwhile. Struck through: rejected in the photo check (not the card holder), not counted. "No record" means no events
-        were recorded; it does not mean absence. Explained absence: no record, with an accepted absence reason (Absence reasons).
+        were recorded; it does not mean absence. From computer sign-in: no kiosk record, so the first Windows sign-in
+        on the office network counts as IN and the last one as OUT (the last time the person was seen, not when they left). Explained absence: no record, with an accepted absence reason (Absence reasons).
       </p>
     </div>
   );

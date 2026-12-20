@@ -148,7 +148,7 @@ const MESSAGES: Record<string, string> = {
   ENTRA_FAILED: 'Microsoft sign-in failed. Try again.',
   ENTRA_STATE_INVALID: 'The Microsoft sign-in expired or was interrupted. Try again.',
   ENTRA_UNAVAILABLE: 'Microsoft sign-in is unavailable. Try again shortly.',
-  ENTRA_NOT_EMPLOYEE: 'Your Microsoft account has no SIG employee number, or is not in the attendance group. Contact HR.',
+  ENTRA_NOT_EMPLOYEE: 'Your Microsoft account is not linked to an employee: it has no SIG employee number, HR has not recorded your work email, or you are not in the attendance group. Contact HR.',
   ENTRA_NO_ACCOUNT: 'There is no attendance account for this Microsoft account. Contact HR.',
   ENTRA_ACCOUNT_DISABLED: 'Your attendance account is disabled. Contact HR.',
   TOKEN_EXCHANGE_FAILED: 'Microsoft sign-in could not be completed. Try again.',

@@ -14,6 +14,11 @@ use Illuminate\Support\Facades\DB;
  * (an Entra match takes over a self-registered record). A full sync marks Entra
  * employees that left the directory or sync group as "removed"; never deleted.
  *
+ * Matching: on the employee number in Entra ID (attendance.entra.employee_id_attribute). An Entra
+ * account without one is linked by email instead, but only to a record HR controls (registry file
+ * or entered by HR, never self-registration: that email was typed by the person), and only when
+ * exactly one such record has that email. Email matching links; it never creates an employee.
+ *
  * Supervisors: each person's manager in Entra ID becomes their supervisor, unless HR chose
  * the supervisor in the app (supervisor_source 'manual'). Officer accounts of people who
  * now have reports become supervisor accounts (attendance.entra.managers_supervise).
@@ -21,6 +26,9 @@ use Illuminate\Support\Facades\DB;
 class EntraDirectorySync
 {
     public function __construct(private EntraClient $entra) {}
+
+    /** Sources whose email HR entered or checked: only these can be matched by email. */
+    public const EMAIL_MATCH_SOURCES = ['registry', 'manual'];
 
     public const SUPERVISOR_COUNTS = ['supervisors_set' => 0, 'supervisors_cleared' => 0, 'supervisors_kept' => 0,
         'managers_unknown' => 0, 'supervisor_loops' => 0, 'supervisor_roles_given' => 0];
@@ -34,8 +42,15 @@ class EntraDirectorySync
         // Read the whole directory (and every manager) first: a Graph failure part-way must not
         // mark anyone removed or clear anyone's supervisor.
         $users = iterator_to_array($this->entra->users(), false);
+        // Managers only of the people who are (or can be) employees here: by number, by an
+        // earlier link, or by email. Not of every account in the tenant.
+        $linked = Employee::whereNotNull('entra_object_id')->pluck('entra_object_id')
+            ->mapWithKeys(fn ($id) => [strtolower($id) => true])->all();
+        $emails = Employee::whereIn('source', self::EMAIL_MATCH_SOURCES)->whereNull('entra_object_id')->whereNotNull('email')
+            ->pluck('email')->mapWithKeys(fn ($e) => [strtolower(trim($e)) => true])->all();
         $managers = $this->entra->managers(array_values(array_filter(array_map(
-            fn ($u) => is_string($u['id'] ?? null) && $this->entra->employeeIdOf($u) !== null ? $u['id'] : null, $users))));
+            fn ($u) => is_string($u['id'] ?? null) && ($this->entra->employeeIdOf($u) !== null || isset($linked[strtolower($u['id'])])
+                || array_intersect_key(array_flip(self::addressesOf($u)), $emails)) ? $u['id'] : null, $users))));
         DB::transaction(function () use ($users, $managers, &$counts, &$seen) {
             foreach ($users as $user) {
                 $counts['seen']++;
@@ -198,9 +213,12 @@ class EntraDirectorySync
     private function apply(array $user): string
     {
         $objectId = $user['id'] ?? null;
-        $employeeId = $this->entra->employeeIdOf($user);
-        if (! is_string($objectId) || $employeeId === null) {
+        if (! is_string($objectId)) {
             return 'skipped';
+        }
+        $employeeId = $this->entra->employeeIdOf($user);
+        if ($employeeId === null) {
+            return $this->linkByEmail($user, $objectId);
         }
         $byObject = Employee::where('entra_object_id', $objectId)->lockForUpdate()->first();
         $byNumber = Employee::lockForUpdate()->find($employeeId);
@@ -247,5 +265,59 @@ class EntraDirectorySync
         $employee->save();
 
         return $isNew ? 'created' : 'updated';
+    }
+
+    /**
+     * An Entra account without an employee number: link it to the one HR-controlled employee with
+     * the same email (mail or sign-in name, case ignored). Several matches: refused, for HR to fix.
+     *
+     * @return 'linked'|'unchanged'|'skipped'
+     */
+    private function linkByEmail(array $user, string $objectId): string
+    {
+        if (Employee::where('entra_object_id', $objectId)->exists()) {
+            return 'unchanged'; // linked earlier, by number or by email
+        }
+        $addresses = self::addressesOf($user);
+        if (! $addresses) {
+            return 'skipped';
+        }
+        $matches = Employee::whereIn('source', self::EMAIL_MATCH_SOURCES)
+            ->whereRaw('LOWER(email) IN ('.implode(',', array_fill(0, count($addresses), '?')).')', $addresses)
+            ->lockForUpdate()->get();
+        if ($matches->count() > 1) {
+            Audit::record('system:entra-sync', 'entra.conflict', null, ['reason' => 'email matches several employees',
+                'email' => $addresses[0], 'employees' => $matches->pluck('employee_id')->all()]);
+
+            return 'skipped';
+        }
+        $employee = $matches->first();
+        if (! $employee) {
+            return 'skipped';
+        }
+        if ($employee->entra_object_id !== null) {
+            Audit::record('system:entra-sync', 'entra.conflict', 'employee:'.$employee->employee_id, ['reason' => 'linked to another Entra account']);
+
+            return 'skipped';
+        }
+        // HR's data stays as it is; only the link is added.
+        $employee->forceFill(['entra_object_id' => $objectId])->save();
+        Audit::record('system:entra-sync', 'entra.linked_by_email', 'employee:'.$employee->employee_id, ['email' => strtolower($employee->email)]);
+
+        return 'linked';
+    }
+
+    /** The email addresses of a Graph user (mail and sign-in name), lower case, valid ones only. */
+    public static function addressesOf(array $user): array
+    {
+        $out = [];
+        foreach ([$user['mail'] ?? null, $user['userPrincipalName'] ?? null] as $value) {
+            $value = is_string($value) ? strtolower(trim($value)) : '';
+            if ($value !== '' && strlen($value) <= 254 && filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                $out[$value] = true;
+            }
+        }
+
+        return array_keys($out);
     }
 }

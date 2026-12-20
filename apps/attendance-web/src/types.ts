@@ -29,6 +29,11 @@ export interface DaySummary {
   events: DayEvent[];
   /** Card clock-ins rejected in the photo check: not counted, shown as an attempt. */
   rejected_events?: { id: string; type: 'IN' | 'OUT'; time: string; reviewed_by: string | null; note: string | null }[];
+  /**
+   * Windows sign-ins on the office network (Entra ID). used: they made the day's record because
+   * there was no kiosk record (secondary); otherwise shown as evidence only.
+   */
+  computer?: { first: string; last: string; count: number; used: boolean } | null;
 }
 
 export interface Reference {
@@ -46,6 +51,7 @@ export const FLAG_LABELS: Record<string, string> = {
   missing_in: 'Missing IN',
   repeated_in: 'Repeated IN',
   manual_or_corrected: 'Manual / corrected',
+  computer_sign_in: 'From computer sign-in',
   photo_check: 'Photo check',
   photo_rejected: 'Photo check failed',
   holiday: 'Public holiday',

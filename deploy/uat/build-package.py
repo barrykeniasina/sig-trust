@@ -4,7 +4,11 @@
     python3 deploy/uat/build-package.py --folder   # make dist/sig-trust-uat/ with the images, to test it
     python3 deploy/uat/build-package.py --pack     # pack the tested folder into one file
     python3 deploy/uat/build-package.py            # both
-    python3 deploy/uat/build-package.py --no-images   # a small -update package, without images and Docker
+    python3 deploy/uat/build-package.py --update-from 1.1.1
+                                                   # a smaller -update package: only the application images
+                                                   # that changed since 1.1.1, no Docker. The server re-tags
+                                                   # the images it has (images/IMAGES lists every image ID)
+    python3 deploy/uat/build-package.py --no-images   # settings and scripts only, without images and Docker
 
 The package has everything: the settings, uat.sh, the guide, all Docker images (images/), and Docker for
 Ubuntu 24.04 with its dependencies (docker/, a small apt repository). The server needs no internet access.
@@ -117,7 +121,18 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def images():
+# The content of an image: its layers and its creation time. Not the image ID: a build record
+# with its own time stamp changes the ID of a rebuild that has the same content. uat.sh uses the
+# same template, so the server finds an image it has already.
+FINGERPRINT = '{{json .RootFS.Layers}} {{.Created}}'
+
+
+def image_id(ref):
+    found = subprocess.run(['docker', 'image', 'inspect', '-f', FINGERPRINT, ref], capture_output=True, text=True)
+    return hashlib.sha256(found.stdout.encode()).hexdigest() if found.returncode == 0 else None
+
+
+def images(update_from=None):
     for name, (context, extra) in IMAGES.items():
         print(f'== {name}', flush=True)
         run('docker', 'build', '-q', '--platform', 'linux/amd64', *extra, '-t', f'{name}:uat-{VERSION}', context)
@@ -130,9 +145,20 @@ def images():
         if name in lock and not any(d.endswith(lock[name]) for d in info['RepoDigests']):
             sys.exit(f'{name} is not the version in images.lock.yaml ({lock[name]})')
     (OUT / 'images').mkdir()
+    ids = {name: image_id(name) for name in names}
+    # Every image and its content fingerprint: the server re-tags an image it has already.
+    (OUT / 'images/IMAGES').write_text(''.join(f'{name} {ids[name]}\n' for name in names))
+    save_names = names
+    if update_from:
+        # Third-party images are pinned (images.lock.yaml): the server has them from the full package.
+        save_names = [n for n in names if n.split(':')[0] in IMAGES and image_id(f"{n.split(':')[0]}:uat-{update_from}") != ids[n]]
+        for name in names:
+            print(f"   {'in package' if name in save_names else 'on the server already'}: {name}")
+        if not save_names:
+            return
     target = OUT / 'images/images.tar.gz'
-    print(f'== saving {len(names)} images (some minutes)', flush=True)
-    with subprocess.Popen(['docker', 'save', *names], stdout=subprocess.PIPE) as save, gzip.open(target, 'wb', compresslevel=1) as out:
+    print(f'== saving {len(save_names)} images (some minutes)', flush=True)
+    with subprocess.Popen(['docker', 'save', *save_names], stdout=subprocess.PIPE) as save, gzip.open(target, 'wb', compresslevel=1) as out:
         shutil.copyfileobj(save.stdout, out, 1 << 20)
     if save.returncode:
         sys.exit('docker save failed')
@@ -148,8 +174,9 @@ def docker_files():
     shutil.copytree(DEBS, OUT / 'docker')
 
 
-def pack(images):
-    target = DIST / f"{NAME}-{VERSION}-{'offline' if images else 'update'}.tar"
+def pack():
+    # The full package has Docker (docker/): for a new server. Without it: an update.
+    target = DIST / f"{NAME}-{VERSION}-{'offline' if (OUT / 'docker').exists() else 'update'}.tar"
 
     def owner(info):  # not the user of this computer
         info.uid = info.gid = 0
@@ -167,8 +194,9 @@ def main():
         run('sh', '-c', 'sha256sum -c --quiet SHA256SUMS', cwd=OUT)
         if (OUT / 'VERSION').read_text().strip() != VERSION:
             sys.exit('dist/sig-trust-uat/ is from another version. Make it again with --folder.')
-        return pack((OUT / 'images').exists())
+        return pack()
     images_too = '--no-images' not in sys.argv[1:]
+    update_from = sys.argv[sys.argv.index('--update-from') + 1] if '--update-from' in sys.argv[1:-1] else None
     files()
     for name in ('uat.sh', 'install-server.sh'):
         (OUT / name).chmod(0o755)
@@ -176,13 +204,14 @@ def main():
     (OUT / 'SOURCE').write_text(f'{VERSION} (source {commit})\n')
     check()
     if images_too:
-        images()
-        docker_files()
+        images(update_from)
+        if not update_from:
+            docker_files()
     made = sorted(f for f in OUT.rglob('*') if f.is_file())
     (OUT / 'SHA256SUMS').write_text(''.join(f'{sha256(f)}  {f.relative_to(OUT)}\n' for f in made))
     if '--folder' in sys.argv[1:]:
         return print(f'{OUT.relative_to(ROOT)}  {len(made) + 1} files. Test it, then run this command with --pack')
-    pack(images_too)
+    pack()
 
 
 if __name__ == '__main__':

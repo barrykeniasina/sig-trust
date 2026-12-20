@@ -21,6 +21,12 @@ use Illuminate\Support\Facades\DB;
  * Each person's working days, hours and public holidays come from the WorkCalendar; days
  * off appear only when something was recorded. Overnight schedules count the morning
  * clock-out towards the evening the shift started.
+ *
+ * Windows sign-ins on the office network (ComputerSignInSync) are secondary: on a working day
+ * with no kiosk or manual record and no leave, the first sign-in counts as the clock-in and the
+ * last one as the clock-out, flagged "computer_sign_in". Entra ID records sign-ins, not
+ * sign-outs, so the last sign-in is only the last time the person was seen. A kiosk record
+ * always wins; the sign-ins are then shown as evidence only.
  */
 class DailySummaryService
 {
@@ -102,6 +108,17 @@ class DailySummaryService
                 ];
             });
 
+        // Windows sign-ins on the office network, by "employee|work date" (secondary record).
+        $computer = [];
+        foreach (DB::table('computer_sign_ins')->whereInList('employee_id', $ids)
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
+            ->orderBy('occurred_at')
+            ->get(['employee_id', 'occurred_at']) as $r) {
+            $at = Carbon::parse($r->occurred_at, 'UTC')->setTimezone($tz);
+            $computer[$r->employee_id.'|'.$calendar->workDateOf($employees[(string) $r->employee_id], $at)][] = $at;
+        }
+
         $leave = LeaveRecord::current()->whereInList('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
             ->where('end_date', '>=', $from->toDateString())
@@ -128,18 +145,19 @@ class DailySummaryService
                 $lateReason = $reasons->first(fn ($a) => $a->kind === 'late');
                 $holiday = $calendar->holidayFor($employee, $date);
                 $workDay = $calendar->isWorkDay($employee, $date);
+                // Days off stay hidden unless something was recorded: a sign-in alone does not show them.
                 if (! $workDay && $dayEvents->isEmpty() && ! isset($this->rejected[$employeeId.'|'.$date])) {
                     continue; // day off or public holiday: nothing expected, nothing recorded
                 }
                 $shift = $calendar->scheduleFor($employee, $date);
-                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday, $workDay ? $absence : null, $lateReason);
+                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday, $workDay ? $absence : null, $lateReason, $computer[$employeeId.'|'.$date] ?? []);
             }
         }
 
         return $rows;
     }
 
-    private function summariseDay(Employee $employee, string $date, array $events, ?Shift $shift, ?LeaveRecord $leave, string $tz, bool $workDay, ?string $holiday, ?AbsenceReason $absence = null, ?AbsenceReason $lateReason = null): array
+    private function summariseDay(Employee $employee, string $date, array $events, ?Shift $shift, ?LeaveRecord $leave, string $tz, bool $workDay, ?string $holiday, ?AbsenceReason $absence = null, ?AbsenceReason $lateReason = null, array $signIns = []): array
     {
         $flags = [];
         $worked = 0;
@@ -169,14 +187,26 @@ class DailySummaryService
             $flags['missing_out'] = true;
         }
 
-        if ($shift && $events && $workDay) {
+        // Secondary record: Windows sign-ins on the office network, only when there is no kiosk or
+        // manual record, no leave, and it is a working day. First sign-in = in, last = out.
+        $secondary = ! $events && $workDay && ! $leave && $signIns !== [];
+        if ($secondary) {
+            $firstIn = $signIns[0];
+            $last = end($signIns);
+            $lastOut = $last->greaterThan($firstIn) ? $last : null;
+            $worked = $lastOut ? (int) $firstIn->diffInMinutes($lastOut) : 0;
+            $flags['computer_sign_in'] = true;
+        }
+
+        if ($shift && ($events || $secondary) && $workDay) {
             $grace = (int) $shift->grace_minutes;
             $start = Carbon::parse($date.' '.$shift->start(), $tz)->addMinutes($grace);
             $end = Carbon::parse($date.' '.$shift->end(), $tz)->addDays($shift->isOvernight() ? 1 : 0)->subMinutes($grace);
             if ($firstIn && $firstIn->greaterThan($start)) {
                 $flags['late'] = true;
             }
-            if ($lastOut && ! $open && $lastOut->lessThan($end)) {
+            // Not from sign-ins: the last sign-in is not the time the person left.
+            if ($lastOut && ! $open && ! $secondary && $lastOut->lessThan($end)) {
                 $flags['early_departure'] = true;
             }
         }
@@ -205,7 +235,7 @@ class DailySummaryService
 
         $status = match (true) {
             (bool) $rejected => 'exception',
-            (bool) $events => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained']) ? 'exception' : 'recorded',
+            $events || $secondary => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained', 'computer_sign_in']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
             $absence?->status === 'accepted' => 'explained',
             default => 'no_record',
@@ -245,6 +275,14 @@ class DailySummaryService
             ], $events),
             // Not counted: shown so the day records the attempt and who rejected it.
             'rejected_events' => $rejected,
+            // Windows sign-ins on the office network this day; used = they made the record
+            // (no kiosk record), otherwise shown as evidence only.
+            'computer' => $signIns === [] ? null : [
+                'first' => $signIns[0]->format('H:i'),
+                'last' => end($signIns)->format('H:i'),
+                'count' => count($signIns),
+                'used' => $secondary,
+            ],
         ];
     }
 }

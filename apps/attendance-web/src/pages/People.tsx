@@ -156,8 +156,20 @@ export default function People() {
     run('sync', async () => {
       const result = await api<{ counts: Record<string, number> }>('/entra/sync', { method: 'POST' });
       const c = result.counts;
-      return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number). Supervisors from Entra managers: ${c.supervisors_set ?? 0} set, ${c.supervisors_cleared ?? 0} cleared, ${c.supervisors_kept ?? 0} kept as chosen by HR, ${c.managers_unknown ?? 0} managers not in attendance, ${c.supervisor_roles_given ?? 0} new supervisor accounts.`;
+      return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number or matching email). Supervisors from Entra managers: ${c.supervisors_set ?? 0} set, ${c.supervisors_cleared ?? 0} cleared, ${c.supervisors_kept ?? 0} kept as chosen by HR, ${c.managers_unknown ?? 0} managers not in attendance, ${c.supervisor_roles_given ?? 0} new supervisor accounts.`;
     });
+
+  const changeEmail = (p: Person) => {
+    const value = window.prompt(
+      `Work email of ${p.display_name}. Leave empty to remove it.\n\nA Microsoft account with this email and no employee number in Entra ID signs in as this employee.`,
+      p.email ?? '',
+    );
+    if (value === null) return;
+    run(`email:${p.employee_id}`, async () => {
+      const r = await api<{ email: string | null }>(`/people/${enc(p.employee_id)}/email`, { method: 'PUT', body: { email: value.trim() || null } });
+      return r.email ? `${p.display_name}: email set to ${r.email}.` : `${p.display_name}: email removed.`;
+    });
+  };
 
   const own = (p: Person) => user.employee_id === p.employee_id;
   const pending = registrations.filter((r) => r.status === 'pending');
@@ -285,8 +297,9 @@ export default function People() {
               <p>
                 Officers sign in with their government Microsoft account
                 {entra.auto_provision ? '; an officer account is created on first sign-in' : ''}. Employees are matched on the Entra
-                property <code>{entra.employee_id_attribute}</code>
-                {entra.group_scoped ? ' and must be members of the attendance group' : ''}.
+                property <code>{entra.employee_id_attribute}</code>, or, without it, on the email of an employee from the registry
+                file or entered by HR
+                {entra.group_scoped ? '. They must be members of the attendance group' : ''}.
               </p>
               <p>
                 {entra.employees} employees from Entra ID.{' '}
@@ -337,6 +350,20 @@ export default function People() {
                   {p.display_name}
                   <br />
                   <small>{p.employee_id}</small>
+                  {p.email && (
+                    <>
+                      <br />
+                      <small>{p.email}</small>
+                    </>
+                  )}
+                  {may('people', 'update') && p.source !== 'entra' && (
+                    <>
+                      <br />
+                      <button className="link small" disabled={!!busy} onClick={() => changeEmail(p)}>
+                        {p.email ? 'Change email' : 'Add email'}
+                      </button>
+                    </>
+                  )}
                 </td>
                 <td>{p.department ?? '—'}</td>
                 <td>

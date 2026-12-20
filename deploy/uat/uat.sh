@@ -7,6 +7,7 @@
 #   ./uat.sh status        Check all parts through the HTTPS addresses
 #   ./uat.sh users         Show the first accounts and their passwords
 #   ./uat.sh sync          Read the employee file again; Entra ID and Outlook too, when they are on
+#   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
 #   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
@@ -147,7 +148,19 @@ install_certificate() {
 
 # ---------------------------------------------------------------- start
 load_images() {
-  local i f=images/images.tar.gz missing=()
+  local i f=images/images.tar.gz missing=() name print old
+  # An update package leaves out the images that did not change: re-tag the copy this server has
+  # (same layers and creation time; the template is the same as in build-package.py).
+  if [[ -f images/IMAGES ]]; then
+    while read -r name print; do
+      docker image inspect "$name" >/dev/null 2>&1 && continue
+      for old in $(docker image ls "${name%%:*}" --format '{{.Repository}}:{{.Tag}}'); do
+        if [[ $(docker image inspect -f '{{json .RootFS.Layers}} {{.Created}}' "$old" | sha256sum | cut -d' ' -f1) == "$print" ]]; then
+          docker tag "$old" "$name"; break
+        fi
+      done
+    done < images/IMAGES
+  fi
   for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing+=("$i"); done
   if ((${#missing[@]})); then
     # An update package has no images: it needs the images of the version before.
@@ -183,7 +196,7 @@ register_credentials() {
   local f id code method url base=http://certify:8090/v1/certify/credential-configurations
   for f in $RT/config/credentials/*.json; do
     id=$(grep -oE '"credentialConfigKeyId": *"[^"]+"' "$f" | cut -d'"' -f4)
-    if dc exec -T gateway curl -s -m 15 "$base/$id" | grep -q '"credentialConfigKeyId"'; then method=PUT url=$base/$id; else method=POST url=$base; fi
+    if dc exec -T gateway curl -s -m 15 "$base/$id" < /dev/null | grep -q '"credentialConfigKeyId"'; then method=PUT url=$base/$id; else method=POST url=$base; fi
     code=$(dc exec -T gateway curl -s -m 30 -X $method -H 'Content-Type: application/json' --data-binary @- "$url" < "$f")
     web "$ISSUER_HOST" /.well-known/openid-credential-issuer | grep -q "\"$id\"" || die "The issuer refused the credential type $id: $code"
     ok "Credential type $id"
@@ -257,9 +270,16 @@ users() {
 }
 sync() {
   load_settings
-  dc exec -T attendance-api php artisan sig:registry-sync
-  [[ -z ${ENTRA_CLIENT_SECRET:-} ]] || dc exec -T attendance-api php artisan sig:entra-sync
-  [[ ${ATTENDANCE_CALENDAR_DRIVER:-off} == off ]] || dc exec -T attendance-api php artisan attendance:outlook-sync
+  # No input (< /dev/null): a pasted next command must not be read by these.
+  dc exec -T attendance-api php artisan sig:registry-sync < /dev/null
+  [[ -z ${ENTRA_CLIENT_SECRET:-} ]] || dc exec -T attendance-api php artisan sig:entra-sync < /dev/null
+  [[ ${ATTENDANCE_CALENDAR_DRIVER:-off} == off ]] || dc exec -T attendance-api php artisan attendance:outlook-sync < /dev/null
+  signins
+}
+# Windows sign-ins on the office network from the Entra ID sign-in log (secondary clock-in).
+signins() {
+  load_settings
+  [[ -z ${ENTRA_CLIENT_SECRET:-} || -z ${ENTRA_SIGNIN_NETWORKS:-} ]] || dc exec -T attendance-api php artisan attendance:signin-sync < /dev/null
 }
 
 # ---------------------------------------------------------------- backup and restore
@@ -274,7 +294,8 @@ backup() {
   trap 'dc start >/dev/null 2>&1 || true' EXIT
   dc stop >/dev/null 2>&1
   for v in $VOLUMES; do
-    helper -v "$(volume "$v"):/v:ro" postgres:15-bookworm -c 'tar -C /v -czf - .' > "$dir/$v.tar.gz"; ok "$v"
+    # No input: a pasted next command must not be read by the copy.
+    helper -v "$(volume "$v"):/v:ro" postgres:15-bookworm -c 'tar -C /v -czf - .' < /dev/null > "$dir/$v.tar.gz"; ok "$v"
   done
   tar -czf "$dir/settings-and-keys.tar.gz" uat.env certs $RT; ok 'settings and keys'
   cp VERSION "$dir/VERSION"
@@ -311,7 +332,7 @@ reset() {
 }
 
 case "${1:-}" in
-  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;;
+  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) signins ;;
   logs) load_settings; shift; dc logs --tail 200 "$@" ;;
   stop) load_settings; dc stop ;;
   backup) backup ;; restore) shift; restore "$@" ;; reset) reset ;;

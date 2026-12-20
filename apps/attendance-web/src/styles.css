@@ -386,6 +386,7 @@ td.reason { max-width: 22rem; }
   background: var(--ax-pending-soft); border: 1px solid var(--ax-pending-border); color: var(--ax-pending-strong);
 }
 .flag-late_explained { background: var(--ax-info-soft); border-color: var(--ax-info-border); color: var(--ax-info-strong); }
+.flag-computer_sign_in { background: var(--ax-info-soft); border-color: var(--ax-info-border); color: var(--ax-info-strong); }
 .flag-manual_or_corrected { background: var(--ax-neutral-soft); border-color: var(--ax-neutral-border); color: var(--ax-text-muted); }
 .flag-photo_check { background: var(--ax-info-soft); border-color: var(--ax-info-border); color: var(--ax-info-strong); }
 .flag-photo_passed { background: var(--ax-positive-soft); border-color: var(--ax-positive-border); color: var(--ax-positive-strong); }

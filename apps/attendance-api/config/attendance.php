@@ -115,6 +115,15 @@ return [
         // Officer accounts of people who are someone's manager in Entra ID become supervisor
         // accounts (they see and approve for the people who report to them).
         'managers_supervise' => filter_var(env('ENTRA_MANAGERS_SUPERVISE', true), FILTER_VALIDATE_BOOL),
+        // Windows sign-ins as a secondary clock-in and clock-out (on days without a kiosk record),
+        // from the Entra ID sign-in log: needs Entra ID P1 and the AuditLog.Read.All application
+        // permission. Off until the office networks are set: the public addresses (CIDR, comma
+        // separated) that office computers reach Microsoft from. Other sign-ins are not stored.
+        'signin_networks' => array_values(array_filter(array_map('trim', explode(',', (string) env('ENTRA_SIGNIN_NETWORKS', ''))))),
+        // Entra ID applications that count: "Windows Sign In" (sign-in at a Windows computer).
+        'signin_app_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('ENTRA_SIGNIN_APP_IDS', '38aa3b87-a06d-4817-b275-7a316988d93b'))))),
+        // First run: read this many days back (Entra ID keeps sign-ins for 30 days with P1).
+        'signin_lookback_days' => (int) env('ENTRA_SIGNIN_LOOKBACK_DAYS', 7),
     ],
 
     // Development seed data. Real deployments provision terminals and accounts.
