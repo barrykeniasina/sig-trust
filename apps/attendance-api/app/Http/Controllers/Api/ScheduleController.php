@@ -57,7 +57,7 @@ class ScheduleController extends Controller
 
             return Shift::create($data);
         });
-        Audit::record(Audit::actorFor($request->user()), 'schedule.created', 'schedule:'.$schedule->id, ['name' => $schedule->name]);
+        Audit::record(Audit::actorFor($request->user()), 'schedule.created', 'schedule:'.$schedule->id, ['name' => $schedule->name, 'official_clock_out' => (bool) $schedule->auto_clock_out]);
 
         return response()->json(['id' => $schedule->id], 201);
     }
@@ -80,7 +80,7 @@ class ScheduleController extends Controller
             $schedule->fill($data);
             $schedule->save();
         });
-        Audit::record(Audit::actorFor($request->user()), 'schedule.updated', 'schedule:'.$schedule->id, ['name' => $schedule->name]);
+        Audit::record(Audit::actorFor($request->user()), 'schedule.updated', 'schedule:'.$schedule->id, ['name' => $schedule->name, 'official_clock_out' => (bool) $schedule->auto_clock_out]);
 
         return ['id' => $schedule->id];
     }
@@ -137,6 +137,7 @@ class ScheduleController extends Controller
             'grace_minutes' => 'required|integer|min:0|max:120',
             'is_default' => 'sometimes|boolean',
             'active' => 'sometimes|boolean',
+            'auto_clock_out' => 'sometimes|boolean',
         ]);
         $days = array_map('intval', $data['work_days']);
         sort($days);
@@ -149,6 +150,7 @@ class ScheduleController extends Controller
             'grace_minutes' => $data['grace_minutes'],
             'is_default' => (bool) ($data['is_default'] ?? $schedule?->is_default ?? false),
             'active' => (bool) ($data['active'] ?? true),
+            'auto_clock_out' => (bool) ($data['auto_clock_out'] ?? $schedule?->auto_clock_out ?? false),
         ];
         // The break must leave some working time.
         if ((new Shift($fields))->scheduledMinutes() < 30) {

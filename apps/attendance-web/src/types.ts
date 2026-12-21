@@ -34,6 +34,8 @@ export interface DaySummary {
    * there was no kiosk record (secondary); otherwise shown as evidence only.
    */
   computer?: { first: string; last: string; count: number; used: boolean } | null;
+  /** No clock-out by the end of the official hours: the schedule's end time (HH:MM) counts as the clock-out. */
+  official_clock_out?: string | null;
 }
 
 export interface Reference {
@@ -52,6 +54,7 @@ export const FLAG_LABELS: Record<string, string> = {
   repeated_in: 'Repeated IN',
   manual_or_corrected: 'Manual / corrected',
   computer_sign_in: 'From computer sign-in',
+  official_clock_out: 'Official clock-out',
   photo_check: 'Photo check',
   photo_rejected: 'Photo check failed',
   holiday: 'Public holiday',
@@ -72,6 +75,8 @@ export interface Schedule {
   overnight: boolean;
   is_default: boolean;
   active: boolean;
+  /** No clock-out by the end of the official hours: the end time is recorded as the clock-out. */
+  auto_clock_out?: boolean;
   people?: number;
   units?: number;
 }

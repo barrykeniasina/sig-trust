@@ -13,11 +13,11 @@ class Shift extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['name', 'start_local', 'end_local', 'grace_minutes', 'is_default', 'work_days', 'break_minutes', 'active'];
+    protected $fillable = ['name', 'start_local', 'end_local', 'grace_minutes', 'is_default', 'work_days', 'break_minutes', 'active', 'auto_clock_out'];
 
     protected function casts(): array
     {
-        return ['is_default' => 'boolean', 'active' => 'boolean', 'grace_minutes' => 'integer', 'break_minutes' => 'integer'];
+        return ['is_default' => 'boolean', 'active' => 'boolean', 'auto_clock_out' => 'boolean', 'grace_minutes' => 'integer', 'break_minutes' => 'integer'];
     }
 
     /** "08:00:00.0000000" (SQL Server time) to "08:00". */
@@ -40,6 +40,12 @@ class Shift extends Model
     public function worksOn(int $isoWeekday): bool
     {
         return in_array($isoWeekday, $this->workDays(), true);
+    }
+
+    /** End of the official hours of the day that starts on $date (the next morning for overnight). */
+    public function officialEnd(string $date, string $tz): \Illuminate\Support\Carbon
+    {
+        return \Illuminate\Support\Carbon::parse($date.' '.$this->end(), $tz)->addDays($this->isOvernight() ? 1 : 0);
     }
 
     public function isOvernight(): bool
@@ -84,6 +90,8 @@ class Shift extends Model
             'overnight' => $this->isOvernight(),
             'is_default' => (bool) $this->is_default,
             'active' => (bool) $this->active,
+            // No clock-out by the end of the official hours: the end time is recorded as the clock-out.
+            'auto_clock_out' => (bool) $this->auto_clock_out,
         ];
     }
 

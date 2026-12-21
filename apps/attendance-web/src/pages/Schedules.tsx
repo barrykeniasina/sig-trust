@@ -13,8 +13,8 @@ interface Holiday {
   province: string | null;
 }
 
-type ScheduleForm = { name: string; start: string; end: string; work_days: number[]; break_minutes: string; grace_minutes: string; is_default: boolean; active: boolean };
-const NEW_SCHEDULE: ScheduleForm = { name: '', start: '08:00', end: '16:30', work_days: [1, 2, 3, 4, 5], break_minutes: '60', grace_minutes: '10', is_default: false, active: true };
+type ScheduleForm = { name: string; start: string; end: string; work_days: number[]; break_minutes: string; grace_minutes: string; is_default: boolean; active: boolean; auto_clock_out: boolean };
+const NEW_SCHEDULE: ScheduleForm = { name: '', start: '08:00', end: '16:30', work_days: [1, 2, 3, 4, 5], break_minutes: '60', grace_minutes: '10', is_default: false, active: true, auto_clock_out: false };
 
 export default function Schedules() {
   const { may } = useAuth();
@@ -55,6 +55,7 @@ export default function Schedules() {
       grace_minutes: String(s.grace_minutes),
       is_default: s.is_default,
       active: s.active,
+      auto_clock_out: !!s.auto_clock_out,
     });
     setDone('');
   }
@@ -171,6 +172,11 @@ export default function Schedules() {
               Default schedule (for anyone without a unit or own schedule)
             </label>
             <label className="checkbox">
+              <input type="checkbox" checked={form.auto_clock_out} onChange={(e) => setForm({ ...form, auto_clock_out: e.target.checked })} />
+              Official clock-out: when someone clocked in and did not clock out, record the end time ({form.end}) as their clock-out once
+              the official hours are over. Clocking out themselves later (or signing in again) replaces it.
+            </label>
+            <label className="checkbox">
               <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
               Active
             </label>
@@ -206,6 +212,11 @@ export default function Schedules() {
                     {s.name}
                     {s.is_default && <span className="badge ms-2">Default</span>}
                     {!s.active && <span className="status status-inactive ms-2">Off</span>}
+                    {s.auto_clock_out && (
+                      <span className="badge ms-2" title={`No clock-out by ${s.end}: ${s.end} is recorded as the clock-out`}>
+                        Official clock-out
+                      </span>
+                    )}
                   </td>
                   <td>
                     {s.start}–{s.end}

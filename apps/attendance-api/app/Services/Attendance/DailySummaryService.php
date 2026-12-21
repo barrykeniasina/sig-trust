@@ -162,13 +162,26 @@ class DailySummaryService
         $flags = [];
         $worked = 0;
         $open = null;
+        // Official clock-out (a schedule setting, HR and administrators): someone clocked in and did
+        // not clock out by the end of the official hours: the end time is their clock-out. If they
+        // clock in again after it and clock out, that later clock-out ends the day.
+        $officialEnd = $shift?->auto_clock_out ? $shift->officialEnd($date, $tz) : null;
+        $officialEnd = $officialEnd?->isPast() ? $officialEnd : null; // not before the hours are over
+        $officialOut = null;
         $firstIn = null;
         $lastOut = null;
         foreach ($events as $event) {
             $at = $event->occurred_at->copy()->setTimezone($tz);
             if ($event->event_type === 'IN') {
                 $firstIn ??= $at;
-                if ($open) {
+                if ($open && $officialEnd && $open->lessThan($officialEnd) && $at->greaterThanOrEqualTo($officialEnd)) {
+                    // Back after the official hours without having clocked out: the first session
+                    // ends at the official end, the new one starts now.
+                    $worked += $open->diffInMinutes($officialEnd);
+                    $officialOut = $officialEnd;
+                    $flags['official_clock_out'] = true;
+                    $open = $at;
+                } elseif ($open) {
                     $flags['repeated_in'] = true; // keep the earlier IN
                 } else {
                     $open = $at;
@@ -183,6 +196,12 @@ class DailySummaryService
                 }
             }
         }
+        if ($open && $officialEnd && $open->lessThan($officialEnd)) {
+            $worked += $open->diffInMinutes($officialEnd);
+            $lastOut = $officialOut = $officialEnd;
+            $open = null;
+            $flags['official_clock_out'] = true;
+        }
         if ($open) {
             $flags['missing_out'] = true;
         }
@@ -194,6 +213,12 @@ class DailySummaryService
             $firstIn = $signIns[0];
             $last = end($signIns);
             $lastOut = $last->greaterThan($firstIn) ? $last : null;
+            // Entra ID records no sign-outs: with an official clock-out, the end of the official
+            // hours is the clock-out, unless the person signed in again after it.
+            if ($officialEnd && $firstIn->lessThan($officialEnd) && (! $lastOut || $lastOut->lessThan($officialEnd))) {
+                $lastOut = $officialOut = $officialEnd;
+                $flags['official_clock_out'] = true;
+            }
             $worked = $lastOut ? (int) $firstIn->diffInMinutes($lastOut) : 0;
             $flags['computer_sign_in'] = true;
         }
@@ -235,7 +260,7 @@ class DailySummaryService
 
         $status = match (true) {
             (bool) $rejected => 'exception',
-            $events || $secondary => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained', 'computer_sign_in']) ? 'exception' : 'recorded',
+            $events || $secondary => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained', 'computer_sign_in', 'official_clock_out']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
             $absence?->status === 'accepted' => 'explained',
             default => 'no_record',
@@ -275,6 +300,8 @@ class DailySummaryService
             ], $events),
             // Not counted: shown so the day records the attempt and who rejected it.
             'rejected_events' => $rejected,
+            // Clock-out recorded at the end of the official hours (nobody clocked out): HH:MM or null.
+            'official_clock_out' => $officialOut?->format('H:i'),
             // Windows sign-ins on the office network this day; used = they made the record
             // (no kiosk record), otherwise shown as evidence only.
             'computer' => $signIns === [] ? null : [

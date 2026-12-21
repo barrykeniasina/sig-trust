@@ -121,6 +121,14 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
                       )}
                     </li>
                   ))}
+                  {d.official_clock_out && (
+                    <li>
+                      <span className="event event-out">OUT {d.official_clock_out}</span>
+                      <small className="event-source" title="Nobody clocked out: the end of the official hours counts as the clock-out. Clocking out (or signing in again) later replaces it.">
+                        Official clock-out
+                      </small>
+                    </li>
+                  )}
                   {d.computer && (
                     <li>
                       <small className="event-source" title="Windows sign-ins on the office network (Entra ID). Sign-outs are not recorded.">
@@ -140,7 +148,8 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
         Photo check: a QR card clock-in waiting for a supervisor or HR to compare the kiosk photo with the approved photo (Corrections).
         It counts meanwhile. Struck through: rejected in the photo check (not the card holder), not counted. "No record" means no events
         were recorded; it does not mean absence. From computer sign-in: no kiosk record, so the first Windows sign-in
-        on the office network counts as IN and the last one as OUT (the last time the person was seen, not when they left). Explained absence: no record, with an accepted absence reason (Absence reasons).
+        on the office network counts as IN and the last one as OUT (the last time the person was seen, not when they left). Official clock-out: nobody clocked out, so the end of the
+        official hours (the work schedule) counts as the clock-out; a later clock-out of their own replaces it. Explained absence: no record, with an accepted absence reason (Absence reasons).
       </p>
     </div>
   );
