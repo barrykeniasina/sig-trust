@@ -1,0 +1,52 @@
+<?php
+// Routes self-test: each action of the People, Organisation and account pages reaches its
+// controller through the router (two routes with the same method and path replace each other,
+// which the controller tests cannot see). Run inside the attendance-api container:
+// docker exec -i <api> php < scripts/attendance/routes-selftest.php. Nothing is changed.
+
+use Illuminate\Http\Request;
+
+require '/var/www/html/vendor/autoload.php';
+$app = require '/var/www/html/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+$failures = 0;
+function check(string $name, bool $ok, string $detail = ''): void
+{
+    global $failures;
+    echo ($ok ? 'PASS' : 'FAIL')." $name".($ok || $detail === '' ? '' : " ($detail)")."\n";
+    $failures += $ok ? 0 : 1;
+}
+
+$routes = app('router')->getRoutes();
+$base = '/attendance/api/v1';
+$expect = [
+    ['POST', '/people/ICTS-JSTANLEY/disable', 'PeopleController@disable', ['in_scope']],
+    ['POST', '/people/AB001/enable', 'PeopleController@enable', ['in_scope']],
+    ['POST', '/people/AB001/delete', 'PeopleController@deleteRecord', ['perm:people,delete', 'in_scope']],
+    ['PUT', '/people/AB001/email', 'PeopleController@updateEmail', ['in_scope']],
+    ['POST', '/people', 'PeopleController@store', []],
+    ['POST', '/deleted/employee/AB001/restore', 'DeletedController@restore', []],
+    ['POST', '/deleted/account/12/restore', 'DeletedController@restore', []],
+    ['PUT', '/users/12', 'AdminController@updateUser', ['perm:users,update']],
+    ['POST', '/users/12/active', 'AdminController@setUserActive', ['perm:users,update']],
+    ['DELETE', '/users/12', 'AdminController@destroyUser', ['perm:users,delete']],
+    ['POST', '/users', 'AdminController@storeUser', ['perm:users,create']],
+    ['GET', '/org', 'OrganisationController@index', []],
+    ['POST', '/org/entra-groups', 'EntraGroupController@store', []],
+    ['DELETE', '/org/entra-groups/3', 'EntraGroupController@destroy', []],
+];
+foreach ($expect as [$method, $path, $action, $middleware]) {
+    try {
+        $route = $routes->match(Request::create($base.$path, $method));
+        $uses = class_basename((string) $route->getActionName());
+        $missing = array_diff($middleware, $route->gatherMiddleware());
+        check("$method $path → $action", $uses === $action && $missing === [],
+            $uses.($missing ? ' without '.implode(', ', $missing) : ''));
+    } catch (Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        check("$method $path → $action", false, 'no route ('.$e->getStatusCode().')');
+    }
+}
+
+echo $failures === 0 ? "All route checks passed\n" : "$failures FAILED\n";
+exit($failures === 0 ? 0 : 1);

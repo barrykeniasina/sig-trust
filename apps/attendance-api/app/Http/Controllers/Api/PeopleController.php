@@ -207,6 +207,21 @@ class PeopleController extends Controller
      * disabled record): hidden everywhere and from reports, history kept, restored under Deleted
      * items. The registry, Entra ID and group syncs never undo either.
      */
+    public function disable(Request $request, string $employeeId)
+    {
+        return $this->hold($request, $employeeId, 'disable');
+    }
+
+    public function enable(Request $request, string $employeeId)
+    {
+        return $this->hold($request, $employeeId, 'enable');
+    }
+
+    public function deleteRecord(Request $request, string $employeeId)
+    {
+        return $this->hold($request, $employeeId, 'delete');
+    }
+
     public function hold(Request $request, string $employeeId, string $action)
     {
         $data = $request->validate(['reason' => 'nullable|string|max:500']);

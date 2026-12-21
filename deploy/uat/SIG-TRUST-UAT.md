@@ -507,6 +507,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.11-update** | Fixes "Request failed (NOT_FOUND)": Disable and Enable on the People page (since 1.1.5; only Delete had a route), and restoring a deleted account under Deleted items (1.1.10). New route self-test | **Update for 1.1.10** |
 | **1.1.10-update** | Organisation page: the Administrator edits, disables, removes from HR and deletes HR officers; deleted accounts are restored under Deleted items (section 9) | **Update for 1.1.9** |
 | **1.1.9-update** | Add employee needs the work email. New `./uat.sh seed SigIctsStaffSeeder`: the 34 SIG ICT Services staff into SIG-ICTS (section 9) | **Update for 1.1.8** |
 | **1.1.8-update** | Computer sign-ins: people linked to their Microsoft account later get their sign-ins of the last 7 days read, so earlier days are not missing (section 9). New `./uat.sh signins --days N` | **Update for 1.1.7** (0.22 GB) |

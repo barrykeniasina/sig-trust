@@ -138,11 +138,13 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/org/entra-groups/{id}/sync', [EntraGroupController::class, 'sync'])->whereNumber('id');
             Route::middleware('in_scope')->put('/people/{employeeId}/email', [PeopleController::class, 'updateEmail'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
             // HR disables or enables a staff record (deleting needs the delete permission).
-            Route::middleware('in_scope')->post('/people/{employeeId}/{action}', [PeopleController::class, 'hold'])
-                ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'action' => 'disable|enable']);
+            // One route each: two routes with the same method and path ("/people/{id}/{action}")
+            // would replace each other, leaving only one of them.
+            Route::middleware('in_scope')->post('/people/{employeeId}/disable', [PeopleController::class, 'disable'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::middleware('in_scope')->post('/people/{employeeId}/enable', [PeopleController::class, 'enable'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
-        Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/{action}', [PeopleController::class, 'hold'])
-            ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'action' => 'delete']);
+        Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/delete', [PeopleController::class, 'deleteRecord'])
+            ->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
             ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
 
@@ -234,7 +236,7 @@ Route::prefix('attendance/api')->group(function () {
         // Deleted items (soft delete): whoever may delete an item may restore it (checked inside).
         Route::get('/deleted', [\App\Http\Controllers\Api\DeletedController::class, 'index']);
         Route::post('/deleted/{type}/{id}/restore', [\App\Http\Controllers\Api\DeletedController::class, 'restore'])
-            ->whereIn('type', ['holiday', 'payroll_run', 'role', 'employee'])->where('id', '[A-Za-z0-9._-]{1,50}');
+            ->whereIn('type', ['holiday', 'payroll_run', 'role', 'employee', 'account'])->where('id', '[A-Za-z0-9._-]{1,50}');
 
         // Audit trail
         Route::middleware('perm:audit,read')->get('/audit', [AdminController::class, 'audit']);
