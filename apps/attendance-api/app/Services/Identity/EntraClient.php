@@ -221,11 +221,13 @@ class EntraClient
      * @param  list<string>  $appIds
      * @return \Generator<array> sign-in records (id, createdDateTime, userId, appId, appDisplayName, ipAddress, deviceDetail)
      */
-    public function signIns(\DateTimeInterface $since, array $appIds): \Generator
+    /** Successful sign-ins to the applications since a time; of one person only if $userId is given. */
+    public function signIns(\DateTimeInterface $since, array $appIds, ?string $userId = null): \Generator
     {
         $apps = implode(' or ', array_map(fn ($id) => "appId eq '".str_replace("'", "''", $id)."'", $appIds));
         $filter = 'createdDateTime ge '.\Illuminate\Support\Carbon::instance($since)->utc()->format('Y-m-d\TH:i:s\Z')
-            .' and status/errorCode eq 0'.($apps !== '' ? " and ($apps)" : '');
+            .' and status/errorCode eq 0'.($apps !== '' ? " and ($apps)" : '')
+            .($userId !== null ? " and userId eq '".str_replace("'", "''", $userId)."'" : '');
         $url = config('attendance.entra.graph_url').'/auditLogs/signIns?'.http_build_query([
             '$filter' => $filter, '$top' => 999,
         ]);

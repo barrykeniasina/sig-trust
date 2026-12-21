@@ -330,6 +330,18 @@ To turn it on:
 
 Tell staff before turning it on: their Windows sign-in times are then part of their attendance record.
 
+**People linked later (1.1.8).** Sign-ins are kept only for people already linked to their Microsoft
+account. When someone is linked later, by the Entra ID sync or when they first sign in to SIG TIME, the
+next run reads their sign-ins of the last 7 days (`ENTRA_SIGNIN_LOOKBACK_DAYS`) as well, so their earlier
+days fill in. The same happens when a record is linked to another account. To read everyone's sign-ins
+again, for example after changing `ENTRA_SIGNIN_NETWORKS`:
+
+```bash
+./uat.sh signins --days 14
+```
+
+`N` is 1 to 30; Entra ID keeps sign-ins for 30 days. Sign-ins already stored are not stored twice.
+
 **Update to a new package:** check the file with `sha256sum -c` first. Then, as the user `sigtrust`:
 
 ```bash
@@ -492,6 +504,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.8-update** | Computer sign-ins: people linked to their Microsoft account later get their sign-ins of the last 7 days read, so earlier days are not missing (section 9). New `./uat.sh signins --days N` | **Update for 1.1.7** (0.22 GB) |
 | **1.1.7-update** | Scheduled jobs write the time of each run (and "skipped" with the reason) to their logs, and do not run during a backup. Guide: the backup is `0 14` in cron (01:00 Honiara, server clock is UTC). No new images | **Update for 1.1.6** |
 | **1.1.6-update** | Official clock-out per work schedule: the schedule's end time is the clock-out when nobody clocked out (section 9) | **Update for 1.1.5** (0.22 GB) |
 | **1.1.5-update** | HR can disable, enable and delete staff records on the People page, and restore them under Deleted items. Syncs never undo it (section 9) | **Update for 1.1.4**: install 1.1.4 first (0.22 GB) |

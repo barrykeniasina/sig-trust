@@ -8,6 +8,7 @@
 #   ./uat.sh users         Show the first accounts and their passwords
 #   ./uat.sh sync          Read the employee file again; Entra ID and Outlook too, when they are on
 #   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
+#   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
 #   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
@@ -291,14 +292,21 @@ sync() {
 }
 # Windows sign-ins on the office network from the Entra ID sign-in log (secondary clock-in).
 signins() {
+  local args=()
+  if [[ ${1:-} == --days ]]; then
+    [[ ${2:-} =~ ^[0-9]+$ ]] && (( $2 >= 1 && $2 <= 30 )) || die 'Use: ./uat.sh signins --days N (N from 1 to 30)'
+    args=(--days "$2")
+  elif [[ -n ${1:-} ]]; then
+    die "Unknown option for signins: $1 (use --days N)"
+  fi
   load_settings
   job_lock signins 8 || return 0
   if [[ -z ${ENTRA_CLIENT_SECRET:-} || -z ${ENTRA_SIGNIN_NETWORKS:-} ]]; then
     stamp 'signins skipped: ENTRA_CLIENT_SECRET or ENTRA_SIGNIN_NETWORKS is not set in uat.env'
     return 0
   fi
-  stamp signins
-  dc exec -T attendance-api php artisan attendance:signin-sync < /dev/null
+  stamp "signins${args[*]:+ ${args[*]}}"
+  dc exec -T attendance-api php artisan attendance:signin-sync "${args[@]}" < /dev/null
 }
 
 # ---------------------------------------------------------------- backup and restore
@@ -355,7 +363,7 @@ reset() {
 }
 
 case "${1:-}" in
-  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) signins ;;
+  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;;
   logs) load_settings; shift; dc logs --tail 200 "$@" ;;
   stop) load_settings; dc stop ;;
   backup) backup ;; restore) shift; restore "$@" ;; reset) reset ;;

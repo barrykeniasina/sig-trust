@@ -48,7 +48,8 @@ try {
     $tz = config('attendance.timezone');
     $oid = '00000000-0000-0000-0000-0000000051a1';
     $id = 'SIG-TEST-001';
-    Employee::whereKey($id)->update(['entra_object_id' => $oid]);
+    Employee::whereKey($id)->update(['entra_object_id' => $oid, 'signins_read_for' => $oid]);
+    DB::table('employees')->where('employee_id', '!=', $id)->update(['entra_object_id' => null]);
     DB::table('computer_sign_ins')->delete();
 
     // A recent working day with nothing recorded for the test officer.
@@ -63,11 +64,15 @@ try {
     $page2 = config('attendance.entra.graph_url').'/auditLogs/signIns?page=2';
     $requests = [];
     $deny = false;
-    Http::fake(function ($request) use (&$requests, &$deny, $page2, $oid, $at) {
+    $mode = null;
+    Http::fake(function ($request) use (&$requests, &$deny, &$mode, $page2, $oid, $at) {
         if ($deny) {
             return Http::response(['error' => ['code' => 'Authorization_RequestDenied']], 403);
         }
         $requests[] = $request->url();
+        if ($mode !== null) {
+            return $mode($request);
+        }
         $base = ['appId' => '38aa3b87-a06d-4817-b275-7a316988d93b', 'appDisplayName' => 'Windows Sign In'];
         if ($request->url() === $page2) {
             return Http::response(['value' => [
@@ -115,6 +120,66 @@ try {
     $r = $row();
     check('kiosk/manual record is primary', $r['first_in'] === '07:55' && ! in_array('computer_sign_in', $r['flags'], true), $r['first_in'].' '.implode(',', $r['flags']));
     check('sign-ins shown as evidence only', ($r['computer']['used'] ?? null) === false);
+
+    // Linked later (1.1.8): the look-back period is read again for them, once.
+    $sync = app(ComputerSignInSync::class);
+    DB::table('computer_sign_ins')->insert(['graph_id' => 'si-recent', 'employee_id' => $id, 'app' => 'Windows Sign In',
+        'occurred_at' => now()->utc()->subHour()->format('Y-m-d H:i:s.v'), 'recorded_at' => now()->utc()->format('Y-m-d H:i:s.v')]);
+    $other = (string) Employee::where('employee_id', '!=', $id)->whereNull('status_hold')->value('employee_id');
+    $oid2 = '00000000-0000-0000-0000-0000000051a2';
+    Employee::whereKey($other)->update(['entra_object_id' => $oid2]);
+    $earlier = now($tz)->subDays(5)->setTime(9, 2);
+    $mode = function ($request) use ($earlier) {
+        $filter = urldecode($request->url());
+        if (preg_match("/userId eq '([0-9a-f-]+)'/", $filter, $m)) {
+            return Http::response(['value' => [['id' => 'rb-'.$m[1], 'appId' => '38aa3b87-a06d-4817-b275-7a316988d93b', 'appDisplayName' => 'Windows Sign In',
+                'createdDateTime' => $earlier->copy()->utc()->toIso8601ZuluString(), 'userId' => $m[1], 'ipAddress' => '203.0.113.6']]]);
+        }
+
+        return Http::response(['value' => []]);
+    };
+    $requests = [];
+    $c = $sync->run('system:selftest');
+    $one = array_values(array_filter(array_map('urldecode', $requests), fn ($u) => str_contains($u, 'userId eq')));
+    check('newly linked: usual read, then one read of their own sign-ins', count($requests) === 2 && count($one) === 1
+        && str_contains($one[0], "userId eq '$oid2'"), json_encode(array_map('urldecode', $requests)));
+    check('newly linked: read from the start of the look-back period',
+        str_contains($one[0] ?? '', 'createdDateTime ge '.$sync->limit()->format('Y-m-d\TH:')), $one[0] ?? '');
+    check('newly linked: earlier sign-in stored', $c['read_back'] === 1 && DB::table('computer_sign_ins')
+        ->where('graph_id', 'rb-'.$oid2)->where('employee_id', $other)->exists(), json_encode($c));
+    check('marked as read for that account', Employee::whereKey($other)->value('signins_read_for') === $oid2);
+    $requests = [];
+    $c = $sync->run('system:selftest');
+    check('next run: usual read only', count($requests) === 1 && $c['read_back'] === 0, json_encode($c));
+    $oid3 = '00000000-0000-0000-0000-0000000051a3';
+    Employee::whereKey($other)->update(['entra_object_id' => strtoupper($oid3)]);
+    $requests = [];
+    $c = $sync->run('system:selftest');
+    check('linked to another account: read again for it', $c['read_back'] === 1 && count($requests) === 2
+        && str_contains(urldecode($requests[1]), "userId eq '$oid3'"), json_encode(array_map('urldecode', $requests)));
+    $unit = Employee::whereKey($id)->value('department_id');
+    $many = collect(range(1, ComputerSignInSync::READ_BACK_ONE_BY_ONE + 1))->map(function ($i) use ($unit) {
+        $e = sprintf('SIG-SIGNIN-%02d', $i);
+        Employee::create(['employee_id' => $e, 'hr_reference' => $e, 'display_name' => "Sign-in Test $i", 'source' => 'entra',
+            'entra_object_id' => sprintf('00000000-0000-0000-0000-%012d', 900 + $i), 'employment_status' => 'active', 'department_id' => $unit]);
+
+        return $e;
+    });
+    $requests = [];
+    $c = $sync->run('system:selftest');
+    check('many linked at once: one read of the whole period for everyone', count($many) === ComputerSignInSync::READ_BACK_ONE_BY_ONE + 1
+        && count($requests) === 1 && ! str_contains(urldecode($requests[0]), 'userId eq')
+        && str_contains(urldecode($requests[0]), 'createdDateTime ge '.$sync->limit()->format('Y-m-d\TH:')) && $c['read_back'] === count($many),
+        count($many).' '.json_encode(array_map('urldecode', $requests)));
+    check('all marked as read', Employee::whereNotNull('entra_object_id')->whereColumn('signins_read_for', '!=', 'entra_object_id')->count() === 0
+        && Employee::whereNotNull('entra_object_id')->whereNull('signins_read_for')->count() === 0);
+    $requests = [];
+    $exit = Illuminate\Support\Facades\Artisan::call('attendance:signin-sync', ['--days' => '31']);
+    check('--days over 30 refused', $exit === 2 && $requests === [], (string) $exit);
+    $exit = Illuminate\Support\Facades\Artisan::call('attendance:signin-sync', ['--days' => '10']);
+    check('--days 10 reads everyone from 10 days ago', $exit === 0 && count($requests) === 1
+        && str_contains(urldecode($requests[0]), 'createdDateTime ge '.now()->utc()->subDays(10)->format('Y-m-d\TH:')), json_encode(array_map('urldecode', $requests)));
+    $mode = null;
 
     $deny = true;
     try {
