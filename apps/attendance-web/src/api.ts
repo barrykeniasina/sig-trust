@@ -101,6 +101,7 @@ const MESSAGES: Record<string, string> = {
   NO_EMPLOYEE_RECORD: 'This account is not linked to an employee record.',
   CANNOT_CHANGE_OWN_ACCOUNT: 'You cannot change your own role or unit, or disable your own account.',
   SUPER_ADMIN_ONLY: 'Only the Administrator can do this.',
+  LAST_ADMINISTRATOR: 'This is the last active Administrator account: add or enable another Administrator first.',
   OUTSIDE_YOUR_ORGANISATION: 'That is outside the ministry, division or unit assigned to you.',
   PLACE_IN_A_UNIT_FIRST: 'Choose a unit to place this person in.',
   PAYROLL_DUPLICATE: 'This payroll file for the same pay period is already there.',

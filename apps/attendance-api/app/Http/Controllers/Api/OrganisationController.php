@@ -39,8 +39,8 @@ class OrganisationController extends Controller
             ->orderBy('display_name')->get(['department_id', 'display_name', 'username'])->groupBy('department_id');
         // HR officers and ministry administrators assigned to each unit (the Administrator creates them).
         $orgRoles = \App\Models\Role::where('scope', 'organisation')->pluck('name', 'code');
-        $hr = User::whereIn('role', $orgRoles->keys()->all() ?: [''])->whereNotNull('department_id')
-            ->orderBy('display_name')->get(['id', 'department_id', 'display_name', 'username', 'role', 'active'])->groupBy('department_id');
+        $hr = User::whereIn('role', $orgRoles->keys()->all() ?: [''])->whereNotNull('department_id')->whereNull('deleted_at')
+            ->orderBy('display_name')->get(['id', 'department_id', 'display_name', 'username', 'role', 'active', 'auth_source', 'employee_id'])->groupBy('department_id');
 
         return [
             'units' => $this->org->units()->when($units !== null, fn ($c) => $c->only($units))->sortBy('name')->values()->map(fn (Department $d) => [
@@ -56,7 +56,8 @@ class OrganisationController extends Controller
                 'staff' => (int) ($staff[$d->id] ?? 0),
                 'supervisors' => ($supervisors->get($d->id) ?? collect())->map(fn ($u) => $u->display_name)->values(),
                 'hr' => ($hr->get($d->id) ?? collect())->map(fn ($u) => ['id' => $u->id, 'display_name' => $u->display_name,
-                    'username' => $u->username, 'role' => $orgRoles[$u->role] ?? $u->role, 'active' => (bool) $u->active])->values(),
+                    'username' => $u->username, 'role' => $orgRoles[$u->role] ?? $u->role, 'role_code' => $u->role, 'active' => (bool) $u->active,
+                    'auth_source' => $u->auth_source ?? 'local', 'employee_id' => $u->employee_id])->values(),
             ]),
             'schedules' => Shift::orderBy('name')->get()->map->toPublic(),
             'provinces' => Department::PROVINCES,

@@ -79,6 +79,7 @@ final class Modules
             'create' => 'Create accounts (within scope)',
             'read' => 'See accounts (within scope)',
             'update' => 'Change roles, enable or disable accounts (within scope)',
+            'delete' => 'Delete accounts (restored under Deleted items)',
         ]],
         'roles' => ['Roles and permissions', 'Administration', [
             'create' => 'Add roles',
@@ -130,7 +131,7 @@ final class Modules
         'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
             'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
-            'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRU', 'roles' => 'CRUD', 'audit' => 'R',
+            'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
         ]],
         'auditor' => ['Auditor', 'all', 'Reads reports, the payroll check and the audit trail. Changes nothing.', [
             'self_service' => 'CR', 'reports' => 'R', 'leave_admin' => 'R', 'payroll_check' => 'R', 'audit' => 'R',

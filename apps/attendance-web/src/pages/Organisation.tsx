@@ -17,7 +17,7 @@ interface Unit {
   active: boolean;
   staff: number;
   supervisors: string[];
-  hr: { id: number; display_name: string; username: string; role: string; active: boolean }[];
+  hr: HrOfficer[];
 }
 
 interface StaffMember {
@@ -62,6 +62,17 @@ const KIND_LABEL: Record<Unit['kind'], string> = { ministry: 'Ministry', divisio
 const KIND_ICON = { ministry: Landmark, division: Building2, unit: Users };
 const NO_UNIT = 0;
 
+interface HrOfficer {
+  id: number;
+  display_name: string;
+  username: string;
+  role: string;
+  role_code: string;
+  active: boolean;
+  auth_source: 'local' | 'entra';
+  employee_id: string | null;
+}
+
 type UnitForm = { name: string; code: string; kind: Unit['kind']; parent_id: string; province: string; schedule_id: string; active: boolean };
 const emptyUnit = (parent: Unit | null): UnitForm => ({
   name: '',
@@ -82,6 +93,11 @@ export default function Organisation() {
   // The Administrator creates the HR officers of each ministry, division and unit.
   const canAddHr = everyone && may('users', 'create');
   const [addingHr, setAddingHr] = useState(false);
+  // ... and edits, disables, removes or deletes them (deleted accounts are under Deleted items).
+  const canManageHr = everyone && may('users', 'update');
+  const canDeleteHr = everyone && may('users', 'delete');
+  const [editingHr, setEditingHr] = useState<HrOfficer | null>(null);
+  const [hrBusy, setHrBusy] = useState<number | null>(null);
   // The tree starts closed: only the top level (for HR: their own ministry or division, opened
   // one level). Units open with the arrow or when chosen; typing in the search box shows matches.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -126,6 +142,41 @@ export default function Organisation() {
       setError(describeError(e));
     }
   }, []);
+
+  /** Disable, enable, remove from HR (they keep an officer account) or delete an HR officer's account. */
+  async function hrAction(unit: Unit, h: HrOfficer, action: 'disable' | 'enable' | 'remove' | 'delete') {
+    const question = {
+      disable: `Disable ${h.display_name}'s account? They are signed out and cannot sign in until it is enabled again.`,
+      enable: `Enable ${h.display_name}'s account again?`,
+      remove: `Remove ${h.display_name} from HR for ${unit.name}? Their account stays, as an officer: they keep their own attendance and leave, and lose HR access from their next sign-in.`,
+      delete: `Delete ${h.display_name}'s account (${h.username})? They are signed out and cannot sign in. It is kept under Deleted items and can be restored there.`,
+    }[action];
+    if (!window.confirm(question)) return;
+    setError('');
+    setDone('');
+    setHrBusy(h.id);
+    try {
+      if (action === 'disable' || action === 'enable') {
+        await api(`/users/${h.id}/active`, { method: 'POST', body: { active: action === 'enable' } });
+        setDone(`${h.display_name}'s account ${action === 'enable' ? 'enabled' : 'disabled'}.`);
+      } else if (action === 'remove') {
+        await api(`/users/${h.id}`, {
+          method: 'PUT',
+          body: { display_name: h.display_name, role: 'officer', department_id: unit.id, employee_id: h.employee_id },
+        });
+        setDone(`${h.display_name} is no longer ${h.role === 'HR officer' ? 'an HR officer' : `a ${h.role.toLowerCase()}`} for ${unit.name}. Their account stays, as an officer.`);
+      } else {
+        await api(`/users/${h.id}`, { method: 'DELETE' });
+        setDone(`${h.display_name}'s account deleted. Restore it under Deleted items if needed.`);
+      }
+      if (editingHr?.id === h.id) setEditingHr(null);
+      await load();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setHrBusy(null);
+    }
+  }
 
   const loadStaff = useCallback(async (unitId: number | null) => {
     if (unitId === null) return setStaff(null);
@@ -439,7 +490,41 @@ export default function Organisation() {
                 <div>
                   <dt>HR officers</dt>
                   <dd>
-                    {unit.hr.length
+                    {canManageHr && unit.hr.length > 0 && (
+                      <ul className="hr-list">
+                        {unit.hr.map((h) => (
+                          <li key={h.id}>
+                            <span>
+                              {h.display_name}
+                              {h.role !== 'HR officer' && <small className="muted"> ({h.role})</small>}
+                              {!h.active && <small className="muted"> (disabled)</small>}
+                              <br />
+                              <small className="muted">
+                                {h.username}
+                                {h.auth_source === 'entra' ? ' · Microsoft account' : ''}
+                              </small>
+                            </span>
+                            <span className="actions">
+                              <button type="button" className="small secondary" disabled={hrBusy !== null} onClick={() => { setAddingHr(false); setEditingHr(h); }}>
+                                Edit
+                              </button>
+                              <button type="button" className="small secondary" disabled={hrBusy !== null} onClick={() => hrAction(unit, h, h.active ? 'disable' : 'enable')}>
+                                {h.active ? 'Disable' : 'Enable'}
+                              </button>
+                              <button type="button" className="small secondary" disabled={hrBusy !== null} onClick={() => hrAction(unit, h, 'remove')}>
+                                Remove from HR
+                              </button>
+                              {canDeleteHr && (
+                                <button type="button" className="small secondary danger" disabled={hrBusy !== null} onClick={() => hrAction(unit, h, 'delete')}>
+                                  Delete
+                                </button>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!canManageHr && unit.hr.length
                       ? unit.hr.map((h, i) => (
                           <span key={h.id}>
                             {i > 0 && ', '}
@@ -448,15 +533,28 @@ export default function Organisation() {
                             {!h.active && <small className="muted"> (disabled)</small>}
                           </span>
                         ))
-                      : '—'}
+                      : !unit.hr.length && '—'}
                     {canAddHr && unit.active && !addingHr && (
-                      <button type="button" className="small secondary" style={{ marginLeft: 8 }} onClick={() => setAddingHr(true)}>
+                      <button type="button" className="small secondary" style={{ marginLeft: 8 }} onClick={() => { setEditingHr(null); setAddingHr(true); }}>
                         <UserPlus size={14} aria-hidden /> Add HR officer
                       </button>
                     )}
                   </dd>
                 </div>
               </dl>
+              {editingHr && unit.hr.some((h) => h.id === editingHr.id) && (
+                <EditHrOfficer
+                  officer={editingHr}
+                  unit={unit}
+                  units={units}
+                  onCancel={() => setEditingHr(null)}
+                  onSaved={(message) => {
+                    setEditingHr(null);
+                    setDone(message);
+                    load();
+                  }}
+                />
+              )}
               {addingHr && (
                 <AddHrOfficer
                   unit={unit}
@@ -685,6 +783,97 @@ function Placement({
       )}
       <div className="wide actions">
         <button type="submit" className="primary">
+          Save
+        </button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The Administrator changes an HR officer's (or ministry administrator's) name, position, unit or
+ * username. New permissions apply from their next sign-in.
+ */
+function EditHrOfficer({ officer, unit, units, onCancel, onSaved }: {
+  officer: HrOfficer;
+  unit: Unit;
+  units: Unit[];
+  onCancel: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [form, setForm] = useState({ display_name: officer.display_name, role: officer.role_code, username: officer.username, department_id: String(unit.id) });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const microsoft = officer.auth_source === 'entra';
+  const choices = useMemo(() => treeOrder(units.filter((u) => u.active || u.id === unit.id)), [units, unit.id]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await api(`/users/${officer.id}`, {
+        method: 'PUT',
+        body: {
+          display_name: form.display_name.trim(),
+          role: form.role,
+          department_id: Number(form.department_id),
+          employee_id: officer.employee_id,
+          username: form.username.trim(),
+        },
+      });
+      const moved = Number(form.department_id) !== unit.id ? ` and moved to ${units.find((u) => u.id === Number(form.department_id))?.name}` : '';
+      onSaved(`${form.display_name.trim()} updated${moved}. Changes to the position or unit apply from their next sign-in.`);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form-grid" onSubmit={save} style={{ marginTop: 12 }}>
+      <h3>Edit {officer.display_name}</h3>
+      <Notice kind="error">{error}</Notice>
+      <label>
+        Full name
+        <input value={form.display_name} onChange={set('display_name')} required maxLength={200} />
+      </label>
+      <label>
+        Position
+        <select value={form.role} onChange={set('role')}>
+          <option value="hr">HR officer</option>
+          <option value="admin">Ministry administrator (units, people and officer accounts; no leave decisions)</option>
+        </select>
+      </label>
+      <label>
+        Ministry, division or unit
+        <select value={form.department_id} onChange={set('department_id')} required>
+          {choices.map((u) => (
+            <option key={u.id} value={u.id}>
+              {'\u00a0\u00a0'.repeat(u.depth)}
+              {u.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {microsoft ? 'Microsoft username' : 'Username'}
+        <input
+          value={form.username}
+          onChange={set('username')}
+          required
+          maxLength={100}
+          type={microsoft ? 'email' : 'text'}
+          autoComplete="off"
+        />
+      </label>
+      <div className="actions">
+        <button type="submit" className="primary" disabled={busy}>
           Save
         </button>
         <button type="button" className="secondary" onClick={onCancel}>

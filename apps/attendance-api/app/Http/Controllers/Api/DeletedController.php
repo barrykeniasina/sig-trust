@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Deleted items: public holidays, payroll staff lists and custom roles are only marked deleted
+ * Deleted items: public holidays, payroll staff lists, custom roles and user accounts are only marked deleted
  * (soft delete), and can be restored here. Whoever may delete an item may restore it, within
  * their scope. (Photos are not soft-deleted: a purged photo is gone for good.)
  */
@@ -23,6 +23,7 @@ class DeletedController extends Controller
         'payroll_run' => ['payroll_check', 'Payroll staff list'],
         'role' => ['roles', 'Role'],
         'employee' => ['people', 'Staff record'],
+        'account' => ['users', 'User account'],
     ];
 
     public function index(Request $request)
@@ -49,6 +50,15 @@ class DeletedController extends Controller
         if (in_array('role', $types, true)) {
             $items = $items->concat(Role::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
                 ->map(fn (Role $r) => $this->item('role', $r->id, $r->name, $r->code.' · scope '.$r->scope, $r->deleted_at, $r->deleted_by)));
+        }
+        if (in_array('account', $types, true)) {
+            // Accounts deleted on the Organisation page (HR officers) or elsewhere, within scope.
+            $units = $user->unitIds();
+            $items = $items->concat(User::whereNotNull('deleted_at')->with('department')
+                ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))
+                ->orderByDesc('deleted_at')->limit(200)->get()
+                ->map(fn (User $u) => $this->item('account', $u->id, $u->display_name,
+                    $u->username.' · '.($u->roleRecord?->name ?? $u->role).($u->department ? ' · '.$u->department->name : ''), $u->deleted_at, $u->deleted_by)));
         }
         $names = User::whereIn('id', $items->pluck('deleted_by')->filter(fn ($v) => is_int($v))->unique()->values()->all() ?: [0])->pluck('display_name', 'id');
         if (in_array('employee', $types, true)) {
@@ -86,6 +96,16 @@ class DeletedController extends Controller
                 $employee->forceFill(['employment_status' => 'inactive', 'status_hold' => 'disabled', 'status_hold_by' => $actor,
                     'status_hold_at' => now()->format('Y-m-d H:i:s.v')])->save();
                 Audit::record($actor, 'employee.restored', 'employee:'.$employee->employee_id);
+                break;
+            case 'account':
+                // Back as a disabled account: the Administrator checks it, then enables it.
+                $units = $user->unitIds();
+                $account = User::whereNotNull('deleted_at')->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))->findOrFail($id);
+                if (! $user->mayAssignRole($account->roleRecord)) {
+                    return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
+                }
+                $account->forceFill(['deleted_at' => null, 'deleted_by' => null, 'active' => false])->save();
+                Audit::record($actor, 'user.restored', 'user:'.$account->username);
                 break;
             case 'holiday':
                 $holiday = PublicHoliday::onlyTrashed()->findOrFail($id);

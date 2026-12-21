@@ -124,7 +124,7 @@ class AdminController extends Controller
         $units = $actor->unitIds();
         $people = $actor->visibleEmployeeIds();
 
-        return User::query()->when($units !== null, fn ($q) => $q->where(fn ($q) => $q
+        return User::query()->whereNull('deleted_at')->when($units !== null, fn ($q) => $q->where(fn ($q) => $q
             ->whereIn('department_id', $units ?: [0])
             ->orWhereInList('employee_id', $people ?? [])));
     }
@@ -174,6 +174,9 @@ class AdminController extends Controller
     {
         // sign_in=entra: the person signs in with Microsoft; the username is their Microsoft
         // username (UPN) and the account is linked on first sign-in. No local password.
+        if (($deleted = self::deletedAccountNamed((string) $request->input('username'))) !== null) {
+            return $deleted;
+        }
         $data = $request->validate([
             'sign_in' => 'nullable|in:local,entra',
             'username' => ['required', 'string', 'max:100', 'unique:users,username',
@@ -214,7 +217,21 @@ class AdminController extends Controller
             'role' => ['required', 'string', Rule::exists('roles', 'code')->whereNull('deleted_at')],
             'department_id' => [Rule::requiredIf(fn () => self::needsUnit($request)), 'nullable', 'integer', 'exists:departments,id'],
             'employee_id' => ['nullable', 'string', 'exists:employees,employee_id', Rule::unique('users', 'employee_id')->ignore($user->id)],
-        ], ['employee_id.unique' => 'Another account is already linked to this employee.']);
+            // Microsoft accounts: the Microsoft username (UPN); others: letters, numbers, dash, underscore.
+            'username' => ['sometimes', 'string', 'max:100', Rule::unique('users', 'username')->ignore($user->id),
+                ($user->auth_source ?? 'local') === 'entra' ? 'email:rfc' : 'alpha_dash'],
+        ], ['employee_id.unique' => 'Another account is already linked to this employee.',
+            'username.unique' => 'Another account has this username.']);
+        if (isset($data['username'])) {
+            $data['username'] = trim($data['username']);
+            if (($user->auth_source ?? 'local') === 'entra') {
+                $data['username'] = strtolower($data['username']);
+                $data['email'] = $data['username'];
+            }
+            if ($data['username'] !== $user->username && ($deleted = self::deletedAccountNamed($data['username'])) !== null) {
+                return $deleted;
+            }
+        }
         if ($user->id === $actor->id && ($data['role'] !== $user->role || (isset($data['department_id']) ? (int) $data['department_id'] : null) !== $user->department_id)) {
             return response()->json(['error' => 'CANNOT_CHANGE_OWN_ACCOUNT'], 409);
         }
@@ -235,6 +252,44 @@ class AdminController extends Controller
         Audit::record(Audit::actorFor($request->user()), 'user.updated', 'user:'.$user->username, ['changed' => $changed, 'role' => $user->role]);
 
         return ['id' => $user->id, 'changed' => $changed];
+    }
+
+    /**
+     * DELETE /users/{id}: the account is marked deleted and disabled, never removed: the audit
+     * trail keeps its name, and it is restored (still disabled) under Deleted items.
+     */
+    public function destroyUser(Request $request, int $id)
+    {
+        $actor = $request->user();
+        $user = $this->accountInScope($actor, $id);
+        if ($user->id === $actor->id) {
+            return response()->json(['error' => 'CANNOT_CHANGE_OWN_ACCOUNT'], 409);
+        }
+        if (! $actor->mayAssignRole($user->roleRecord)) {
+            return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
+        }
+        // Somebody must keep user and role management (the Administrator role).
+        $locked = \App\Support\Modules::LOCKED_ROLE;
+        if ($user->role === $locked && ! User::whereNull('deleted_at')->where('active', true)->where('id', '!=', $user->id)->where('role', $locked)->exists()) {
+            return response()->json(['error' => 'LAST_ADMINISTRATOR'], 409);
+        }
+        $user->forceFill(['active' => false, 'deleted_at' => now()->format('Y-m-d H:i:s.v'), 'deleted_by' => $actor->id])->save();
+        DB::table('sessions')->where('user_id', $user->id)->delete();
+        Audit::record(Audit::actorFor($actor), 'user.deleted', 'user:'.$user->username, ['role' => $user->role, 'unit' => $user->department_id]);
+
+        return ['deleted' => true];
+    }
+
+    /** A deleted account keeps its username: say where to find it, instead of "already taken". */
+    private static function deletedAccountNamed(string $username): ?\Illuminate\Http\JsonResponse
+    {
+        $username = trim($username);
+        if ($username === '' || ! User::whereNotNull('deleted_at')->whereRaw('LOWER(username) = ?', [strtolower($username)])->exists()) {
+            return null;
+        }
+
+        return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['username' => [
+            'A deleted account has this username. Restore it under Deleted items, then enable it.']]], 422);
     }
 
     public function setUserActive(Request $request, int $id)

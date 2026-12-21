@@ -25,7 +25,7 @@ class PeopleController extends Controller
     /** Employees within the user's scope (HR and administrators: their organisation). */
     public function employees(Request $request)
     {
-        $accounts = User::whereNotNull('employee_id')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
+        $accounts = User::whereNotNull('employee_id')->whereNull('deleted_at')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
         $photos = EmployeePhoto::whereNotNull('employee_id')->whereIn('status', ['approved', 'pending'])
             ->get(['employee_id', 'status', 'face_model'])->groupBy('employee_id');
         $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
@@ -69,7 +69,7 @@ class PeopleController extends Controller
     {
         $units = $request->user()->unitIds();
 
-        return ['accounts' => User::whereNull('employee_id')
+        return ['accounts' => User::whereNull('employee_id')->whereNull('deleted_at')
             ->when($units !== null, fn ($q) => $q->whereIn('department_id', $units ?: [0]))
             ->orderBy('username')
             ->get(['id', 'username', 'display_name', 'role', 'auth_source'])];
@@ -244,7 +244,7 @@ class PeopleController extends Controller
                 $last = DB::table('audit_events')->where('action', 'employee.disabled')->where('object_ref', 'employee:'.$employee->employee_id)
                     ->orderByDesc('id')->value('metadata');
                 $ids = json_decode($last ?? '{}', true)['accounts_disabled'] ?? [];
-                $enabled = $ids ? User::whereIn('id', $ids)->where('employee_id', $employee->employee_id)->update(['active' => true]) : 0;
+                $enabled = $ids ? User::whereIn('id', $ids)->where('employee_id', $employee->employee_id)->whereNull('deleted_at')->update(['active' => true]) : 0;
                 $employee->forceFill(['employment_status' => $employee->status_before_hold ?: 'active', 'status_before_hold' => null,
                     'status_hold' => null, 'status_hold_by' => null, 'status_hold_at' => null, 'status_hold_reason' => null])->save();
                 Audit::record($by, 'employee.enabled', 'employee:'.$employee->employee_id, ['accounts_enabled' => $enabled]);

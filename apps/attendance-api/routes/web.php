@@ -218,6 +218,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::put('/users/{id}', [AdminController::class, 'updateUser'])->whereNumber('id');
             Route::post('/users/{id}/active', [AdminController::class, 'setUserActive'])->whereNumber('id');
         });
+        Route::middleware('perm:users,delete')->delete('/users/{id}', [AdminController::class, 'destroyUser'])->whereNumber('id');
         Route::middleware('perm:roles,read')->get('/roles', [RoleController::class, 'index']);
         Route::middleware('perm:roles,create')->post('/roles', [RoleController::class, 'store']);
         Route::middleware('perm:roles,update')->put('/roles/{id}', [RoleController::class, 'update'])->whereNumber('id');
