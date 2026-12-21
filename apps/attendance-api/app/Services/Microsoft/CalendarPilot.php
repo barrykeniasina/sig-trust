@@ -96,6 +96,7 @@ final class CalendarPilot
                 $own = LeaveRecord::where('employee_id', $id)->whereNotNull('outlook_event_id')->pluck('outlook_event_id')->all();
                 try {
                     $state['events'] = $this->reader->read($mailbox, $now, $own);
+                    CalendarHistory::capture($id, $mailbox, $now, $state['events']);
                     $state['success'] = $now->timestamp;
                 } catch (\Throwable $e) {
                     // Never log an event, Graph response, access token or mailbox address.
@@ -115,6 +116,21 @@ final class CalendarPilot
         } finally {
             $lock->release();
         }
+    }
+
+    /** Historical access follows current enrolment and identity, even after a cache restart. */
+    public function reportSource(string $id, Carbon $now): ?array
+    {
+        if (! $this->enabled() || ! in_array($id, $this->ids(), true) || ! ($mailbox = $this->mailbox($id))) {
+            return null;
+        }
+        $state = Cache::get($this->key($id), []);
+        if (in_array($state['error'] ?? null, ['Calendar access denied', 'Mailbox unavailable'], true)) {
+            return null;
+        }
+        $fresh = $this->fresh($state, $now) && $state['mailbox'] === $mailbox;
+
+        return ['identity' => hash('sha256', $mailbox), 'fresh' => $fresh, 'events' => $fresh ? $state['events'] : []];
     }
 
     private function time(?int $timestamp): ?string

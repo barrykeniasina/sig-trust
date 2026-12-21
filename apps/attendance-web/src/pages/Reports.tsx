@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { api, csvUrl, describeError, summaryCsvUrl, summaryPdfUrl } from '../api';
+import { api, ApiError, csvUrl, dailyPdfUrl, describeError, summaryCsvUrl, summaryPdfUrl } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
 import Notice from '../components/Notice';
 import { BandChip, BandTile, Change, METHOD_COLOURS, pad, pct, usePeriod, type Measures } from '../components/performance';
-import { hours, localToday, type DaySummary, type Reference } from '../types';
+import { hours, localToday, type DaySummary, type ReportActivity, type Reference } from '../types';
 
 interface Report {
+  calendar: boolean;
   days: DaySummary[];
   totals: Record<string, number>;
 }
@@ -15,20 +16,26 @@ interface Report {
 export default function Reports() {
   const { user, may } = useAuth();
   const [ref, setRef] = useState<Reference | null>(null);
-  const [filters, setFilters] = useState({ from: localToday(-6), to: localToday(), department_id: '', site_id: '', employee_id: '' });
+  const [filters, setFilters] = useState({ from: localToday(-6), to: localToday(), department_id: '', site_id: '', employee_id: '', outlook: '' });
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const [notice, setNotice] = useState('');
+  const sequence = useRef(0);
   const [manualOpen, setManualOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ''));
 
   const load = useCallback(async () => {
+    const current = ++sequence.current;
     setError('');
+    setReport(null);
     try {
-      setReport(await api<Report>(`/reports/attendance?${params}`));
+      const result = await api<Report>(`/reports/attendance?${params}`);
+      if (sequence.current === current) setReport(result);
     } catch (e) {
-      setError(describeError(e));
+      if (sequence.current === current) setError(describeError(e));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.toString()]);
@@ -37,8 +44,32 @@ export default function Reports() {
     api<Reference>('/reference').then(setRef).catch((e) => setError(describeError(e)));
   }, []);
   useEffect(() => {
+    setNotice('');
     load();
   }, [load]);
+
+  async function review(day: DaySummary, activity: ReportActivity) {
+    const confirm = activity.review === 'pending';
+    const action = confirm ? 'Confirm' : 'Reopen';
+    if (!window.confirm(`${action} the Outlook notice for ${day.display_name} on ${day.date}? This only records a review for this day. Leave approval and balances stay unchanged.`)) return;
+    const current = sequence.current;
+    setReviewing(true);
+    setNotice('');
+    try {
+      await api('/people/' + encodeURIComponent(day.employee_id) + '/calendar/review', {
+        method: 'POST', body: { key: activity.key, date: day.date, confirm },
+      });
+      if (sequence.current === current) {
+        setNotice(`Outlook notice ${confirm ? 'confirmed' : 'reopened'} for ${day.display_name} on ${day.date}.`);
+        await load();
+      }
+    } catch (e) {
+      if (sequence.current === current) {
+        await load();
+        setError(e instanceof ApiError && e.status === 409 ? 'This notice changed. Review the latest dates before trying again.' : describeError(e));
+      }
+    } finally { setReviewing(false); }
+  }
 
   const set = (key: keyof typeof filters) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
   const canEnterManual = may('attendance_review', 'create');
@@ -89,6 +120,29 @@ export default function Reports() {
             ))}
           </select>
         </label>
+        {(report?.calendar || filters.outlook) && (
+          <label>Outlook activity
+            <select value={filters.outlook} onChange={set('outlook')}>
+              <option value="">All attendance</option>
+              <option value="reported">Holiday or leave reported</option>
+              <option value="pending">Awaiting confirmation</option>
+              <option value="confirmed">Confirmed by reviewer</option>
+              <option value="holiday">Holiday</option>
+              <option value="leave">Leave</option>
+              <option value="away">Out of office</option>
+              <option value="busy">Busy</option>
+              <option value="duty">Official duty</option>
+              <option value="training">Training</option>
+              <option value="travel">Travel</option>
+              <option value="remote">Remote work</option>
+              <option value="elsewhere">Working elsewhere</option>
+              <option value="any">Any activity</option>
+              <option value="none">No activity</option>
+              <option value="unavailable">No calendar history</option>
+            </select>
+          </label>
+        )}
+        <a className="button secondary" href={dailyPdfUrl(params)}>Export PDF</a>
         <a className="button secondary" href={csvUrl(params)}>
           Export CSV
         </a>
@@ -101,6 +155,11 @@ export default function Reports() {
           </button>
         )}
       </div>
+      <Notice kind="success">{notice}</Notice>
+      {report?.calendar && <p className="hint">
+        {report.days.length} {report.days.length === 1 ? 'officer-day' : 'officer-days'} shown. Outlook activity is self-reported. Confirmation does not approve leave or change attendance or balances.
+        The Outlook filter applies to daily rows and their exports. The summary report uses approved records.
+      </p>}
       {report && (
         <div className="tiles">
           <Tile label="Recorded days" value={report.totals.recorded} />
@@ -110,7 +169,11 @@ export default function Reports() {
           <Tile label="Missing OUT" value={report.totals.missing_out} />
           <Tile label="Leave / duty" value={report.totals.leave} />
           <Tile label="Explained absence" value={report.totals.explained ?? 0} />
-          <Tile label="No record (unexplained)" value={report.totals.no_record} />
+          <Tile label="No attendance record" value={report.totals.no_record} />
+          {report.calendar && <>
+            <Tile label="Outlook holiday / leave days" value={report.days.filter(d => d.outlook?.some(e => ['holiday', 'leave'].includes(e.kind))).length} />
+            <Tile label="Awaiting confirmation" value={report.days.filter(d => d.outlook?.some(e => e.review === 'pending')).length} />
+          </>}
           <Tile label="Worked (paired)" value={hours(report.totals.worked_minutes)} />
         </div>
       )}
@@ -119,13 +182,13 @@ export default function Reports() {
           departmentId={user.scope === 'team' ? '' : filters.department_id}
           departments={user.scope === 'team' ? [] : ref?.departments ?? []}
           onShowDays={(employeeId, from, to) => {
-            setFilters({ ...filters, from, to, employee_id: employeeId });
+            setFilters({ ...filters, from, to, employee_id: employeeId, outlook: '' });
             setSummaryOpen(false);
           }}
         />
       )}
       {manualOpen && ref && <ManualEntry reference={ref} onDone={() => { setManualOpen(false); load(); }} />}
-      {report && <DaysTable days={report.days} showEmployee explainLink={may('absence', 'create')} />}
+      {report && <DaysTable days={report.days} onReview={report.calendar ? review : undefined} reviewing={reviewing} showEmployee explainLink={may('absence', 'create')} />}
       <p className="hint">Reports show recorded presence events, not continuous presence or productivity. Exports are for reconciliation only and have no payroll effect during the pilot.</p>
     </>
   );

@@ -277,6 +277,29 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
 
+### Outlook in daily reports (1.1.16)
+
+After the first successful calendar sync, open **Reports → Outlook activity → Holiday**.
+Use the date range and officer filters to find a specific report. The officer must have
+an eligible all-day Outlook event in the **SIG Holiday** category. Use **Leave** for
+**SIG Leave** and **Out of office** for generic availability. The daily table, PDF and
+CSV include the activity and its dates in Solomon Islands time. The existing holiday
+field in the CSV is for public holidays. Staff activity appears in the final Outlook column.
+
+Access requires report viewing and leave approval update permissions within the officer's
+scope. Choose **Awaiting confirmation** and **Confirm day** to acknowledge a reported
+holiday or leave day. To reverse this, select **Confirmed by reviewer** and **Reopen day**.
+The system audits both actions. Officers cannot review themselves or future dates.
+Approval, leave balances, attendance status and the summary report are unchanged.
+
+The first sync covers today and the previous seven days. Successful reads refresh those
+dates and preserve older history. A changed or cancelled event within that window loses
+its old confirmation. Future dates use fresh calendar data up to 90 days ahead.
+**No activity** means a covered day had no eligible event. **No calendar history** means
+coverage is unavailable, including unlinked accounts and stale current data. Daily reports
+retain their existing working-day rules. Check a synthetic holiday across two workdays
+and compare both exports, then cancel it in Outlook and sync again.
+
 ### Outlook calendar pilot (1.1.15)
 
 **Off by default.** The reader uses the Entra application configured on this server.
@@ -611,6 +634,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.16-update** | Outlook history, date and activity filters, daily PDF and CSV, audited confirmation by day (section 9). Adds `outlook_report_days`. | **Update for 1.1.15** |
 | **1.1.15-update** | Optional read-only Outlook pilot, scoped Today activities, My leave calendar and administrator sync controls (section 9). Disabled by default. No database migration. | **Update for 1.1.14** |
 | **1.1.14-update** | Today dashboard with scoped counts, division rates and event site activity (section 9). No database change. | **Update for 1.1.13** |
 | **1.1.13-update** | One person's attendance page and PDF, and "My summary" for each officer (section 9). Summary report: computer sign-ins and missing clock-outs no longer lower the hours or put staff in Concern; a day with only a rejected photo check counts as unexplained; bands need at least 10 days (was 5). `./uat.sh start` waits until SQL Server has opened its databases (before: "The attendance database was not made") | **Update for 1.1.12** |

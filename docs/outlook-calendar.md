@@ -22,6 +22,19 @@ are withheld. A complete subsequent scan handles moved dates and cancellations. 
 entries only report Busy. The existing outbound writer is separate. Keep it off for the
 pilot to avoid a second event when approving leave originally suggested from Outlook.
 
+## Daily report history (1.1.16)
+
+The [daily reports guide](../deploy/uat/SIG-TRUST-UAT.md#outlook-in-daily-reports-1116)
+covers filters and confirmation. The SQL table `outlook_report_days` retains one record
+per covered officer and day, including days with no activity. A successful read replaces
+the last seven days and today. Older records remain until removed by a separate retention
+process. There is no automatic purge. Disabling reads hides the history and keeps the data.
+
+Records include a mailbox digest, sync time, activity classifications, local dates or
+times, occurrence digests and any reviewer ID and confirmation time. They exclude titles,
+notes, attendees and raw Graph identifiers. Treat the table and backups as staff records.
+The current employee link must match the stored mailbox digest before history is shown.
+
 ## Approved leave in Outlook calendars (Microsoft 365)
 
 When leave is approved (a request approved by HR, or leave HR records directly), SIG TIME

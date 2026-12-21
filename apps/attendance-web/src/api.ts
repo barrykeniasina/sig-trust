@@ -59,6 +59,7 @@ export async function api<T = any>(path: string, options: { method?: string; bod
   return parse(response);
 }
 
+export const dailyPdfUrl = (params: URLSearchParams) => `${BASE}/reports/attendance.pdf?${params}`;
 export const csvUrl = (params: URLSearchParams) => `${BASE}/reports/attendance.csv?${params}`;
 export const summaryPdfUrl = (params: URLSearchParams) => `${BASE}/reports/summary.pdf?${params}`;
 export const summaryCsvUrl = (params: URLSearchParams) => `${BASE}/reports/summary.csv?${params}`;

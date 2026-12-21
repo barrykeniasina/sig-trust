@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\Microsoft\CalendarHistory;
 use App\Services\Microsoft\CalendarPilot;
 use App\Support\Audit;
 use App\Support\Modules;
@@ -37,6 +38,15 @@ final class CalendarController extends Controller
         $title = $pilot->title($employeeId, $token);
 
         return response()->json(['title' => $title])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function review(Request $request, string $employeeId, CalendarPilot $pilot)
+    {
+        $data = $request->validate(['date' => 'required|date_format:Y-m-d', 'key' => 'required|string|size:64',
+            'confirm' => 'required|boolean']);
+        CalendarHistory::review($request->user(), $pilot, $employeeId, $data['date'], $data['key'], (bool) $data['confirm']);
+
+        return response()->noContent();
     }
 
     public function dismiss(Request $request, CalendarPilot $pilot)

@@ -7,7 +7,17 @@ export interface DayEvent {
   photo_check?: 'pending' | 'passed' | null;
 }
 
+export interface ReportActivity {
+  key: string;
+  kind: string;
+  label: string;
+  dates: string;
+  review: 'pending' | 'confirmed' | null;
+  can_review: boolean;
+}
+
 export interface DaySummary {
+  outlook?: ReportActivity[] | null;
   date: string;
   employee_id: string;
   display_name: string;

@@ -673,3 +673,11 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .leave-grid .suggested::after { content: ''; position: absolute; bottom: 2px; height: 4px; width: 4px; border-radius: 50%; background: currentColor; }
 .leave-month small { color: var(--ax-text-muted); }
 @media (max-width: 760px) { .leave-picker { grid-template-columns: minmax(0, 1fr); gap: 1rem; } }
+
+.report-outlook { min-width: 13rem; max-width: 18rem; white-space: normal; }
+.report-outlook .activity { border-left: 3px solid var(--ax-info); padding-left: .6rem; }
+.report-outlook .activity + .activity { margin-top: .6rem; }
+.report-outlook .pending { border-color: var(--ax-pending); }
+.report-outlook .confirmed { border-color: var(--ax-brand); }
+.report-outlook small { display: block; }
+.report-outlook button { margin-top: .35rem; }

@@ -88,10 +88,14 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope', 'throttle:calendar-title'])
             ->post('/people/{employeeId}/calendar/title', [CalendarController::class, 'title'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
 
+        Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope'])
+            ->post('/people/{employeeId}/calendar/review', [CalendarController::class, 'review'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {
             Route::get('/reports/today', [AttendanceController::class, 'today']);
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
+            Route::get('/reports/attendance.pdf', [AttendanceController::class, 'attendancePdf']);
             Route::get('/reports/attendance.csv', [AttendanceController::class, 'exportCsv']);
             Route::get('/reports/summary', [AttendanceController::class, 'summary']);
             Route::get('/reports/summary.pdf', [AttendanceController::class, 'summaryPdf']);

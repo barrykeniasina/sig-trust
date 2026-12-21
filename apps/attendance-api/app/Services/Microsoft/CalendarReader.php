@@ -8,6 +8,9 @@ use RuntimeException;
 /** Read only. Never request the body, location or attendees. */
 final class CalendarReader
 {
+    public const LOOKBACK = 7;
+    public const AHEAD = 90;
+
     private const FIELDS = 'id,start,end,isAllDay,isCancelled,isOrganizer,responseStatus,showAs,sensitivity,categories';
 
     private const CATEGORIES = [
@@ -35,8 +38,8 @@ final class CalendarReader
     {
         $path = '/users/'.rawurlencode($mailbox).'/calendarView';
         $query = [
-            'startDateTime' => $now->copy()->startOfDay()->subDays(7)->toIso8601String(),
-            'endDateTime' => $now->copy()->startOfDay()->addDays(91)->toIso8601String(),
+            'startDateTime' => $now->copy()->startOfDay()->subDays(self::LOOKBACK)->toIso8601String(),
+            'endDateTime' => $now->copy()->startOfDay()->addDays(self::AHEAD + 1)->toIso8601String(),
             '$select' => self::FIELDS, '$top' => 250,
         ];
         $events = [];

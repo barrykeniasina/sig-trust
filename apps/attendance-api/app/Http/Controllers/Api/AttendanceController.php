@@ -11,7 +11,10 @@ use App\Services\Attendance\DailySummaryService;
 use App\Services\Attendance\SummaryPdf;
 use App\Services\Attendance\PeriodSummaryService;
 use App\Services\Attendance\PersonPdf;
+use App\Services\Microsoft\CalendarHistory;
+use App\Services\Microsoft\CalendarPilot;
 use App\Support\Audit;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -47,7 +50,7 @@ class AttendanceController extends Controller
             $filters['department_id'] ?? null, $filters['site_id'] ?? null, $now);
 
         if (config('attendance.calendar.pilot') && $user->may('leave_approval', 'update')) {
-            $pilot = app(\App\Services\Microsoft\CalendarPilot::class);
+            $pilot = app(CalendarPilot::class);
             foreach ($rows as $index => $row) {
                 $rows[$index]['calendar'] = $pilot->view((string) $row['employee_id'], $now, false, $row['leave'] !== null ? $row['category'] : null);
             }
@@ -64,12 +67,21 @@ class AttendanceController extends Controller
             'department_id' => 'nullable|integer',
             'site_id' => 'nullable|integer',
             'employee_id' => 'nullable|string|max:50',
+            'outlook' => ['nullable', Rule::in(array_merge(CalendarHistory::FILTERS, array_keys(CalendarHistory::LABELS)))],
         ]);
-        $scope = $request->user()->visibleEmployeeIds();
+        $user = $request->user();
+        $pilot = $user->may('leave_approval', 'update') ? app(CalendarPilot::class) : null;
+        $calendar = $pilot?->enabled() ?? false;
+        $filter = $filters['outlook'] ?? null;
+        abort_if($filter && ! $calendar, 403);
+        $scope = $user->visibleEmployeeIds();
         if (! empty($filters['employee_id'])) {
             $scope = $scope === null || in_array($filters['employee_id'], $scope, true) ? [$filters['employee_id']] : [];
         }
         $rows = $this->summaries->summarise($scope, $from, $to, $filters['department_id'] ?? null, $filters['site_id'] ?? null);
+        if ($calendar) {
+            $rows = CalendarHistory::attach($rows, $pilot, $user, $from, $to, $filter);
+        }
         Audit::record(Audit::actorFor($request->user()), 'report.viewed', null,
             ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'rows' => count($rows)]);
 
@@ -77,8 +89,22 @@ class AttendanceController extends Controller
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'days' => $rows,
+            'calendar' => $calendar,
             'totals' => $this->totals($rows),
         ];
+    }
+
+    public function attendancePdf(Request $request)
+    {
+        $data = $this->report($request);
+        Audit::record(Audit::actorFor($request->user()), 'report.exported', null,
+            ['from' => $data['from'], 'to' => $data['to'], 'rows' => count($data['days']), 'format' => 'pdf']);
+
+        return response(SummaryPdf::daily($data), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="sig-attendance-'.$data['from'].'-to-'.$data['to'].'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     /** GET /reports/attendance.csv: export for HR reconciliation (ATT-10; no payroll impact). */
@@ -91,17 +117,25 @@ class AttendanceController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_hours', 'scheduled_hours', 'shift', 'leave', 'absence_reason', 'holiday', 'flags', 'worked', 'scheduled'], escape: '');
+            fwrite($out, "\xEF\xBB\xBF");
+            $columns = ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_hours', 'scheduled_hours', 'shift', 'leave', 'absence_reason', 'holiday', 'flags', 'worked', 'scheduled'];
+            if ($data['calendar']) {
+                $columns[] = 'outlook_activity_and_dates';
+            }
+            fputcsv($out, $columns, escape: '');
             foreach ($data['days'] as $row) {
                 $cells = [$row['date'], $row['employee_id'], $row['display_name'], $row['department'], $row['status'],
                     $row['first_in'], $row['last_out'], self::hours($row['worked_minutes']), self::hours($row['scheduled_minutes']), $row['shift'], $row['leave'],
                     $row['absence'] ? $row['absence']['label'].' ('.$row['absence']['status'].')' : null, $row['holiday'], implode(' ', $row['flags']),
                     self::hm($row['worked_minutes']), self::hm($row['scheduled_minutes'])];
+                if ($data['calendar']) {
+                    $cells[] = CalendarHistory::text($row);
+                }
                 // Neutralise spreadsheet formulas in text cells.
                 fputcsv($out, array_map(fn ($c) => is_string($c) && preg_match('/^[=+\-@\t\r]/', $c) ? "'".$c : $c, $cells), escape: '');
             }
             fclose($out);
-        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
     /**

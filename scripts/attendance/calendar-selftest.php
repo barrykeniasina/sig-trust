@@ -1,8 +1,11 @@
 <?php
 // Run inside attendance-api. No live Graph calls, cache writes or staff updates.
+use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\CalendarController;
 use App\Models\Employee;
 use App\Models\User;
+use App\Services\Attendance\SummaryPdf;
+use App\Services\Microsoft\CalendarHistory;
 use App\Services\Microsoft\CalendarPilot;
 use App\Services\Microsoft\CalendarReader;
 use App\Services\Microsoft\GraphApp;
@@ -115,11 +118,76 @@ try {
     }
     check('stale data hidden', $pilot->view($id, $now->copy()->addMinutes(21))['events'] === []);
     check('personal all-day only', count($pilot->suggestions($id, $now)['events']) === 1);
+    $reviewer = new class extends User {
+        public bool $allowed = true;
+        public function visibleEmployeeIds(): ?array { return ['SIG-CALENDAR-TEST']; }
+        public function may(string $module, string $action = 'read'): bool { return $this->allowed; }
+        public function coversEmployee(string $employeeId): bool { return $employeeId === 'SIG-CALENDAR-TEST'; }
+    };
+    $reviewer->id = 123;
+    $reviewer->username = 'calendar-test';
+    $date = $now->toDateString();
+    $rows = array_map(fn ($day) => ['employee_id' => $id, 'date' => $day, 'display_name' => 'Test',
+        'status' => 'no_record', 'flags' => [], 'leave' => null],
+        ['2026-12-14', '2026-12-20', '2026-12-21', $date, '2026-12-23', '2026-12-24']);
+    $report = fn ($filter) => CalendarHistory::attach($rows, $pilot, $reviewer,
+        $now->copy()->subDays(8), $now->copy()->addDays(2), $filter);
+    $pending = $report('pending');
+    check('multi-day holiday and exclusive end', count($pending) === 3 && ! $pending[2]['outlook'][0]['can_review']
+        && str_contains(CalendarHistory::text($pending[1]), '2026-12-21 – 2026-12-23'));
+    check('history gap distinct from empty', count($report('unavailable')) === 1 && count($report('none')) === 2);
+    check('busy filter', count($report('busy')) === 1);
+    check('redacted history', ! preg_match('/occurrence|Shared workshop/', json_encode(DB::table('outlook_report_days')->where('employee_id', $id)->get())));
+    check('daily PDF', str_starts_with(SummaryPdf::daily(['calendar' => true, 'from' => $date, 'to' => $date,
+        'days' => [$pending[1]]]), '%PDF-'));
+    $controller = app(AttendanceController::class);
+    $request = Request::create('/reports/attendance', 'GET', ['from' => $date, 'to' => $date, 'outlook' => 'holiday']);
+    $request->setUserResolver(fn () => $reviewer);
+    $daily = $controller->report($request);
+    check('daily report preserves official totals', count($daily['days']) === 1 && $daily['totals']['leave'] === 0
+        && $daily['totals']['no_record'] === 1);
+    ob_start();
+    $controller->exportCsv($request)->sendContent();
+    $csv = ob_get_clean();
+    check('filtered CSV contains dates without event IDs', str_contains($csv, 'outlook_activity_and_dates')
+        && str_contains($csv, 'Holiday reported · awaiting confirmation (2026-12-21 – 2026-12-23)')
+        && ! str_contains($csv, 'occurrence'));
+    $reviewer->allowed = false;
+    $plain = Request::create('/reports/attendance', 'GET', ['from' => $date, 'to' => $date]);
+    $plain->setUserResolver(fn () => $reviewer);
+    $restricted = $controller->report($plain);
+    check('calendar hidden without reviewer permission', ! $restricted['calendar'] && ! array_key_exists('outlook', $restricted['days'][0]));
+    $reviewer->allowed = true;
+    $key = $pending[1]['outlook'][0]['key'];
+    $reject = function ($code, $target) use ($reviewer, $pilot, $date, $key) {
+        try {
+            CalendarHistory::review($reviewer, $pilot, $target, $date, $key, true);
+            return false;
+        } catch (Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return $e->getStatusCode() === $code;
+        }
+    };
+    check('outside scope denied', $reject(403, 'OUTSIDE'));
+    $reviewer->employee_id = $id;
+    check('self confirmation denied', $reject(403, $id));
+    $reviewer->employee_id = null;
+    $reviewer->allowed = false;
+    check('permission required', $reject(403, $id));
+    $reviewer->allowed = true;
+    CalendarHistory::review($reviewer, $pilot, $id, $date, $key, true);
+    check('duplicate confirmation rejected', $reject(409, $id));
+    $mode = 'normal';
+    check('per-day confirmation survives refresh', $pilot->sync($id, true) && count($report('confirmed')) === 1
+        && count($report('pending')) === 2 && $report('confirmed')[0]['status'] === 'no_record');
+    CalendarHistory::review($reviewer, $pilot, $id, $date, $key, false);
+    check('reopen audited', ! $report('confirmed') && DB::table('audit_events')->where('object_ref', 'employee:'.$id)
+        ->whereIn('action', ['calendar.confirmed', 'calendar.reopened'])->count() === 2);
     DB::beginTransaction();
     \App\Models\LeaveRecord::withoutEvents(fn () => \App\Models\LeaveRecord::create([
-        'employee_id' => $id, 'start_date' => '2026-12-22', 'end_date' => '2026-12-23',
+        'employee_id' => $id, 'start_date' => '2026-12-21', 'end_date' => '2026-12-23',
         'created_by' => DB::table('users')->value('id'), 'category' => 'annual', 'approval_reference' => 'calendar-test', 'days' => 2,
     ]));
+    check('approved days cannot be confirmed', $reject(409, $id));
     check('overlapping approved dates not suggested', ! $pilot->suggestions($id, $now)['events']);
     DB::rollBack();
     $pilot->dismiss($id, $leave['key']);
@@ -134,8 +202,13 @@ try {
     $mode = 'normal';
     check('recovery', $pilot->sync($id, true) && ! $pilot->view($id, $now)['stale']);
     check('ignore exported ids', count($reader->read($oid, $now, ['occurrence-1'])) === 1);
+    Carbon::setTestNow($now->copy()->addDays(12));
+    check('history beyond refresh window', count($report('holiday')) === 2);
+    Carbon::setTestNow($now);
+    Cache::put(GraphApp::TOKEN_CACHE, 'fake-token', 600);
     $mode = 'cancelled';
     check('cancellation clears activity', $pilot->sync($id, true) && $pilot->view($id, $now)['events'] === []);
+    check('cancelled report cannot be confirmed', ! $report('holiday') && $reject(409, $id));
     $pilot->configure(false, 15, 'test');
     check('disable immediately hides data', $pilot->view($id, $now) === null);
     check('read only', array_unique(array_column($requests, 0)) === ['GET']);

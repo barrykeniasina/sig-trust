@@ -2,6 +2,7 @@
 
 namespace App\Services\Attendance;
 
+use App\Services\Microsoft\CalendarHistory;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Support\Carbon;
@@ -45,6 +46,36 @@ table { border-collapse: collapse; width: 100%; }
     public static function render(array $s): string
     {
         return self::pdf(self::html($s));
+    }
+
+    /** Filtered daily attendance. Keep the activity text out of the performance summary. */
+    public static function daily(array $report): string
+    {
+        $html = '<!doctype html><html><head><meta charset="utf-8"><style>'.self::CSS.'
+            .day { border-bottom: 1px solid #d5dee6; padding: 4px 0; overflow-wrap: anywhere; }
+            .calendar { color: #1f5f8b; font-size: 7.7pt; }</style></head><body>
+            <div class="head"><div class="org">SIG TIME · DAILY ATTENDANCE</div><h1>'
+            .e($report['from']).' – '.e($report['to']).'</h1>'
+            .count($report['days']).' officer-days · Solomon Islands time</div>';
+        if ($report['calendar']) {
+            $html .= '<p>Outlook entries are self-reported. Confirmation acknowledges the report for that day only. Leave approval is separate.</p>';
+        }
+        $html .= '<div class="foot">SIG TIME · Confidential attendance report</div>';
+        foreach ($report['days'] as $row) {
+            $status = ucfirst(str_replace('_', ' ', $row['status']));
+            if ($row['leave']) {
+                $status .= ' ('.str_replace('_', ' ', $row['leave']).')';
+            }
+            $html .= '<div class="day"><b>'.e($row['date']).' · '.e($row['display_name']).'</b> ('.e($row['employee_id']).') · '
+                .e($row['department'] ?? '').'<br>'.e($status).' · IN '.e($row['first_in'] ?? '—').' · OUT '.e($row['last_out'] ?? '—')
+                .' · '.e(implode(', ', $row['flags']));
+            if ($report['calendar']) {
+                $html .= '<div class="calendar">Outlook · '.e(CalendarHistory::text($row)).'</div>';
+            }
+            $html .= '</div>';
+        }
+
+        return self::pdf($html.'</body></html>');
     }
 
     /** How the measures and bands work, for the foot of a report. */

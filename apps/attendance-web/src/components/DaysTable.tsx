@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FLAG_LABELS, STATUS_LABELS, hours, type DayEvent, type DaySummary } from '../types';
+import { FLAG_LABELS, STATUS_LABELS, hours, type DayEvent, type DaySummary, type ReportActivity } from '../types';
 
 const SOURCE: Record<DayEvent['source'], string> = {
   credential: 'Wallet',
@@ -21,7 +21,10 @@ function eventLines(d: DaySummary) {
  * explainLink: show "Give a reason" on working days with no record and no reason yet
  * (the officer's own days, or people in scope for supervisors and HR).
  */
-export default function DaysTable({ days, showEmployee, explainLink = false }: { days: DaySummary[]; showEmployee: boolean; explainLink?: boolean }) {
+export default function DaysTable({ days, showEmployee, explainLink = false, onReview, reviewing }: {
+  days: DaySummary[]; showEmployee: boolean; explainLink?: boolean;
+  onReview?: (day: DaySummary, activity: ReportActivity) => void; reviewing?: boolean;
+}) {
   if (days.length === 0) return <p className="empty">No attendance days in this range.</p>;
   return (
     <div className="table-wrap">
@@ -31,6 +34,7 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
             <th scope="col">Date</th>
             {showEmployee && <th scope="col">Officer</th>}
             <th scope="col">Status</th>
+            {onReview && <th scope="col">Outlook activity</th>}
             <th scope="col">First IN</th>
             <th scope="col">Last OUT</th>
             <th scope="col">Worked</th>
@@ -68,6 +72,20 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
                   </div>
                 )}
               </td>
+              {onReview && (
+                <td className="report-outlook">
+                  {d.outlook == null ? <small className="muted">No calendar history</small> :
+                    !d.outlook.length ? <small className="muted">No activity</small> :
+                    d.outlook.map(item => <div key={item.key} className={'activity ' + (item.review ?? '')}>
+                      <strong>{item.label}</strong>
+                      <small>{item.dates}</small>
+                      {item.can_review && <button type="button" className="small secondary" disabled={reviewing}
+                        onClick={() => onReview(d, item)}>
+                        {item.review === 'confirmed' ? 'Reopen day' : 'Confirm day'}
+                      </button>}
+                    </div>)}
+                </td>
+              )}
               <td>{d.first_in ?? '—'}</td>
               <td>{d.last_out ?? '—'}</td>
               <td>
