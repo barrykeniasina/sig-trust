@@ -32,6 +32,9 @@ use Illuminate\Validation\ValidationException;
  * - hours: paired clock-in and clock-out time against the scheduled time. Attended days without a
  *   known leaving time are left out (hours_left_out): "Missing OUT", and computer sign-ins
  *   without an official clock-out (the last sign-in is not the time the person left);
+ * - unaccounted hours: the scheduled time of unexplained absent days, plus the time short of the
+ *   schedule on attended days with a known leaving time (late arrival or early departure; not on
+ *   days with an accepted late reason). In days: divided by the average scheduled day;
  * - no clock-out: days ending with "Missing OUT" or the official clock-out, of the attended days
  *   that could have one (computer sign-ins cannot). Watch at most: it is a habit to correct, and
  *   never puts anyone in Concern;
@@ -372,6 +375,13 @@ class PeriodSummaryService
             'method' => $key === 'attended' ? self::method($row) : null,
             'hours_left_out' => $noLeavingTime,
             'worked' => $noLeavingTime ? 0 : (int) $row['worked_minutes'],
+            'scheduled' => (int) ($row['scheduled_minutes'] ?? 0),
+            'unaccounted' => match (true) {
+                $key === 'unexplained' => (int) ($row['scheduled_minutes'] ?? 0),
+                $key === 'attended' && ! $noLeavingTime && ! in_array('late_explained', $flags, true)
+                    => max(0, (int) ($row['scheduled_minutes'] ?? 0) - (int) $row['worked_minutes']),
+                default => 0,
+            },
             'expected' => $key === 'leave' || $noLeavingTime ? 0 : (int) ($row['scheduled_minutes'] ?? 0),
             'in' => $key === 'attended' && $row['first_in'] ? self::minutes($row['first_in']) : null,
             // Real clock-outs only: not a last sign-in, nor the official end.
@@ -401,6 +411,7 @@ class PeriodSummaryService
         return ['due' => 0, 'attended' => 0, 'leave' => 0, 'explained' => 0, 'unexplained' => 0, 'pending_reason' => 0,
             'late' => 0, 'late_unexplained' => 0, 'late_minutes' => 0, 'early_departure' => 0, 'no_clock_out' => 0, 'clock_out_days' => 0, 'official_clock_out' => 0,
             'worked_minutes' => 0, 'expected_minutes' => 0, 'hours_left_out' => 0, 'worked_days_off' => 0,
+            'unaccounted_minutes' => 0, 'scheduled_minutes' => 0,
             'methods' => array_fill_keys(array_keys(self::METHODS), 0), 'in_sum' => 0, 'in_days' => 0, 'out_sum' => 0, 'out_days' => 0];
     }
 
@@ -419,6 +430,8 @@ class PeriodSummaryService
         $b['official_clock_out'] += (int) $d['official_out'];
         $b['worked_minutes'] += $d['worked'];
         $b['expected_minutes'] += $d['expected'];
+        $b['unaccounted_minutes'] += $d['unaccounted'];
+        $b['scheduled_minutes'] += $d['scheduled'];
         if ($d['method']) {
             $b['methods'][$d['method']]++;
         }
@@ -447,6 +460,9 @@ class PeriodSummaryService
             'no_clock_out_rate' => self::rate($b['no_clock_out'], $b['clock_out_days']),
             'worked_hours' => round($b['worked_minutes'] / 60, 2),
             'expected_hours' => round($b['expected_minutes'] / 60, 2),
+            'unaccounted_hours' => round($b['unaccounted_minutes'] / 60, 2),
+            // In working days of the average scheduled length (8 hours if nothing is scheduled).
+            'unaccounted_days' => round($b['unaccounted_minutes'] / ($b['due'] && $b['scheduled_minutes'] ? $b['scheduled_minutes'] / $b['due'] : 480), 1),
             'average_hours_per_day' => $b['attended'] > $b['hours_left_out'] ? round($b['worked_minutes'] / 60 / ($b['attended'] - $b['hours_left_out']), 2) : null,
             'usual_in' => $b['in_days'] ? self::clock((int) round($b['in_sum'] / $b['in_days'])) : null,
             'usual_out' => $b['out_days'] ? self::clock((int) round($b['out_sum'] / $b['out_days'])) : null,

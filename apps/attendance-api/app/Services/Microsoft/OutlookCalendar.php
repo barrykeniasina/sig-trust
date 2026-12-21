@@ -4,6 +4,7 @@ namespace App\Services\Microsoft;
 
 use App\Models\LeaveRecord;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 use function Illuminate\Support\defer;
@@ -63,6 +64,21 @@ class OutlookCalendar
     /** Brings Outlook in line with the record: add the event, or remove it if cancelled. */
     public function sync(int $recordId): ?string
     {
+        // The deferred call after a decision and the retry command can overlap. One at a time per
+        // record, reading the record again once inside, so a retry never adds a second event.
+        $lock = Cache::lock('outlook-writer:'.$recordId, 120);
+        if (! $lock->get()) {
+            return 'locked';
+        }
+        try {
+            return $this->syncLocked($recordId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function syncLocked(int $recordId): ?string
+    {
         $record = LeaveRecord::with('type')->find($recordId);
         if (! $record) {
             return null;
@@ -93,9 +109,9 @@ class OutlookCalendar
         $tz = config('attendance.calendar.time_zone');
         $name = $record->type?->name ?? ucfirst(str_replace('_', ' ', (string) $record->category));
         $response = GraphApp::client()->post('/users/'.rawurlencode($mailbox).'/events', [
-            'subject' => $name.' (SIG TIME)',
-            'body' => ['contentType' => 'text', 'content' => 'Approved leave recorded in SIG TIME ('.($record->approval_reference ?? 'leave '.$record->id).'). '
-                .'Changes are made in SIG TIME; this event follows them.'],
+            'subject' => $name.' (SIG TAMS)',
+            'body' => ['contentType' => 'text', 'content' => 'Approved leave recorded in SIG TAMS ('.($record->approval_reference ?? 'leave '.$record->id).'). '
+                .'Changes are made in SIG TAMS; this event follows them.'],
             'start' => ['dateTime' => $record->start_date->toDateString().'T00:00:00', 'timeZone' => $tz],
             'end' => ['dateTime' => $record->end_date->copy()->addDay()->toDateString().'T00:00:00', 'timeZone' => $tz],
             'isAllDay' => true,
@@ -103,7 +119,7 @@ class OutlookCalendar
             'sensitivity' => 'private',
             'isReminderOn' => false,
             'responseRequested' => false,
-            'categories' => ['SIG TIME'],
+            'categories' => ['SIG TAMS'],
             // Graph ignores a second create with the same transactionId: no duplicate events.
             'transactionId' => 'sigtime-leave-'.$record->id,
         ]);
@@ -115,9 +131,10 @@ class OutlookCalendar
         return $this->mark($record, 'created', null);
     }
 
+    /** Deletes only the event this writer created and recorded. Never an officer's own event or reply. */
     private function remove(LeaveRecord $record): string
     {
-        if (! $record->outlook_event_id || $record->outlook_status === 'removed') {
+        if (! $record->outlook_event_id || ! $record->outlook_mailbox || $record->outlook_status === 'removed') {
             return $this->mark($record, $record->outlook_event_id ? 'removed' : ($record->outlook_status ?? 'skipped'), $record->outlook_error);
         }
         $response = GraphApp::client()->delete('/users/'.rawurlencode($record->outlook_mailbox).'/events/'.rawurlencode($record->outlook_event_id));

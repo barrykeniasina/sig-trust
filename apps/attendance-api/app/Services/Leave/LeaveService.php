@@ -150,19 +150,34 @@ class LeaveService
         return ['days' => $days];
     }
 
-    public function submit(User $actor, Employee $employee, LeaveType $type, string $from, string $to, ?string $reason): LeaveRequest|array
+    /**
+     * $linked runs in the same transaction once the request exists (an Outlook notice link).
+     * The employee row is locked so repeated clicks or two sessions cannot both pass the overlap check.
+     */
+    public function submit(User $actor, Employee $employee, LeaveType $type, string $from, string $to, ?string $reason, ?callable $linked = null): LeaveRequest|array
     {
-        $check = $this->check($employee, $type, $from, $to);
-        if (isset($check['error'])) {
-            return $check;
-        }
         $status = $this->supervisorsFor($employee)->isEmpty() ? 'pending_hr' : 'pending_supervisor';
-        $request = LeaveRequest::create([
-            'employee_id' => $employee->employee_id, 'leave_type_id' => $type->id, 'start_date' => $from, 'end_date' => $to,
-            'days' => $check['days'], 'reason' => $reason, 'status' => $status, 'requested_by' => $actor->id,
-        ]);
-        Audit::record(Audit::actorFor($actor), 'leave.requested', 'leave-request:'.$request->id,
-            ['employee' => $employee->employee_id, 'type' => $type->code, 'days' => $check['days'], 'status' => $status]);
+        $request = DB::transaction(function () use ($actor, $employee, $type, $from, $to, $reason, $status, $linked) {
+            Employee::whereKey($employee->employee_id)->lockForUpdate()->first();
+            $check = $this->check($employee, $type, $from, $to);
+            if (isset($check['error'])) {
+                return $check;
+            }
+            $request = LeaveRequest::create([
+                'employee_id' => $employee->employee_id, 'leave_type_id' => $type->id, 'start_date' => $from, 'end_date' => $to,
+                'days' => $check['days'], 'reason' => $reason, 'status' => $status, 'requested_by' => $actor->id,
+            ]);
+            Audit::record(Audit::actorFor($actor), 'leave.requested', 'leave-request:'.$request->id,
+                ['employee' => $employee->employee_id, 'type' => $type->code, 'days' => $check['days'], 'status' => $status]);
+            if ($linked) {
+                $linked($request);
+            }
+
+            return $request;
+        });
+        if (is_array($request)) {
+            return $request;
+        }
         $this->notifyDeciders($request, $actor);
 
         return $request;

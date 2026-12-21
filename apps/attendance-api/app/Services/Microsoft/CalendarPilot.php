@@ -134,6 +134,7 @@ final class CalendarPilot
                             ? 'Automatic replies access denied' : 'Automatic replies unavailable';
                     }
                     CalendarHistory::capture($id, $mailbox, $now, $state['events'], isset($state['reply_error']));
+                    OutlookNotices::capture($id, hash('sha256', $mailbox), $now, $state['events'], isset($state['reply_error']));
                     $state['success'] = $now->timestamp;
                 } catch (\Throwable $e) {
                     // Never log an event, Graph response, access token or mailbox address.

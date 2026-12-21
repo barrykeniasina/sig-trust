@@ -1,4 +1,4 @@
-# SIG TIME API: Laravel 12 on PHP 8.4 FPM with the Microsoft SQL Server driver.
+# SIG TAMS API: Laravel 12 on PHP 8.4 FPM with the Microsoft SQL Server driver.
 # The gateway talks FastCGI to port 9000; there is no HTTP server in this image.
 FROM composer:2 AS vendor
 WORKDIR /app

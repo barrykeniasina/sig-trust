@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { FLAG_LABELS, STATUS_LABELS, hours, type DayEvent, type DaySummary, type ReportActivity } from '../types';
+import { FLAG_LABELS, NOTICE_FLAGS, STATUS_LABELS, hours, type DayEvent, type DaySummary, type ReconciliationEntry, type ReportActivity } from '../types';
+import { StatusChip } from './OutlookNotices';
 
 const SOURCE: Record<DayEvent['source'], string> = {
   credential: 'Wallet',
@@ -21,9 +22,10 @@ function eventLines(d: DaySummary) {
  * explainLink: show "Give a reason" on working days with no record and no reason yet
  * (the officer's own days, or people in scope for supervisors and HR).
  */
-export default function DaysTable({ days, showEmployee, explainLink = false, onReview, reviewing }: {
+export default function DaysTable({ days, showEmployee, explainLink = false, onReview, onNotice, reviewing }: {
   days: DaySummary[]; showEmployee: boolean; explainLink?: boolean;
   onReview?: (day: DaySummary, activity: ReportActivity) => void; reviewing?: boolean;
+  onNotice?: (day: DaySummary, entry: ReconciliationEntry, action: 'clarify' | 'reviewed') => void;
 }) {
   if (days.length === 0) return <p className="empty">No attendance days in this range.</p>;
   return (
@@ -86,6 +88,17 @@ export default function DaysTable({ days, showEmployee, explainLink = false, onR
                       </button>}
                     </div>)}
                   {d.reply_unavailable && <small>Automatic replies unavailable</small>}
+                  {d.reconciliation?.map(r => <div key={r.notice_id} className="activity reconcile">
+                    <StatusChip group={r.group} label={r.status_label} />
+                    <small>{r.label} · {r.dates}</small>
+                    {r.flags.filter(f => f !== 'changed' && f !== 'removed').map(f => <small key={f} className="muted">{NOTICE_FLAGS[f] ?? f}</small>)}
+                    {r.officer_note && <small>Officer: “{r.officer_note}”</small>}
+                    {r.clarification && <small>{r.clarification.open ? 'Clarification requested' : 'Clarification answered'}{r.clarification.note && <>: “{r.clarification.note}”</>}</small>}
+                    {onNotice && r.can_clarify && <button type="button" className="small secondary" disabled={reviewing}
+                      onClick={() => onNotice(d, r, 'clarify')}>Ask officer</button>}
+                    {onNotice && r.can_acknowledge && <button type="button" className="small secondary" disabled={reviewing}
+                      onClick={() => onNotice(d, r, 'reviewed')}>Mark change reviewed</button>}
+                  </div>)}
                 </td>
               )}
               <td>{d.first_in ?? '—'}</td>

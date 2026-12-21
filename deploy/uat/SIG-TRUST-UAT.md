@@ -6,7 +6,7 @@ This document has two parts:
 - **Part 2, Deployment record (sections 12 to 20):** the decisions, the problems, the status and the history of
   the UAT deployment on `sig-icttimeapp1`.
 
-The package installs SIG TIME (attendance and leave), the wallet credential issuer (Inji Certify), the
+The package installs SIG TAMS (attendance and leave), the wallet credential issuer (Inji Certify), the
 verifier (Inji Verify) and the face check service on one Ubuntu server. The server is the issuer: it makes its
 own passwords and keys, and no key comes from another computer.
 
@@ -69,7 +69,7 @@ Ask the DNS administrator for these 3 names. All of them point to the internal I
 
 | Name | Use | Who opens it |
 |---|---|---|
-| `sigtime-<domain>` | SIG TIME | Staff computers, kiosk tablets |
+| `sigtime-<domain>` | SIG TAMS | Staff computers, kiosk tablets |
 | `issuer-<domain>` | Credential issuer, `did:web:issuer-<domain>` | Staff phones (wallet) |
 | `verify-<domain>` | Verifier, `did:web:verify-<domain>:v1:verify` | Staff phones (wallet) |
 
@@ -230,7 +230,7 @@ Docker opens its ports before the `ufw` rules, so `ufw` does not protect ports 8
 network firewall: permit 443 and 80 from the internal network only, and refuse all access from the internet.
 No other part of the system has a port on the network.
 
-HR officers issue credentials in SIG TIME with their own accounts (People & credentials), so the audit log
+HR officers issue credentials in SIG TAMS with their own accounts (People & credentials), so the audit log
 shows who did it. The separate issuer portal and the management addresses of the issuer are only on the server.
 To see the portal, use an SSH tunnel from your own computer, then open `https://localhost:9443/issuer/` (the
 browser warns about the name: this is normal):
@@ -253,7 +253,8 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 | Change HR officers | Organisation page, the unit, "HR officers" (Administrator only, 1.1.10): **Edit** (name, position, unit, username), **Disable**/**Enable**, **Remove from HR** (the account stays, as an officer) and **Delete** (signed out and disabled; kept under Deleted items, where it can be restored, disabled). The last Administrator account cannot be deleted |
 | Add one employee | People page, "Add employee". The work email is required (1.1.9): Microsoft sign-in and Windows sign-ins are matched to it |
 | Add the SIG ICT Services staff list | `./uat.sh seed SigIctsStaffSeeder` (1.1.9). 34 people into "SIG ICT Services Division (SIG-ICTS)", numbered `ICTS-` and their email name (for example `ICTS-FKABOLO`). Anyone whose email is already on a staff record is left as it is. Safe to run again |
-| Attendance summary for a month, quarter or year | Reports page, **Summary report** (1.1.12; was "Summary for Director / PS"). Download it as a PDF or for Excel (CSV) |
+| Attendance summary for any dates | **Summary report** in the menu (its own page from 1.1.18; before, a panel on the Reports page). Choose **From** and **To**, up to 366 days (**This year so far** fills in the year). It shows **Unaccounted hours**, with the same in working days in brackets: the scheduled hours of unexplained absent days, plus time short of the schedule on days with a known leaving time. Download it as a PDF or for Excel (CSV) |
+| A whole year of daily attendance | Reports page, From and To up to 366 days (was 62). The page shows the first 1,000 officer-days. **Export CSV** has every row. A PDF holds at most 3,000 rows: choose a unit or officer for larger reports |
 | Backup | `./uat.sh backup` |
 | Restore | `./uat.sh restore backups/<name>` |
 | Delete everything | `./uat.sh reset` (it asks for the domain first) |
@@ -276,6 +277,42 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 15 minutes. Check them with `crontab -l` and `tail backups/signins.log`. From 1.1.7, each run writes a line with its
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
+
+### Outlook leave reconciliation (1.1.18)
+
+Each successful Outlook read now keeps a short record of every scheduled automatic reply and eligible all-day
+event (holiday, leave, out of office, duty, training, travel, remote work). It keeps dates, the kind and digests
+only: no reply text, subjects or Graph identifiers. A failed or partial read changes nothing. The status is
+worked out for each working day from approved leave records and pending requests. An Outlook notice never
+approves leave, never sets a leave type and never changes a balance. Adds `outlook_notices` and
+`outlook_notice_links` (migration 000027).
+
+| Status | Meaning |
+|---|---|
+| Needs clarification | No request or approved record covers the day |
+| Clarification requested | A reviewer asked the officer to explain (one bell notification) |
+| Pending supervisor / Pending HR | A pending request covers the day |
+| Approved leave / Approved duty | An approved record covers the day |
+| Partly covered | Some working days are covered and some are not (My leave lists the open dates) |
+| Conflicting types | A holiday or leave notice covered by duty, or a duty notice covered by leave |
+| Clock-in during approved leave or duty | Both the punch and the approval are kept for review |
+| Officer: not leave or duty | The officer said they were working, with a short explanation |
+| … · source changed / removed in Outlook | The notice changed after a decision. Decisions stay until someone changes them |
+
+1. **Officer, My leave → Absences in Outlook.** Choose the reason (Leave, Official duty or Neither). For leave or
+   duty, **Use dates** fills the form. A notice crossing 31 December gives one button for each year, because a request
+   stays within one year. The request sent is linked to the notice. **Link existing request** links a pending or
+   approved request on the same dates. **Neither** asks for a short explanation. **Hide** affects only this list.
+   The manual form still works when Outlook is unavailable.
+2. **Supervisor or HR, Reports → Reconciliation:** Unresolved, Request pending, Approved leave or duty, Explained by
+   officer, Conflicts and changes. **Ask officer** sends one notification without the note. The officer's answer
+   is recorded and the reviewer is told. **Mark change reviewed** clears a source-changed flag. Reviewers cannot act
+   on their own absences. The CSV gains `outlook_reconciliation`, and the PDF a Reconciliation line, with status and
+   dates only. Notes stay on screen for the officer and scoped reviewers.
+3. **Today → Leave follow-up** lists officers with an open or conflicting status today.
+4. Test with a synthetic mailbox: a reply from 21 December 07:00 to 19 January 16:00. Request 21–31 December, then
+   1–19 January. Check both links, the partial status between the two, one balance reservation when a SIG Holiday
+   event covers the same dates, and no charge on 20 January.
 
 ### Scheduled Outlook automatic replies (1.1.17)
 
@@ -333,7 +370,7 @@ invitations and makes no calendar changes.
 
 1. Confirm Microsoft Graph application consent for calendar reads and that the application can
    access the designated test mailbox. Restrict mailbox access in Exchange. The staff list below
-   only limits SIG TIME's reader. Check that the test officer is active with a unique Entra object
+   only limits SIG TAMS's reader. Check that the test officer is active with a unique Entra object
    ID on their employee record or linked active account. An email address alone is insufficient.
 2. As `sigtrust`, add `ATTENDANCE_OUTLOOK_PILOT=TEST001,TEST002` to `uat.env`, replacing the
    examples with approved employee numbers, comma-separated with no spaces. Start with one or two
@@ -485,7 +522,7 @@ To turn it on:
 Tell staff before turning it on: their Windows sign-in times are then part of their attendance record.
 
 **People linked later (1.1.8).** Sign-ins are kept only for people already linked to their Microsoft
-account. When someone is linked later, by the Entra ID sync or when they first sign in to SIG TIME, the
+account. When someone is linked later, by the Entra ID sync or when they first sign in to SIG TAMS, the
 next run reads their sign-ins of the last 7 days (`ENTRA_SIGNIN_LOOKBACK_DAYS`) as well, so their earlier
 days fill in. The same happens when a record is linked to another account. To read everyone's sign-ins
 again, for example after changing `ENTRA_SIGNIN_NETWORKS`:
@@ -541,8 +578,8 @@ server.
 | Limit | Meaning |
 |---|---|
 | **Made-up data only** | The use of real staff data (names, photos, leave documents) needs approval first |
-| No email | `ATTENDANCE_MAIL_DRIVER=off`: people see their notifications in SIG TIME only. Email through Microsoft 365 needs internet access to Microsoft |
-| Wallet credentials cannot be revoked | SIG TIME checks at each clock-in that the person is still employed. Another verifier does not know |
+| No email | `ATTENDANCE_MAIL_DRIVER=off`: people see their notifications in SIG TAMS only. Email through Microsoft 365 needs internet access to Microsoft |
+| Wallet credentials cannot be revoked | SIG TAMS checks at each clock-in that the person is still employed. Another verifier does not know |
 | No second factor for local accounts | Use Microsoft sign-in for that (needs internet access to Microsoft) |
 | SQL Server Developer edition | Free for tests only. Production needs a licence or another edition |
 | No internet | Ubuntu and Docker get no security updates. Ask the server team for an internal update server |
@@ -588,7 +625,7 @@ server.
 | Use `10.250.220.0` to `10.250.239.255` for containers, the same as CRVS | The standard Docker addresses are in use on the office network. The range is reserved already for the CRVS server |
 | Use names with a dash (`sigtime-uat...`), not a dot | A certificate for `*.sig.gov.sb` covers one level of names only |
 | SQL Server memory 2 GB | The server has 8 GB |
-| HR officers issue credentials in SIG TIME; the issuer portal is only on the server | Each issue has a named person in the audit log |
+| HR officers issue credentials in SIG TAMS; the issuer portal is only on the server | Each issue has a named person in the audit log |
 | Separate database logins for each part, never `sa` or `postgres` | A fault in one part cannot change the data of another |
 
 ## 15. Container addresses
@@ -603,9 +640,9 @@ Each part has a fixed address (from package 1.1.1), so the addresses stay the sa
 | Part | Address |
 |---|---|
 | Gateway (ports 80 and 443 of the server) | `10.250.225.10` |
-| SIG TIME web app (`attendance-web`) | `10.250.225.20` |
-| SIG TIME API (`attendance-api`) | `10.250.225.21`, and `10.250.226.21` on the face network |
-| SIG TIME database, SQL Server (`attendance-db`) | `10.250.225.22` |
+| SIG TAMS web app (`attendance-web`) | `10.250.225.20` |
+| SIG TAMS API (`attendance-api`) | `10.250.225.21`, and `10.250.226.21` on the face network |
+| SIG TAMS database, SQL Server (`attendance-db`) | `10.250.225.22` |
 | Face check (`face-service`) | `10.250.226.23`. Its network has no way out of the server |
 | Issuer database, Postgres (`database`) | `10.250.225.30` |
 | Cache, Redis (`redis`) | `10.250.225.31` |
@@ -658,6 +695,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.18-update** | Outlook leave reconciliation: officers apply, link a request or explain from My leave; Reconciliation filter, clarification requests and change review in Reports; status in Today, PDF and CSV (section 9). Duplicate submissions are blocked per officer; the Outlook writer runs once per record. Adds `outlook_notices` and `outlook_notice_links`. Renamed **SIG TAMS** with the new logo (the address `sigtime-<DOMAIN>` stays). Summary report on its own page with From and To dates, and unaccounted hours (days). Daily reports up to 366 days | **Update for 1.1.17** |
 | **1.1.17-update** | Scheduled Outlook automatic replies in Today and Reports, estimated returns, daily review and exports (section 9). Uses `MailboxSettings.Read`. | **Update for 1.1.16** |
 | **1.1.16-update** | Outlook history, date and activity filters, daily PDF and CSV, audited confirmation by day (section 9). Adds `outlook_report_days`. | **Update for 1.1.15** |
 | **1.1.15-update** | Optional read-only Outlook pilot, scoped Today activities, My leave calendar and administrator sync controls (section 9). Disabled by default. No database migration. | **Update for 1.1.14** |

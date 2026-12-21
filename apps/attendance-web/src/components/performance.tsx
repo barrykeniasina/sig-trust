@@ -22,6 +22,9 @@ export interface Measures {
   worked_minutes: number;
   expected_minutes: number;
   worked_days_off: number;
+  /** Scheduled time not covered by work, leave or an accepted reason; and the same in working days. */
+  unaccounted_hours: number;
+  unaccounted_days: number;
   methods: Record<string, number>;
   attendance_rate: number | null;
   unexplained_rate: number | null;
@@ -172,4 +175,9 @@ export function usePeriod(initialFrom: string | null = null, initialTo: string |
     </>
   );
   return { from, to, picker };
+}
+
+/** "123.5 h (15.4 days)". */
+export function unaccounted(m: Pick<Measures, 'unaccounted_hours' | 'unaccounted_days'>) {
+  return `${m.unaccounted_hours.toFixed(1)} h (${m.unaccounted_days.toFixed(1)} days)`;
 }

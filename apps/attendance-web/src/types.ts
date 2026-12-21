@@ -17,7 +17,55 @@ export interface ReportActivity {
   can_review: boolean;
 }
 
+/** One Outlook notice covering a report day, with its leave reconciliation status. */
+export interface ReconciliationEntry {
+  notice_id: number;
+  kind: string;
+  label: string;
+  dates: string;
+  status: string;
+  status_label: string;
+  group: 'unresolved' | 'pending' | 'approved' | 'explained' | 'conflicting';
+  flags: string[];
+  clarification: { note: string | null; open: boolean } | null;
+  officer_note: string | null;
+  can_clarify: boolean;
+  can_acknowledge: boolean;
+}
+
+/** An officer's own Outlook notice in My leave. */
+export interface OutlookNotice {
+  id: number;
+  source: 'automatic_reply' | 'calendar';
+  kind: string;
+  label: string;
+  all_day: boolean;
+  start: string;
+  end: string;
+  start_date: string;
+  end_date: string;
+  dates: string;
+  status: string;
+  status_label: string;
+  group: ReconciliationEntry['group'];
+  working_days: number;
+  uncovered: string[];
+  flags: string[];
+  requests: number[];
+  classification: 'neither' | null;
+  officer_note: string | null;
+  clarification: { note: string | null; at: string; open: boolean } | null;
+}
+
+export const NOTICE_FLAGS: Record<string, string> = {
+  changed: 'The notice changed in Outlook after a decision. A reviewer checks it.',
+  removed: 'The notice was removed in Outlook after a decision. A reviewer checks it.',
+  partial_day: 'Part of one day only. Requests are for whole days: decide whether to include it.',
+  source_unavailable: 'Outlook could not be read recently. Existing decisions are kept.',
+};
+
 export interface DaySummary {
+  reconciliation?: ReconciliationEntry[];
   reply_unavailable?: boolean;
   outlook?: ReportActivity[] | null;
   date: string;

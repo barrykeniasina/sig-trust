@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, describeError } from '../api';
-import LeaveDatePicker from './LeaveDatePicker';
 import Notice from './Notice';
+import { StatusChip } from './OutlookNotices';
+import type { ReconciliationEntry } from '../types';
 
 const names = {
   automatic_reply: 'Out of office · Outlook automatic replies',
@@ -48,7 +49,7 @@ function Updated({ calendar }: { calendar: CalendarView }) {
     {calendar.updated ? 'Last sync ' + calendar.updated : 'Awaiting first sync'}</small>;
 }
 
-export function ActivityCell({ employee, calendar }: { employee: string; calendar?: CalendarView | null }) {
+export function ActivityCell({ employee, calendar, reconciliation }: { employee: string; calendar?: CalendarView | null; reconciliation?: ReconciliationEntry[] }) {
   if (!calendar) return <>—</>;
   return <div className="outlook-cell">
     {!calendar.stale && !calendar.reply_unavailable && !calendar.events.length && <div>No current activity</div>}
@@ -59,43 +60,9 @@ export function ActivityCell({ employee, calendar }: { employee: string; calenda
       {e.shared && <SharedTitle event={e} employee={employee} />}
     </div>)}
     {calendar.reply_unavailable && <small>Automatic replies unavailable</small>}
+    {reconciliation?.map(r => <div key={r.notice_id}><StatusChip group={r.group} label={r.status_label} /></div>)}
     <Updated calendar={calendar} />
   </div>;
-}
-
-export function LeaveSuggestions({ calendar, from, to, select, reload }: {
-  calendar: CalendarView; from: string; to: string; select: (from: string, to: string, kind?: Activity['kind']) => void; reload: () => void;
-}) {
-  const [error, setError] = useState('');
-  async function dismiss(event: Activity) {
-    setError('');
-    try {
-      await api('/me/calendar/dismiss', { method: 'POST', body: { key: event.key } });
-      reload();
-    } catch (e) { setError(describeError(e)); }
-  }
-  return <section className="card">
-    <h2>Dates from Outlook</h2>
-    <Updated calendar={calendar} />
-    <Notice kind="error">{error}</Notice>
-    <div className="leave-picker">
-      <LeaveDatePicker from={from} to={to} dates={calendar.events} select={select} />
-      <div>
-        {!!calendar.events.length && <p>Choose dates to preview a request below. Check the leave type and any existing requests before submitting. Hiding a suggestion only changes this list.</p>}
-        {!calendar.stale && !calendar.events.length && <p>No upcoming all-day suggestions.</p>}
-        {calendar.events.map(e => {
-          const start = e.start.slice(0, 10), end = e.end.slice(0, 10);
-          const selected = from === start && to === end;
-          return <div className="outlook-row" key={e.key}>
-            <strong>{names[e.kind]}</strong><span>{dates(e)}</span>
-            <button type="button" className={selected ? 'small' : 'small secondary'} aria-pressed={selected}
-              onClick={() => select(start, end, e.kind)}>{selected ? 'Dates selected' : 'Use dates'}</button>
-            <button type="button" className="link small" onClick={() => dismiss(e)}>Hide</button>
-          </div>;
-        })}
-      </div>
-    </div>
-  </section>;
 }
 
 interface Settings {

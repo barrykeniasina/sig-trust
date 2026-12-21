@@ -128,7 +128,7 @@ Delete `/var/tmp/sig-trust-uat-1.1.1-offline.tar` to free disk, but keep a copy 
 ## G. The apps (built on the laptop, with internet)
 
 **Kiosk tablet:** use `dist/SIG-Kiosk-0.2.0.apk` (no rebuild needed: the tablet gets the server address from the
-QR code). In SIG TIME as `admin`: Administration, Kiosk terminals, register a terminal, then scan its QR code on
+QR code). In SIG TAMS as `admin`: Administration, Kiosk terminals, register a terminal, then scan its QR code on
 the tablet. Needs the real certificate.
 
 **Wallet for phones** (build once, after the names are final):

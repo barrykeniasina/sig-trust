@@ -1,13 +1,15 @@
-import { LeaveSuggestions, type CalendarView } from '../components/Outlook';
+import type { CalendarView } from '../components/Outlook';
+import OutlookNotices from '../components/OutlookNotices';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
 import LeaveRequestsTable from '../components/LeaveRequestsTable';
-import { daysText, localToday, type LeaveBalance, type LeaveRequest, type LeaveType } from '../types';
+import { daysText, localToday, type LeaveBalance, type LeaveRequest, type LeaveType, type OutlookNotice } from '../types';
 
 interface MyLeaveData {
   employee: boolean;
   calendar?: CalendarView | null;
+  notices?: OutlookNotice[] | null;
   year: number;
   types: LeaveType[];
   balances: ({ type: LeaveType } & LeaveBalance)[];
@@ -21,6 +23,8 @@ export default function MyLeave() {
   const [preview, setPreview] = useState<{ days: number; available: number | null } | null>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  // The Outlook notice the form's dates came from, linked to the request when it is sent.
+  const [noticeId, setNoticeId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -56,15 +60,20 @@ export default function MyLeave() {
     setError('');
     setDone('');
     try {
-      const result = await api<{ status: string; days: number }>('/me/leave-requests', { method: 'POST', body: { ...form, leave_type_id: Number(form.leave_type_id) } });
+      const result = await api<{ status: string; days: number }>('/me/leave-requests', {
+        method: 'POST', body: { ...form, leave_type_id: Number(form.leave_type_id), ...(noticeId ? { notice_id: noticeId } : {}) },
+      });
       setDone(
         `Request sent for ${daysText(result.days)} working day${result.days === 1 ? '' : 's'}. ` +
           (result.status === 'pending_hr' ? 'It goes straight to HR (there is no supervisor account for your unit).' : 'Your supervisor decides first.'),
       );
       setForm({ ...form, reason: '' });
+      setNoticeId(null);
       load();
     } catch (e) {
       if (e instanceof ApiError && e.code === 'INSUFFICIENT_BALANCE') setError('Not enough leave left for those dates. Choose fewer days or another kind of leave.');
+      else if (e instanceof ApiError && e.code === 'LEAVE_OVERLAP') setError('You already have leave or a request on some of these dates. Link that request to the Outlook absence instead, or change the dates.');
+      else if (e instanceof ApiError && e.code === 'OUTSIDE_NOTICE_DATES') setError('These dates are outside the Outlook absence. Unlink the absence to request other dates.');
       else setError(describeError(e));
     }
   }
@@ -127,17 +136,26 @@ export default function MyLeave() {
         ))}
       </div>
 
-      {data?.calendar && <LeaveSuggestions calendar={data.calendar} from={form.start_date} to={form.end_date}
-        reload={load} select={(start, end, kind) => {
+      {data?.calendar && data.notices && <OutlookNotices calendar={data.calendar} notices={data.notices} requests={data.requests}
+        from={form.start_date} to={form.end_date}
+        reload={message => { setError(''); setDone(message); load(); }}
+        select={(start, end) => setForm(f => ({ ...f, start_date: start, end_date: end }))}
+        use={(start, end, notice, reason) => {
           setYear(Number(start.slice(0, 4)));
-          const code = kind === 'remote' ? 'remote' : kind && ['duty', 'travel', 'training'].includes(kind)
-            ? 'official_duty' : kind === 'holiday' ? 'annual' : '';
-          const match = data.types.find(t => t.code === code);
+          setNoticeId(notice);
+          // The officer chose the reason. Keep a matching type already chosen, else the usual one.
+          const current = data.types.find(t => String(t.id) === form.leave_type_id);
+          const kind = reason === 'duty' ? 'duty' : 'leave';
+          const match = current?.kind === kind ? current
+            : data.types.find(t => t.code === (reason === 'duty' ? 'official_duty' : 'annual')) ?? data.types.find(t => t.kind === kind);
           setForm(f => ({ ...f, start_date: start, end_date: end, leave_type_id: match ? String(match.id) : f.leave_type_id }));
+          document.getElementById('leave-form')?.scrollIntoView({ behavior: 'smooth' });
         }} />}
 
-      <form className="card form-grid" onSubmit={submit}>
+      <form id="leave-form" className="card form-grid" onSubmit={submit}>
         <h2>Request leave</h2>
+        {noticeId && <p className="wide hint">From the Outlook absence {data?.notices?.find(n => n.id === noticeId)?.dates ?? ''}. The request is linked to it.
+          {' '}<button type="button" className="link small" onClick={() => setNoticeId(null)}>Unlink</button></p>}
         <label>
           Kind of leave
           <select value={form.leave_type_id} onChange={(e) => setForm({ ...form, leave_type_id: e.target.value })} required>

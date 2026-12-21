@@ -9,6 +9,8 @@ use App\Models\LeaveRecord;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Services\Leave\LeaveService;
+use App\Services\Microsoft\CalendarPilot;
+use App\Services\Microsoft\OutlookNotices;
 use App\Services\Organisation\OrgStructure;
 use App\Support\Audit;
 use Illuminate\Http\Request;
@@ -33,12 +35,14 @@ class LeaveController extends Controller
             return ['employee' => false, 'year' => $year, 'types' => [], 'balances' => [], 'requests' => []];
         }
         $balances = $this->leave->balances([(string) $user->employee_id], $year)[(string) $user->employee_id] ?? [];
+        $pilot = config('attendance.calendar.pilot') ? app(CalendarPilot::class) : null;
+        $now = now(config('attendance.timezone'));
+        $calendar = $pilot?->suggestions((string) $user->employee_id, $now);
 
         return [
             'employee' => true,
-            'calendar' => config('attendance.calendar.pilot')
-                ? app(\App\Services\Microsoft\CalendarPilot::class)->suggestions((string) $user->employee_id, now(config('attendance.timezone')))
-                : null,
+            'calendar' => $calendar,
+            'notices' => $calendar ? OutlookNotices::forOfficer((string) $user->employee_id, $now) : null,
             'year' => $year,
             'types' => $types->map->toPublic(),
             'balances' => $types->filter(fn ($t) => isset($balances[$t->id]))->values()
@@ -78,8 +82,18 @@ class LeaveController extends Controller
         if (! $employee) {
             return response()->json(['error' => 'NO_EMPLOYEE_RECORD'], 403);
         }
-        $data = $this->validateDates($request) + $request->validate(['reason' => 'nullable|string|max:1000']);
-        $result = $this->leave->submit($user, $employee, LeaveType::find($data['leave_type_id']), $data['start_date'], $data['end_date'], $data['reason'] ?? null);
+        $data = $this->validateDates($request) + $request->validate(['reason' => 'nullable|string|max:1000',
+            'notice_id' => 'nullable|integer|min:1']);
+        $notice = $data['notice_id'] ?? null;
+        if ($notice) {
+            // From an Outlook notice: the officer's own, and the dates must touch it.
+            abort_unless(app(CalendarPilot::class)->enabled(), 409);
+            if (! OutlookNotices::overlaps(OutlookNotices::ownNotice($user, $notice), $data['start_date'], $data['end_date'])) {
+                return response()->json(['error' => 'OUTSIDE_NOTICE_DATES'], 422);
+            }
+        }
+        $result = $this->leave->submit($user, $employee, LeaveType::find($data['leave_type_id']), $data['start_date'], $data['end_date'], $data['reason'] ?? null,
+            $notice ? fn (LeaveRequest $created) => OutlookNotices::linkSubmitted($user, $notice, $created) : null);
         if (is_array($result)) {
             return $this->refused($result);
         }

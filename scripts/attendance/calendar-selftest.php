@@ -51,7 +51,7 @@ foreach (['private', 'personal', 'confidential', null] as $level) {
     check('generic availability for '.($level ?? 'missing sensitivity'), $hidden['kind'] === 'busy' && ! $hidden['share']);
 }
 foreach ([['isCancelled' => true], ['showAs' => 'free'], ['responseStatus' => ['response' => 'declined']],
-          ['categories' => ['SIG TIME']], ['showAs' => 'tentative']] as $ignore) {
+          ['categories' => ['SIG TIME']], ['categories' => ['SIG TAMS']], ['showAs' => 'tentative']] as $ignore) {
     check('ignored '.json_encode($ignore), $reader->classify($ignore + $holiday) === null);
 }
 check('invitation cannot mark holiday', $reader->classify(['isOrganizer' => false] + $holiday)['kind'] === 'away');

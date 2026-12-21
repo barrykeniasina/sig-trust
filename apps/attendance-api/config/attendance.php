@@ -1,6 +1,6 @@
 <?php
 
-// SIG TIME settings. Values come from the Compose environment
+// SIG TAMS settings. Values come from the Compose environment
 // (project .env); the defaults are for local development only.
 return [
     // Local time used for display and day boundaries. Events are stored in UTC.

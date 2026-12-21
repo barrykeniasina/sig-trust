@@ -131,6 +131,9 @@ export default function PersonPerformance({ path, own = false, from: firstFrom =
                 {t.no_clock_out} of {t.clock_out_days} days (without computer sign-ins)
               </small>
             </BandTile>
+            <BandTile label="Unaccounted hours" value={`${t.unaccounted_hours.toFixed(1)} h`}>
+              <small>({t.unaccounted_days.toFixed(1)} working days) · unexplained absent days, late arrivals and early departures</small>
+            </BandTile>
           </div>
 
           <h2>Day by day</h2>

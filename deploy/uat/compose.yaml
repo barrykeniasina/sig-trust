@@ -199,7 +199,7 @@ services:
     <<: *service
     image: sig-attendance-api:uat-${VERSION:?}
     environment:
-      APP_NAME: SIG TIME
+      APP_NAME: SIG TAMS
       APP_ENV: uat
       APP_DEBUG: "false"
       APP_KEY: ${ATTENDANCE_APP_KEY:?}

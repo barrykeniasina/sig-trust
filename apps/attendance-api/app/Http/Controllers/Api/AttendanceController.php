@@ -13,6 +13,7 @@ use App\Services\Attendance\PeriodSummaryService;
 use App\Services\Attendance\PersonPdf;
 use App\Services\Microsoft\CalendarHistory;
 use App\Services\Microsoft\CalendarPilot;
+use App\Services\Microsoft\OutlookNotices;
 use App\Support\Audit;
 use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
@@ -54,6 +55,9 @@ class AttendanceController extends Controller
             foreach ($rows as $index => $row) {
                 $rows[$index]['calendar'] = $pilot->view((string) $row['employee_id'], $now, false, $row['leave'] !== null ? $row['category'] : null);
             }
+            if ($pilot->enabled()) {
+                $rows = OutlookNotices::attach($rows, $pilot, $user, $now, null);
+            }
         }
 
         return ['as_of' => $now->format('Y-m-d H:i:s'), 'days' => $rows];
@@ -62,18 +66,21 @@ class AttendanceController extends Controller
     /** GET /reports/attendance: team (supervisor) or organisation (HR/admin/auditor) summary (ATT-09). */
     public function report(Request $request)
     {
+        @set_time_limit(180); // up to a year for a whole organisation
         [$from, $to] = $this->range($request);
         $filters = $request->validate([
             'department_id' => 'nullable|integer',
             'site_id' => 'nullable|integer',
             'employee_id' => 'nullable|string|max:50',
             'outlook' => ['nullable', Rule::in(array_merge(CalendarHistory::FILTERS, array_keys(CalendarHistory::LABELS)))],
+            'reconciliation' => ['nullable', Rule::in(OutlookNotices::FILTERS)],
         ]);
         $user = $request->user();
         $pilot = $user->may('leave_approval', 'update') ? app(CalendarPilot::class) : null;
         $calendar = $pilot?->enabled() ?? false;
         $filter = $filters['outlook'] ?? null;
-        abort_if($filter && ! $calendar, 403);
+        $reconcile = $filters['reconciliation'] ?? null;
+        abort_if(($filter || $reconcile) && ! $calendar, 403);
         $scope = $user->visibleEmployeeIds();
         if (! empty($filters['employee_id'])) {
             $scope = $scope === null || in_array($filters['employee_id'], $scope, true) ? [$filters['employee_id']] : [];
@@ -81,6 +88,7 @@ class AttendanceController extends Controller
         $rows = $this->summaries->summarise($scope, $from, $to, $filters['department_id'] ?? null, $filters['site_id'] ?? null);
         if ($calendar) {
             $rows = CalendarHistory::attach($rows, $pilot, $user, $from, $to, $filter);
+            $rows = OutlookNotices::attach($rows, $pilot, $user, now(config('attendance.timezone')), $reconcile);
         }
         Audit::record(Audit::actorFor($request->user()), 'report.viewed', null,
             ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'rows' => count($rows)]);
@@ -94,9 +102,16 @@ class AttendanceController extends Controller
         ];
     }
 
+    /** Rows in one daily PDF. Larger reports: the CSV, or narrower filters. */
+    public const PDF_MAX_ROWS = 3000;
+
     public function attendancePdf(Request $request)
     {
         $data = $this->report($request);
+        if (count($data['days']) > self::PDF_MAX_ROWS) {
+            return response('This report has '.number_format(count($data['days'])).' officer-days. A PDF holds at most '
+                .number_format(self::PDF_MAX_ROWS).'. Use Export CSV, or choose fewer days, a unit or an officer.', 422, ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
         Audit::record(Audit::actorFor($request->user()), 'report.exported', null,
             ['from' => $data['from'], 'to' => $data['to'], 'rows' => count($data['days']), 'format' => 'pdf']);
 
@@ -121,6 +136,7 @@ class AttendanceController extends Controller
             $columns = ['date', 'employee_id', 'name', 'department', 'status', 'first_in', 'last_out', 'worked_hours', 'scheduled_hours', 'shift', 'leave', 'absence_reason', 'holiday', 'flags', 'worked', 'scheduled'];
             if ($data['calendar']) {
                 $columns[] = 'outlook_activity_and_dates';
+                $columns[] = 'outlook_reconciliation';
             }
             fputcsv($out, $columns, escape: '');
             foreach ($data['days'] as $row) {
@@ -130,6 +146,7 @@ class AttendanceController extends Controller
                     self::hm($row['worked_minutes']), self::hm($row['scheduled_minutes'])];
                 if ($data['calendar']) {
                     $cells[] = CalendarHistory::text($row);
+                    $cells[] = OutlookNotices::text($row);
                 }
                 // Neutralise spreadsheet formulas in text cells.
                 fputcsv($out, array_map(fn ($c) => is_string($c) && preg_match('/^[=+\-@\t\r]/', $c) ? "'".$c : $c, $cells), escape: '');
@@ -182,7 +199,7 @@ class AttendanceController extends Controller
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 for Excel
             $head = $perPerson ? ['Employee number', 'Name', 'Unit'] : ['Unit', 'Staff'];
-            fputcsv($out, array_merge($head, ['Period', 'Overall band', 'Days due', 'Attended', 'Leave and duty', 'Explained absence', 'Unexplained absence',
+            fputcsv($out, array_merge($head, ['Period', 'Overall band', 'Days due', 'Attended', 'Leave and duty', 'Explained absence', 'Unexplained absence', 'Unaccounted hours', 'Unaccounted (working days)',
                 'Attendance rate %', 'Late arrivals', 'Late without a reason', 'Late % (without a reason)', 'Average minutes late', 'Early departures',
                 'Days without a clock-out', 'No clock-out %', 'Hours worked', 'Hours expected', 'Hours %', 'Days left out of hours (no leaving time)', 'Usual first IN', 'Usual last OUT',
                 'Kiosk card days', 'Wallet days', 'Computer sign-in days', 'Web days', 'Manual or correction days', 'Concerns']), escape: '');
@@ -190,6 +207,7 @@ class AttendanceController extends Controller
                 $who = $perPerson ? [$r['employee_id'], $r['name'], $r['unit']] : [$r['unit'], $r['staff']];
                 fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'".$v : $v, array_merge($who, [
                     $summary['label'], $r['band'] ? ucfirst($r['band']) : 'Not enough days', $r['due'], $r['attended'], $r['leave'], $r['explained'], $r['unexplained'],
+                    number_format((float) $r['unaccounted_hours'], 2, '.', ''), number_format((float) $r['unaccounted_days'], 1, '.', ''),
                     $pct($r['attendance_rate']), $r['late'], $r['late_unexplained'], $pct($r['late_unexplained_rate']), $r['average_late_minutes'] ?? '', $r['early_departure'],
                     $r['no_clock_out'], $pct($r['no_clock_out_rate']), self::hours($r['worked_minutes']), self::hours($r['expected_minutes']), $pct($r['hours_rate']), $r['hours_left_out'],
                     $r['usual_in'] ?? '', $r['usual_out'] ?? '', $r['methods']['card'], $r['methods']['wallet'], $r['methods']['computer'], $r['methods']['web'], $r['methods']['manual'],

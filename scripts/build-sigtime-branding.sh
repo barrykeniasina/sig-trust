@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rebuild the SIG TIME images (attendance web, Director / PS PDF, kiosk tablet app) from
-# sigtimelogo.png at the repository root. Then rebuild attendance-web and attendance-api.
+# Rebuild the SIG TAMS images (attendance web, Director / PS PDF, kiosk tablet app) from
+# sigtamslogo.png at the repository root. Then rebuild attendance-web and attendance-api.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 docker run --rm -v "$root:/repo" python:3.12-slim \

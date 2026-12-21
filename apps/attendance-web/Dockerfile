@@ -1,4 +1,4 @@
-# SIG TIME web app: static React build served by nginx under /attendance/.
+# SIG TAMS web app: static React build served by nginx under /attendance/.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

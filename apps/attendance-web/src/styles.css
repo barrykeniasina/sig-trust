@@ -1,5 +1,5 @@
 /*
- * SIG TIME — the SIG AMIS "Executive Slate & Ledger" look (ported from
+ * SIG TAMS — the SIG AMIS "Executive Slate & Ledger" look (ported from
  * SIG-AMIS sig-amis-portal/public/theme/css/apex-ui.css), recoloured to Solomon Islands green:
  * slate surfaces, a green top navigation bar, green brand with a flag-yellow accent, DM Sans text and Plus Jakarta Sans headings, on Bootstrap 5.
  * Use the --ax-* tokens for new styles instead of hard-coded colours.
@@ -681,3 +681,18 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .report-outlook .confirmed { border-color: var(--ax-brand); }
 .report-outlook small { display: block; }
 .report-outlook button { margin-top: .35rem; }
+
+/* Outlook reconciliation (1.1.18) */
+.chip { display: inline-block; border-radius: 999px; padding: .1rem .55rem; font-size: .8rem; font-weight: 600; background: var(--ax-surface-2, #eef2f5); }
+.reconcile-unresolved { background: #fff4d6; color: #7a5400; }
+.reconcile-pending { background: #e5f0fb; color: #1f5f8b; }
+.reconcile-approved { background: #e3f4ea; color: #1d6b3a; }
+.reconcile-explained { background: #eef2f5; color: #3f4b57; }
+.reconcile-conflicting { background: #fde7e7; color: #9b1c1c; }
+.report-outlook .reconcile { border-color: var(--ax-border); }
+.notice-row { display: grid; gap: .35rem; padding: .8rem 0; border-top: 1px solid var(--ax-border); }
+.notice-head { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.notice-head strong { color: var(--ax-info-strong); }
+.notice-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
+.notice-row .callout { border-left: 3px solid var(--ax-pending); padding-left: .6rem; }
+.text-warn { color: #7a5400; }

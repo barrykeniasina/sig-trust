@@ -55,12 +55,36 @@ including unit schedules, individual assignments and public holidays. They are
 estimates only. A same-day reply or no suitable workday yields no estimate.
 See the [UAT checks](../deploy/uat/SIG-TRUST-UAT.md#scheduled-outlook-automatic-replies-1117).
 
+## Leave reconciliation (1.1.18)
+
+After each complete read, scheduled automatic replies and eligible all-day events become *notices* in
+`outlook_notices`. A notice stores the employee, SHA-256 digests of the mailbox, the series (event id, or the
+reply schedule) and the occurrence (kind and times), and local start and end times. It also stores the officer's
+answer and a reviewer's clarification request and change review. `outlook_notice_links` links a notice to one or more
+leave requests. Raw Graph identifiers, subjects and reply text are never stored.
+
+- A changed event keeps its notice and links. If the notice had a decision (a link, an answer or a clarification
+  request), it is flagged *source changed* until a reviewer marks it reviewed. An undecided notice is refreshed.
+- An event missing from a complete read is *removed*. If the notice had a decision it is flagged, otherwise
+  hidden. A failed read changes nothing. A finished reply schedule stays as it was. Graph only shows the current
+  reply, so a new schedule overlapping the previous one counts as the same absence.
+- Status is never stored. It is worked out per working day from approved records and pending requests, so it
+  follows each decision and cancellation at once. Reasons are never inferred: an automatic reply or Out of office
+  is compatible with any request type, a holiday or leave notice with leave, and a duty, training, travel or remote
+  notice with duty.
+- Endpoints: `POST /me/outlook-notices/{id}/link|classify|dismiss` (the officer's own notices) and
+  `POST /people/{employee}/outlook-notices/{id}/clarify|reviewed` (scoped reviewers, never their own).
+  `POST /me/leave-requests` accepts `notice_id`. The request dates must touch the notice. Submissions lock the
+  employee row, so repeated clicks cannot create two requests.
+- The writer below runs once per leave record at a time (a cache lock), and deletes only the event it created
+  and recorded. Keep it off during the pilot.
+
 ## Approved leave in Outlook calendars (Microsoft 365)
 
-When leave is approved (a request approved by HR, or leave HR records directly), SIG TIME
+When leave is approved (a request approved by HR, or leave HR records directly), SIG TAMS
 adds an all-day event to the person's own Outlook calendar:
 
-- subject "Annual leave (SIG TIME)" (the leave type name), category "SIG TIME";
+- subject "Annual leave (SIG TAMS)" (the leave type name), category "SIG TAMS";
 - shown as **Out of office**, marked **private**, no reminder, no meeting request;
 - covering the leave days in Solomon Islands time (Central Pacific Standard Time).
 
@@ -91,10 +115,10 @@ It uses the same app identity as email notifications (`docs/email-notifications.
    ```powershell
    Connect-ExchangeOnline
    # once per app (skip if done for email):
-   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "SIG TIME"
-   # the mailboxes SIG TIME may write to, e.g. a mail-enabled security group of pilot staff:
-   New-ManagementScope -Name "SIG TIME calendars" -RecipientRestrictionFilter "MemberOfGroup -eq '<group distinguished name>'"
-   New-ManagementRoleAssignment -App <client-id> -Role "Application Calendars.ReadWrite" -CustomResourceScope "SIG TIME calendars"
+   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "SIG TAMS"
+   # the mailboxes SIG TAMS may write to, e.g. a mail-enabled security group of pilot staff:
+   New-ManagementScope -Name "SIG TAMS calendars" -RecipientRestrictionFilter "MemberOfGroup -eq '<group distinguished name>'"
+   New-ManagementRoleAssignment -App <client-id> -Role "Application Calendars.ReadWrite" -CustomResourceScope "SIG TAMS calendars"
    ```
 
    Then remove the tenant-wide Calendars.ReadWrite consent from the app registration, so only

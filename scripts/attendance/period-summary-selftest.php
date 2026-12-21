@@ -126,6 +126,10 @@ try {
     check('band counts: 1 good, 1 concern, 1 not enough', $s['band_counts'] === ['good' => 1, 'watch' => 0, 'concern' => 1, 'not_enough' => 1], json_encode($s['band_counts']));
     check('watch list: Ben only', collect($s['watch'])->pluck('employee_id')->all() === ['SIG-PSR-B'], json_encode(collect($s['watch'])->pluck('employee_id')));
     check('Concern first in the people list', $s['people'][0]['employee_id'] === 'SIG-PSR-B', $s['people'][0]['employee_id']);
+    check('unaccounted: Ben 40 h (5 days); Alice and Cara none', (float) $B['unaccounted_hours'] === 40.0 && (float) $B['unaccounted_days'] === 5.0
+        && (float) $A['unaccounted_hours'] === 0.0 && (float) $C['unaccounted_hours'] === 0.0, json_encode([$A['unaccounted_hours'], $B['unaccounted_hours'], $B['unaccounted_days'], $C['unaccounted_hours']]));
+    check('unaccounted totals: 40 h, 5 days of 8 hours', (float) $s['totals']['unaccounted_hours'] === 40.0 && (float) $s['totals']['unaccounted_days'] === 5.0,
+        json_encode([$s['totals']['unaccounted_hours'], $s['totals']['unaccounted_days']]));
     check('totals: 23 due, 18 attended, 5 unexplained', $s['totals']['due'] === 23 && $s['totals']['attended'] === 18 && $s['totals']['unexplained'] === 5, json_encode([$s['totals']['due'], $s['totals']['attended'], $s['totals']['unexplained']]));
     $methods = collect($s['methods'])->keyBy('method');
     check('method mix: 15 card, 3 manual', $methods['card']['days'] === 15 && $methods['wallet']['days'] === 0 && $methods['manual']['days'] === 3, json_encode($methods->pluck('days', 'method')));

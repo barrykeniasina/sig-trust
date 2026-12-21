@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Microsoft Graph as the SIG TIME app itself (client credentials), for email and Outlook
+ * Microsoft Graph as the SIG TAMS app itself (client credentials), for email and Outlook
  * calendars. Uses the attendance.mail app settings (which default to the Entra ID app).
  */
 class GraphApp

@@ -1,4 +1,4 @@
-# SIG TIME: API (FastCGI to Laravel) and web app.
+# SIG TAMS: API (FastCGI to Laravel) and web app.
 location = / { return 302 /attendance/; }
 location = /attendance { return 301 /attendance/; }
 location /attendance/api/ {

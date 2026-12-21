@@ -242,8 +242,8 @@ status() {
   load_settings
   local fails=0 c name host path want code
   step 'Addresses'
-  for c in "SIG TIME web app|$ATTENDANCE_HOST|/attendance/|200" "SIG TIME API|$ATTENDANCE_HOST|/attendance/api/healthz|200" \
-           "SIG TIME database|$ATTENDANCE_HOST|/attendance/api/v1/registrations/departments|200" \
+  for c in "SIG TAMS web app|$ATTENDANCE_HOST|/attendance/|200" "SIG TAMS API|$ATTENDANCE_HOST|/attendance/api/healthz|200" \
+           "SIG TAMS database|$ATTENDANCE_HOST|/attendance/api/v1/registrations/departments|200" \
            "Issuer information|$ISSUER_HOST|/.well-known/openid-credential-issuer|200" "Issuer keys|$ISSUER_HOST|/v1/certify/.well-known/jwks.json|200" \
            "Wallet settings|$ISSUER_HOST|/v1/mimoto/allProperties|200" "Card logo|$ISSUER_HOST|/branding/sig-trust-logo.png|200" \
            "Verifier page|$VERIFY_HOST|/|200" "Verifier DID|$VERIFY_HOST|/v1/verify/did.json|200"; do
@@ -273,7 +273,7 @@ status() {
 }
 users() {
   load_settings
-  echo "SIG TIME, https://$ATTENDANCE_HOST (first passwords: they do not follow later changes)"
+  echo "SIG TAMS, https://$ATTENDANCE_HOST (first passwords: they do not follow later changes)"
   echo "  admin        $ATTENDANCE_ADMIN_PASSWORD"
   [[ ${TEST_ACCOUNTS:-yes} != yes ]] || echo "  officer1, supervisor1, hr1, auditor1    $TEST_ACCOUNTS_PASSWORD"
   echo "Issuer portal, only on this server: https://localhost:${ADMIN_PORT:-9443}/issuer/"

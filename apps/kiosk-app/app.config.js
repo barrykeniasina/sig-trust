@@ -6,7 +6,7 @@ const allowHttp = process.env.KIOSK_ALLOW_HTTP === '1';
 
 module.exports = {
   expo: {
-    name: 'SIG TIME Kiosk',
+    name: 'SIG TAMS Kiosk',
     slug: 'sig-kiosk',
     version: '0.2.0',
     orientation: 'landscape',

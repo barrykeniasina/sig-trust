@@ -1,4 +1,3 @@
-import { ENV_NAME } from '../environment';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeError, messageFor } from '../api';
@@ -45,9 +44,8 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
   return (
     <div className="login">
       <div className="card login-card">
-        <img src={LOGO_URL} alt="SIG TIME" className="login-logo" />
-        <h1>Sign in to SIG TIME</h1>
-        <p className="muted">{ENV_NAME} environment. Synthetic records only.</p>
+        <img src={LOGO_URL} alt="SIG TAMS" className="login-logo" />
+        <h1>Sign in</h1>
         <Notice kind="error">{error}</Notice>
         {options.entra && (
           <>

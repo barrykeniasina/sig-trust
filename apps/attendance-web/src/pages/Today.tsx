@@ -129,6 +129,7 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
     ['Busy', d => !!d.calendar?.events.some(e => e.kind === 'busy'), 'info'],
     ['Duty / training / travel', d => !!d.calendar?.events.some(e => ['duty', 'training', 'travel'].includes(e.kind)), 'info'],
     ['Working elsewhere', d => !!d.calendar?.events.some(e => ['elsewhere', 'remote'].includes(e.kind)), 'info'],
+    ['Leave follow-up', d => !!d.reconciliation?.some(r => r.group === 'unresolved' || r.group === 'conflicting'), 'warn'],
   ];
   const filter = [...cards, ...(calendars.length ? outlookCards : [])].find(([label]) => label === selected);
   const rows = group === undefined ? days : groups.get(group)?.rows ?? [];
@@ -160,7 +161,7 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
         <h2>Outlook now</h2>
         <p className="hint">Current activities for {calendars.length} selected officers · {calendars.filter(d => d.calendar?.stale).length} unavailable.
           Out of office includes scheduled automatic replies. Return dates are estimates based on work schedules.
-          Reported activities may overlap and do not change attendance or approve leave.</p>
+          Reported activities may overlap and do not change attendance or approve leave. Leave follow-up lists absences with no request yet, conflicts and changes.</p>
         <div className="tiles">
           {outlookCards.map(([label, matches, colour]) => (
             <button key={label} className={'tile tile-button tile-' + colour} aria-pressed={selected === label}
@@ -190,7 +191,7 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
               {d.computer && <div>Computer sign-ins · {d.computer.first} – {d.computer.last}</div>}
             </details></td>
             <td>{labels[d.category]}</td><td>{d.first_in ?? '—'}</td><td>{d.last_out ?? '—'}</td>
-            {!!calendars.length && <td><ActivityCell key={snapshot.as_of} employee={d.employee_id} calendar={d.calendar} /></td>}
+            {!!calendars.length && <td><ActivityCell key={snapshot.as_of} employee={d.employee_id} calendar={d.calendar} reconciliation={d.reconciliation} /></td>}
             <td>{d.flags.map(f => <span key={f} className={'flag flag-' + f}>{FLAG_LABELS[f] ?? f}</span>)}</td>
           </tr>)}</tbody>
         </table></div>}

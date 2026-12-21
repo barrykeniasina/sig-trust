@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\Microsoft\CalendarHistory;
 use App\Services\Microsoft\CalendarPilot;
+use App\Services\Microsoft\OutlookNotices;
 use App\Support\Audit;
 use App\Support\Modules;
 use Illuminate\Http\Request;
@@ -45,6 +46,34 @@ final class CalendarController extends Controller
         $data = $request->validate(['date' => 'required|date_format:Y-m-d', 'key' => 'required|string|size:64',
             'confirm' => 'required|boolean']);
         CalendarHistory::review($request->user(), $pilot, $employeeId, $data['date'], $data['key'], (bool) $data['confirm']);
+
+        return response()->noContent();
+    }
+
+    /** POST /me/outlook-notices/{id}/{action}: the officer's own notices. */
+    public function notice(Request $request, int $id, string $action, CalendarPilot $pilot)
+    {
+        abort_unless($pilot->enabled(), 409);
+        $user = $request->user();
+        match ($action) {
+            'link' => OutlookNotices::link($user, $id, (int) $request->validate(['leave_request_id' => 'required|integer|min:1'])['leave_request_id']),
+            'classify' => OutlookNotices::classify($user, $id, $request->validate(['note' => 'nullable|string|min:3|max:500'])['note'] ?? null),
+            'dismiss' => OutlookNotices::dismiss($user, $id),
+        };
+
+        return response()->noContent();
+    }
+
+    /** POST /people/{employeeId}/outlook-notices/{id}/{clarify|reviewed}: scoped reviewers. */
+    public function reviewNotice(Request $request, string $employeeId, int $id, string $action, CalendarPilot $pilot)
+    {
+        abort_unless($pilot->enabled(), 409);
+        if ($action === 'clarify') {
+            $note = $request->validate(['note' => 'required|string|min:3|max:500'])['note'];
+            OutlookNotices::requestClarification($request->user(), $employeeId, $id, $note);
+        } else {
+            OutlookNotices::acknowledgeChange($request->user(), $employeeId, $id);
+        }
 
         return response()->noContent();
     }

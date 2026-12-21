@@ -131,7 +131,7 @@ services:
     logging: *logging
     restart: unless-stopped
 
-  # --- Phase 2: SIG TIME (attendance) (loopback gateway only) -------------------------
+  # --- Phase 2: SIG TAMS (attendance) (loopback gateway only) -------------------------
   attendance-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -155,7 +155,7 @@ services:
     build: ../../apps/attendance-api
     image: sig-attendance-api:dev
     environment:
-      APP_NAME: SIG TIME
+      APP_NAME: SIG TAMS
       APP_ENV: local
       APP_DEBUG: "false"
       APP_KEY: ${ATTENDANCE_APP_KEY:?Run scripts/bootstrap.py}

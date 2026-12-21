@@ -30,7 +30,7 @@ use Illuminate\Support\Facades\DB;
  */
 class DailySummaryService
 {
-    public const MAX_DAYS = 62;
+    public const MAX_DAYS = 366; // a whole year, leap years included
 
     public function __construct(private readonly OrgStructure $org) {}
 

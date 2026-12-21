@@ -11,6 +11,7 @@ import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
 import Today from './pages/Today';
 import Reports from './pages/Reports';
+import SummaryReport from './pages/Summary';
 import PersonAttendance from './pages/PersonAttendance';
 import Corrections from './pages/Corrections';
 import Leave from './pages/Leave';
@@ -41,6 +42,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'self_service') && !!u.employee_id },
       { to: '/today', label: 'Today', icon: Clock, show: (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length) },
       { to: '/reports', label: 'Reports', icon: BarChart3, show: (u) => may(u, 'reports') },
+      { to: '/summary', label: 'Summary report', short: 'Summary', icon: BarChart3, show: (u) => may(u, 'reports') },
     ],
   },
   {
@@ -135,6 +137,7 @@ function Portal() {
           <Route path="/reports/person/:employeeId" element={<Guard show={(u) => may(u, 'performance')}><PersonAttendance /></Guard>} />
           <Route path="/today" element={<Guard show={showFor('/today')}><Today /></Guard>} />
           <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
+          <Route path="/summary" element={<Guard show={showFor('/summary')}><SummaryReport /></Guard>} />
           <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
           <Route path="/people" element={<Guard show={showFor('/people')}><People /></Guard>} />
@@ -155,7 +158,7 @@ function Portal() {
 }
 
 /**
- * The SIG TIME app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
+ * The SIG TAMS app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
  * a 64 px header with the breadcrumb and the user menu, the page, and a footer bar.
  * The sidebar folds to icons on wide screens and slides in on small ones.
  */
@@ -213,11 +216,11 @@ function Shell({
     <div className={`ax-shell${drawer ? ' is-drawer' : ''}`}>
       <header className="ax-topbar">
         <div className="ax-topbar-inner">
-          <Link to="/" className="ax-brand-link" title="SIG TIME">
+          <Link to="/" className="ax-brand-link" title="SIG TAMS">
             <span className="ax-brand-mark">
               <img src={LOGO_URL} alt="" />
             </span>
-            <span className="ax-brand-name">SIG TIME</span>
+            <span className="ax-brand-name">SIG TAMS</span>
           </Link>
 
           <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
@@ -326,7 +329,7 @@ function Shell({
       <div className="ax-subbar">
         <div className="ax-subbar-inner">
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
-            <Link to="/">SIG TIME</Link>
+            <Link to="/">SIG TAMS</Link>
             <ChevronRight size={13} aria-hidden />
             <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
           </nav>
@@ -340,7 +343,7 @@ function Shell({
       <main className="ax-main page">{children}</main>
       <footer className="ax-footer">
         <span className="ax-footer-group">
-          <strong>SIG TIME</strong>
+          <strong>SIG TAMS</strong>
           <span className="ax-footer-sep">·</span>
           <span>Solomon Islands Government</span>
         </span>

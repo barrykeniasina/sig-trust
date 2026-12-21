@@ -85,6 +85,11 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/settings/calendar/sync', [CalendarController::class, 'sync'])->middleware('throttle:calendar-sync');
         });
         Route::middleware('perm:self_service,read')->post('/me/calendar/dismiss', [CalendarController::class, 'dismiss']);
+        Route::middleware('perm:self_service,read')->post('/me/outlook-notices/{id}/{action}', [CalendarController::class, 'notice'])
+            ->whereNumber('id')->whereIn('action', ['link', 'classify', 'dismiss']);
+        Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope'])
+            ->post('/people/{employeeId}/outlook-notices/{id}/{action}', [CalendarController::class, 'reviewNotice'])
+            ->where('employeeId', '[A-Za-z0-9._-]{1,50}')->whereNumber('id')->whereIn('action', ['clarify', 'reviewed']);
         Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope', 'throttle:calendar-title'])
             ->post('/people/{employeeId}/calendar/title', [CalendarController::class, 'title'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
 

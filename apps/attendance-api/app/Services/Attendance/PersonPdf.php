@@ -46,8 +46,9 @@ final class PersonPdf
             ['Hours of expected', $pct($t['hours_rate']), 'hours', AttendanceController::hm($t['worked_minutes']).' of '.AttendanceController::hm($t['expected_minutes'])
                 .($t['hours_left_out'] ? '<br>'.$t['hours_left_out'].' days without a leaving time left out' : '')],
             ['No clock-out', $pct($t['no_clock_out_rate']), 'no_clock_out', $t['no_clock_out'].' of '.$t['clock_out_days'].' days'],
+            ['Unaccounted hours', number_format((float) $t['unaccounted_hours'], 1).' h', null, number_format((float) $t['unaccounted_days'], 1).' working days'],
         ] as [$label, $value, $key, $sub]) {
-            $tiles .= '<td class="tile" style="width:20%"><div class="tl">'.$e($label).'</div><div class="tv">'.$e($value).'</div><div>'.$band($t['bands'][$key]).'</div><div class="ts">'.$sub.'</div></td>';
+            $tiles .= '<td class="tile" style="width:16.6%"><div class="tl">'.$e($label).'</div><div class="tv">'.$e($value).'</div><div>'.($key ? $band($t['bands'][$key]) : '').'</div><div class="ts">'.$sub.'</div></td>';
         }
 
         // One row for each month: 31 squares.
@@ -89,7 +90,7 @@ final class PersonPdf
 </style></head><body>
 <div class="head">
   <div class="to">Attendance snapshot<br>Prepared by '.$e($s['prepared_by']).'<br>'.$e($s['generated_at']).'</div>
-  <img class="logo" src="'.SummaryPdf::logo().'" alt="SIG TIME"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TIME</div>
+  <img class="logo" src="'.SummaryPdf::logo().'" alt="SIG TAMS"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TAMS</div>
   <h1>'.$e($who['name']).' · '.$e($s['label']).'</h1>
   <div class="sub">'.$e($who['employee_id']).' · '.$e($who['unit'] ?? 'No unit').' · '.$e($range).'</div>
 </div>
@@ -107,7 +108,7 @@ final class PersonPdf
 <h2>Waiting for a decision now</h2>
 <div>Reasons: '.$w['reasons'].' · leave requests: '.$w['leave'].' · corrections: '.$w['corrections'].'</div>
 <div class="notes"><b>A prompt for a conversation, not a decision.</b> '.$t['attended'].' days attended of '.$t['due'].' due. '.SummaryPdf::definitions($s['bands']).'</div>
-<div class="foot">SIG TIME · Attendance snapshot · '.$e($who['name']).' · '.$e($s['label']).'</div>
+<div class="foot">SIG TAMS · Attendance snapshot · '.$e($who['name']).' · '.$e($s['label']).'</div>
 </body></html>';
     }
 }
