@@ -311,6 +311,10 @@ signins() {
   fi
   load_settings
   job_lock signins 8 || return 0
+  # An Outlook outage must not stop the existing Windows sign-in job.
+  if [[ -n ${ATTENDANCE_OUTLOOK_PILOT:-} ]]; then
+    dc exec -T attendance-api php artisan attendance:calendar-read < /dev/null || stamp 'Outlook read failed, see Administration'
+  fi
   if [[ -z ${ENTRA_CLIENT_SECRET:-} || -z ${ENTRA_SIGNIN_NETWORKS:-} ]]; then
     stamp 'signins skipped: ENTRA_CLIENT_SECRET or ENTRA_SIGNIN_NETWORKS is not set in uat.env'
     return 0

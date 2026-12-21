@@ -93,6 +93,7 @@ return [
     // driver: off (default) | graph. domains: only addresses on these domains are used as
     // Microsoft 365 mailboxes (comma-separated, e.g. "sig.gov.sb,mof.gov.sb"); empty = any.
     'calendar' => [
+        'pilot' => array_values(array_unique(array_filter(array_map('trim', explode(',', (string) env('ATTENDANCE_OUTLOOK_PILOT', ''))), 'strlen'))),
         'driver' => env('ATTENDANCE_CALENDAR_DRIVER') ?: 'off',
         'domains' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('ATTENDANCE_CALENDAR_DOMAINS', '')))))),
         // Windows time zone name Outlook uses for Solomon Islands time (UTC+11).

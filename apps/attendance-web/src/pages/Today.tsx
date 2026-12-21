@@ -1,3 +1,4 @@
+import { ActivityCell, type CalendarView } from '../components/Outlook';
 import { useEffect, useState } from 'react';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
@@ -7,7 +8,7 @@ const labels = {
   present: 'Present', leave: 'On leave', duty: 'Official duty', later: 'Not yet due',
   missing: 'No clock-in', explained: 'Explained absence', unscheduled: 'Unscheduled',
 };
-type Day = DaySummary & { category: keyof typeof labels; department_id: number | null; due: boolean; review: boolean };
+type Day = DaySummary & { calendar?: CalendarView | null; category: keyof typeof labels; department_id: number | null; due: boolean; review: boolean };
 type Snapshot = { days: Day[]; as_of: string };
 type Unit = Reference['departments'][number];
 
@@ -121,7 +122,15 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
     ['Needs review', d => d.review, 'warn'],
     ['Unscheduled', d => d.category === 'unscheduled', 'info'],
   ];
-  const filter = cards.find(([label]) => label === selected);
+  const calendars = error ? [] : days.filter(d => d.calendar);
+  const outlookCards: typeof cards = [
+    ['Holiday / leave reported', d => !!d.calendar?.events.some(e => ['holiday', 'leave'].includes(e.kind)), 'info'],
+    ['Out of office', d => !!d.calendar?.events.some(e => e.kind === 'away'), 'warn'],
+    ['Busy', d => !!d.calendar?.events.some(e => e.kind === 'busy'), 'info'],
+    ['Duty / training / travel', d => !!d.calendar?.events.some(e => ['duty', 'training', 'travel'].includes(e.kind)), 'info'],
+    ['Working elsewhere', d => !!d.calendar?.events.some(e => ['elsewhere', 'remote'].includes(e.kind)), 'info'],
+  ];
+  const filter = [...cards, ...(calendars.length ? outlookCards : [])].find(([label]) => label === selected);
   const rows = group === undefined ? days : groups.get(group)?.rows ?? [];
   const visible = filter ? rows.filter(filter[1]) : rows;
   function rate(list: Day[]) {
@@ -147,6 +156,19 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
         ))}
       </div>
       <p className="hint">Present means a clock-in or qualifying computer sign-in. Late and review flags can overlap. A missing clock-in alone does not establish absence.</p>
+      {!!calendars.length && <>
+        <h2>Outlook now</h2>
+        <p className="hint">Current activities for {calendars.length} selected officers · {calendars.filter(d => d.calendar?.stale).length} unavailable.
+          Reported activities may overlap and do not change attendance or approve leave.</p>
+        <div className="tiles">
+          {outlookCards.map(([label, matches, colour]) => (
+            <button key={label} className={'tile tile-button tile-' + colour} aria-pressed={selected === label}
+              onClick={() => { setSelected(selected === label ? '' : label); setGroup(undefined); }}>
+              <span>{label}</span><strong>{calendars.filter(matches).length}</strong>
+            </button>
+          ))}
+        </div>
+      </>}
       <h2>Divisions</h2>
       <div className="table-wrap"><table>
         <thead><tr><th>Division or unit</th><th>{site ? 'At site' : 'Scheduled'}</th><th>Present</th>{!site && <th>Attendance among those due</th>}</tr></thead>
@@ -156,17 +178,18 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
           {!site && <td>{rate(g.rows)}</td>}
         </tr>)}</tbody>
       </table></div>
-      <h2>{selected || groups.get(group ?? -1)?.name || 'All officers'} ({visible.length})</h2>
+      <h2>{filter?.[0] || groups.get(group ?? -1)?.name || 'All officers'} ({visible.length})</h2>
       {(selected || group !== undefined) && <button className="link" onClick={() => { setGroup(undefined); setSelected(''); }}>Show all officers</button>}
       {!visible.length ? <p className="empty">No officers match this view.</p> :
         <div className="table-wrap"><table>
-          <thead><tr><th>Officer</th><th>Status</th><th>First IN</th><th>Last OUT</th><th>Evidence and flags</th></tr></thead>
+          <thead><tr><th>Officer</th><th>Status</th><th>First IN</th><th>Last OUT</th>{!!calendars.length && <th>Outlook activity</th>}<th>Evidence and flags</th></tr></thead>
           <tbody>{visible.map(d => <tr key={d.employee_id}>
             <td><details><summary>{d.display_name}</summary>{d.employee_id} · {d.department} · {d.shift}
               {d.events.map(e => <div key={e.id}>{e.time} {e.type} · {e.source}</div>)}
               {d.computer && <div>Computer sign-ins · {d.computer.first} – {d.computer.last}</div>}
             </details></td>
             <td>{labels[d.category]}</td><td>{d.first_in ?? '—'}</td><td>{d.last_out ?? '—'}</td>
+            {!!calendars.length && <td><ActivityCell key={snapshot.as_of} employee={d.employee_id} calendar={d.calendar} /></td>}
             <td>{d.flags.map(f => <span key={f} className={'flag flag-' + f}>{FLAG_LABELS[f] ?? f}</span>)}</td>
           </tr>)}</tbody>
         </table></div>}

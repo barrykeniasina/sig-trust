@@ -277,6 +277,54 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
 
+### Outlook calendar pilot (1.1.15)
+
+**Off by default.** The reader uses the Entra application configured on this server.
+It is independent of `ATTENDANCE_CALENDAR_DRIVER`, which controls the existing approved-leave
+writer. Leave the writer off in a read-only pilot. Enabling the reader alone sends no Outlook
+invitations and makes no calendar changes.
+
+1. Confirm Microsoft Graph application consent for calendar reads and that the application can
+   access the designated test mailbox. Restrict mailbox access in Exchange. The staff list below
+   only limits SIG TIME's reader. Check that the test officer is active with a unique Entra object
+   ID on their employee record or linked active account. An email address alone is insufficient.
+2. As `sigtrust`, add `ATTENDANCE_OUTLOOK_PILOT=TEST001,TEST002` to `uat.env`, replacing the
+   examples with approved employee numbers, comma-separated with no spaces. Start with one or two
+   synthetic accounts. Run `./uat.sh start` during the agreed maintenance window. No secrets or
+   real staff numbers belong in source control.
+3. As Administrator, open **Kiosks & accounts → Outlook calendar pilot**. Choose 15, 30 or 60
+   minutes, enable reads and select **Sync now** for the test officer. Check the last attempt,
+   successful read and any errors. Verify the existing `./uat.sh signins` job runs every 15
+   minutes (section 9). Each invocation also checks for due calendar reads. There is no new cron
+   entry. To run just the reader from the application folder use
+   `docker exec sig-trust-uat-attendance-api-1 php artisan attendance:calendar-read`.
+4. To stop, select **Disable calendar reads**. Existing views clear on refresh. To remove the pilot,
+   clear `ATTENDANCE_OUTLOOK_PILOT` in `uat.env` and run `./uat.sh start`. A restart can clear
+   cached availability. Run **Sync now** or wait for the next scheduled read.
+
+**Test with a synthetic calendar.** Use the officer's primary Outlook calendar and normal
+sensitivity. Create an all-day event marked Out of office and assign the category `SIG Holiday`
+or `SIG Leave`. Use exact category names. An untagged Out of office entry stays generic.
+`SIG Official Duty`, `SIG Training`, `SIG Travel` and `SIG Remote Work` describe the officer's
+own work events. Free, tentative, declined and cancelled events are ignored. Private, personal
+and confidential activity appears only as Busy. For a meeting whose name may be shared,
+add `SIG Share Activity`. The title is checked live when a permitted reviewer selects **View activity**.
+Remove that category, then request the title again to check it is hidden.
+
+- **Today** shows active Outlook flags alongside the existing daily report for pilot officers in
+  scope. Reviewers need report access and leave approval update permission. Verify another team
+  cannot see the activity. A missing record still needs review. Outlook alone never excuses an
+  absence, deducts leave or changes hours. Check time ranges in Solomon Islands time.
+- **My leave** offers the officer upcoming all-day dates without overlapping pending or approved
+  leave. Pick a suggestion or select two dates on the calendar. Check the working-day preview,
+  adjust the form dates and confirm the calendar highlights move. Use separate requests for
+  different years. Hide only dismisses the suggestion locally. The normal Send request button
+  still submits for approval. Linking an officer-created event to later outbound writes is deferred.
+- The reader checks 7 days back through 90 days ahead. On failure or when data is over five
+  minutes past its interval, it hides old activity and shows the last successful read if known.
+  Check the account link, app consent, Exchange scope, connectivity and scheduled job before
+  retrying. Check that disabling reads leaves kiosk records and existing attendance totals intact.
+
 **Today (from 1.1.14).** Open Overview → Today with Reports read access and a team, organisation,
 acting or wider assignment. Choose a ministry or division, select a count or division name, then expand
 an officer's name for events. The page refreshes every minute while visible. Check the last update time if
@@ -563,6 +611,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.15-update** | Optional read-only Outlook pilot, scoped Today activities, My leave calendar and administrator sync controls (section 9). Disabled by default. No database migration. | **Update for 1.1.14** |
 | **1.1.14-update** | Today dashboard with scoped counts, division rates and event site activity (section 9). No database change. | **Update for 1.1.13** |
 | **1.1.13-update** | One person's attendance page and PDF, and "My summary" for each officer (section 9). Summary report: computer sign-ins and missing clock-outs no longer lower the hours or put staff in Concern; a day with only a rejected photo check counts as unexplained; bands need at least 10 days (was 5). `./uat.sh start` waits until SQL Server has opened its databases (before: "The attendance database was not made") | **Update for 1.1.12** |
 | **1.1.12-update** | Summary report (was "Summary for Director / PS"): month, quarter, year or chosen days, compared with the period before. Good / Watch / Concern bands, how days were recorded, units, staff by band and a watch list (new permission "Attendance performance"). PDF and CSV for Excel (section 9) | **Update for 1.1.11** |

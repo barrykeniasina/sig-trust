@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CardController;
+use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
@@ -76,6 +77,16 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/absence-reasons/{id}/decision', [AbsenceController::class, 'decide'])->whereNumber('id');
             Route::post('/absence-reasons/{id}/withdraw', [AbsenceController::class, 'withdraw'])->whereNumber('id');
         });
+
+        // Calendar pilot. Administration is restricted to the built-in system administrator.
+        Route::middleware('perm:users,update')->group(function () {
+            Route::get('/settings/calendar', [CalendarController::class, 'settings']);
+            Route::put('/settings/calendar', [CalendarController::class, 'settings']);
+            Route::post('/settings/calendar/sync', [CalendarController::class, 'sync'])->middleware('throttle:calendar-sync');
+        });
+        Route::middleware('perm:self_service,read')->post('/me/calendar/dismiss', [CalendarController::class, 'dismiss']);
+        Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope', 'throttle:calendar-title'])
+            ->post('/people/{employeeId}/calendar/title', [CalendarController::class, 'title'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
 
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {

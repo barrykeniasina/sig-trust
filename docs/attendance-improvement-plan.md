@@ -1,8 +1,8 @@
 # SIG Time attendance improvements and UAT release plan
 
-**Status — Proposed.** Start with a read-only dashboard for supervisors and HR. Follow it with official duty improvements. Release each independently so UAT can verify the figures before changing how staff submit records.
+**Status — A1 deployed to UAT in 1.1.14.** A2.1 is implemented for local verification. Live mailbox validation is pending. Start with staff holidays entered in Microsoft 365, then extend official duty and fieldwork.
 
-Use [RELEASE-STEPS.md](../deploy/uat/RELEASE-STEPS.md) for commands and [SIG-TRUST-UAT.md](../deploy/uat/SIG-TRUST-UAT.md) for operations. The repository's [VERSION](../deploy/uat/VERSION) reads `1.1.13` at planning time. Confirm the installed version before assigning any new number. The IDs below describe work, not package versions.
+Use [RELEASE-STEPS.md](../deploy/uat/RELEASE-STEPS.md) for commands and [SIG-TRUST-UAT.md](../deploy/uat/SIG-TRUST-UAT.md) for operations. The repository's [VERSION](../deploy/uat/VERSION) reads `1.1.15` for the A2.1 candidate. Confirm the installed version before assigning any new number. The IDs below describe work, not package versions.
 
 ## What to build on
 
@@ -26,11 +26,57 @@ Use [RELEASE-STEPS.md](../deploy/uat/RELEASE-STEPS.md) for commands and [SIG-TRU
 
 Add `scripts/attendance/today-selftest.php` covering the above plus holidays, overnight shifts, rejected photos and an empty team. Compare completed days against Reports. Check desktop and phone layouts, failed refresh and response time with a representative ministry.
 
-### A2 — Official duty and fieldwork
+### A2 — Outlook calendar availability, staff holidays and official duty
+
+**Goal.** An officer enters a personal holiday once in their own Microsoft 365 calendar. SIG Time picks it up for review. Officers who start in SIG Time can still select dates there and see approved leave in Outlook. Public holiday administration stays in Work schedules.
+
+#### A2.1 — Read-only Outlook pilot (1.1.15 candidate)
+
+**Today dashboard.** Add a Calendar column next to attendance. Show current status, local start and end, source and last successful sync. An officer may be both clocked in and busy. A meeting never creates a punch, excuses a missing record or proves participation. Show the inclusive date range for an all-day holiday and the time range for a meeting. Clear expired labels. Show unavailable or stale data when sync fails.
+
+| Outlook evidence | Display to an authorised supervisor |
+|---|---|
+| Explicit holiday category | Holiday reported · dates · awaiting confirmation |
+| Explicit leave category | Leave reported · dates · awaiting confirmation |
+| Approved SIG Time leave covering the same dates | On leave · approved · dates, once |
+| Out of office without a category | Out of office · dates or hours, with no inferred reason |
+| Busy meeting | Busy · hours, with an optional shared activity name |
+| Working elsewhere | Working elsewhere · hours |
+| Private, personal, confidential or unknown sensitivity | Availability and time only, no classification from the subject |
+| Free, cancelled or declined | No active flag |
+
+**Activity names.** Default to generic labels. Allow an officer to opt in per event using a category such as `SIG Share Activity`. Only show a subject for a normal-sensitivity work event in scope, for example “Budget workshop”. Fetch the subject only after eligibility checks, recheck category and sensitivity with the response, and never persist it in history, logs or exports. Hide titles on stale data and after permission changes. For overlapping events show one officer with the relevant time ranges. Keep approved leave authoritative and flag conflicting activity for review.
+
+1. **Recognise intent.** Agree a category such as `SIG Holiday` with pilot staff. An officer creates an all-day event, selects that category and sets Show as to Out of office. Ignore invitations organised by others and cancelled events. For untagged all-day Out of office, prompt only the officer to confirm holiday, duty or neither. Do not infer annual leave from a title, ordinary meeting or automatic email reply. Leave partial days for a later release.
+2. **Show the dates.** Display tagged entries in My Leave with source Outlook and status Awaiting confirmation. On Today, show authorised supervisors a separate “Reported holiday · unconfirmed” indicator for dates covering today. Share only generic availability for untagged entries. Keep existing attendance evidence, totals, absence rules and balances unchanged until approval. Never count a second person for an overlapping indicator.
+3. **Pick dates both ways.** Selecting a calendar range fills the form. Changing the form highlights the same dates. Show the inclusive dates, scheduled days and excluded days using the existing WorkCalendar. For a Monday–Friday holiday with Wednesday off, show five calendar days and four working days. An officer can dismiss a mistaken suggestion.
+
+**Pilot implementation.** Keep inbound sync disabled by default. Start with named test mailboxes and confirm the permitted Microsoft 365 calendar access with ICT. Require an unambiguous Entra object ID for [the calendar reader](../apps/attendance-api/app/Services/Microsoft/CalendarPilot.php). The existing outbound email fallback does not apply. Read the primary calendar every 15 minutes for the previous 7 and next 90 days, including today. Show the last successful refresh. Use [Microsoft Graph calendarView](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview?view=graph-rest-1.0) and [event fields](https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0). Follow all pages, handle recurring exceptions and convert the exclusive end to inclusive dates in Solomon Islands time.
+
+For the scheduled scan request only identifiers, dates, category, sensitivity, availability, response status, all-day, organiser status and cancellation metadata. Store the recognised classification and minimum linkage fields. Exclude subjects, descriptions, locations, attendee lists and attachments from storage, logs and notifications. Use a temporary cache keyed by employee and verified mailbox, with separate event occurrences. Ignore events already created by SIG Time. Retry safely and retain the previous snapshot marked stale on an incomplete read. Never infer cancellation from a failed scan or an event leaving the date window.
+
+#### A2.2 — Confirmation, approval and reconciliation (proposed 1.1.16)
+
+- Let the officer confirm dates, select a leave type and submit through [LeaveService](../apps/attendance-api/app/Services/Leave/LeaveService.php). Check pending and approved overlaps, available days, schedule and scope. Link matching requests instead of submitting twice. Apply existing pending reservations and final approval rules. Only approved leave changes attendance to On leave.
+- Preserve [existing outbound sync](outlook-calendar.md) for leave originating in SIG Time. For Outlook-origin requests, save the event link before approval creates the leave record. Suppress outbound creation and deletion for officer-owned events, including scheduled retries. Never overwrite a personal appointment. Record source and decisions in the audit trail.
+- Before submission, update the suggestion when dates change or withdraw it on confirmed cancellation. After submission, flag changes for the officer and reviewer. Approved leave remains in force until the authorised amendment or cancellation completes. Show discrepancies separately from approved totals.
+- If an employee is already on approved leave for those dates, show a single approved record. Preserve any clock-in for review. Keep manual submission available during an Outlook outage.
+
+#### A2.3 — Official duty and fieldwork (proposed 1.1.17)
+
+Offer a separate `SIG Official Duty` Outlook category and the same confirmation flow. For untagged events let officers choose duty instead of holiday. Defer group assignments, partial days and detailed duty exports to follow-up releases.
+
 
 - Extend My Leave and the existing reviewer form with duty category, location, purpose and optional travel reference. Use existing duty types where possible. Add nullable fields only where needed so older records still open.
 - Show approved duty separately from personal leave on Today, personal history and reports. Preserve the current treatment of duty in period statistics. Restrict purpose and documents to authorised reviewers.
 - Test submission, approval, rejection, cancellation, overlapping dates and an existing clock-in on a duty day. Verify unchanged leave balances and no duplicate attendance. Test historical records after upgrading. Defer partial-day rules until HR defines them.
+
+#### A2 release checks and decisions
+
+- **HR** should confirm whether supervisors can see an explicitly tagged holiday before submission and whether annual leave is the default suggestion. Proposed default requires an officer to confirm before submission and normal approval before any balance deduction.
+- **ICT** should confirm the pilot mailbox list, category names, calendar access, sync frequency and retention. Test whether staff already mark holidays Out of office before requiring a category. Verify actual calendar read access with a designated test mailbox independently of Entra sign-in access.
+- **Offline tests** should use synthetic Graph responses for one-day and multi-day leave, public holidays, shift days off, recurring exceptions, partial days, unknown mailboxes, repeat sync, duplicate outbound events, conflicts, cancellations, access denial and interrupted pagination. Test a shared meeting renamed or made private, declined invitations, expiry and overlapping events. Include role checks and route tests. Verify disabling the importer leaves normal leave processing intact.
+- **Connected UAT** should use two test officers in different teams and one supervisor. Check both directions, cross-team isolation, one calendar event per holiday, one approved deduction, cancellation and preservation of officer-owned events. Verify the integration can be switched off independently. Follow the release checklist below for each package.
 
 ### Remaining daily improvements
 
@@ -74,7 +120,7 @@ For tablet changes, record the app build separately, test the existing tablet ag
 
 ## Release checklist for every UAT package
 
-Follow the eight steps in [the release guide](../deploy/uat/RELEASE-STEPS.md). Use one small tested change per update where practical. If the server is confirmed at `1.1.13` and the numbers are unused, A1 could be `1.1.14` built from `1.1.13`. Build A2 from the version actually installed after A1, including any fixes.
+Follow the eight steps in [the release guide](../deploy/uat/RELEASE-STEPS.md). Use one small tested change per update where practical. Build A2 from the confirmed installed version, including any fixes. Release numbers above are provisional.
 
 1. **Prepare on WSL.** Check the running attendance API image on `sig-icttimeapp1` as `timetrack`. Choose an unused version, update `deploy/uat/VERSION` and document features in section 9 and the release in section 19 of the UAT manual. Add a `scripts/attendance/*-selftest.php` for each new function and update `routes-selftest.php` for every changed route. Prefer additive migrations and verify older records survive.
 2. **Check locally.** Run the web TypeScript check, Bash syntax check and Git review from step 2. Lint changed PHP files and exercise the changed screens with each affected role.

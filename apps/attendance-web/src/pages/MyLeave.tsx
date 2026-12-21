@@ -1,3 +1,4 @@
+import { LeaveSuggestions, type CalendarView } from '../components/Outlook';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
@@ -6,6 +7,7 @@ import { daysText, localToday, type LeaveBalance, type LeaveRequest, type LeaveT
 
 interface MyLeaveData {
   employee: boolean;
+  calendar?: CalendarView | null;
   year: number;
   types: LeaveType[];
   balances: ({ type: LeaveType } & LeaveBalance)[];
@@ -34,17 +36,20 @@ export default function MyLeave() {
     load();
   }, [load]);
 
+  const crossesYear = !!form.start_date && !!form.end_date && form.start_date.slice(0, 4) !== form.end_date.slice(0, 4);
+
   // Working days and balance for the dates chosen, before asking.
   useEffect(() => {
     setPreview(null);
-    if (!form.leave_type_id || !form.start_date || !form.end_date || form.end_date < form.start_date) return;
+    if (crossesYear || !form.leave_type_id || !form.start_date || !form.end_date || form.end_date < form.start_date) return;
+    let current = true;
     const handle = setTimeout(() => {
       api<{ days: number; available: number | null }>(`/leave/days?leave_type_id=${form.leave_type_id}&start_date=${form.start_date}&end_date=${form.end_date}`)
-        .then(setPreview)
+        .then(result => { if (current) setPreview(result); })
         .catch(() => undefined);
     }, 250);
-    return () => clearTimeout(handle);
-  }, [form.leave_type_id, form.start_date, form.end_date]);
+    return () => { current = false; clearTimeout(handle); };
+  }, [form.leave_type_id, form.start_date, form.end_date, crossesYear]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -85,6 +90,7 @@ export default function MyLeave() {
   }
 
   const chosen = data?.types.find((t) => String(t.id) === form.leave_type_id);
+  const span = preview ? 1 + (Date.parse(form.end_date) - Date.parse(form.start_date)) / 86400000 : 0;
   const over = preview && preview.available !== null && preview.days > preview.available;
 
   return (
@@ -121,6 +127,15 @@ export default function MyLeave() {
         ))}
       </div>
 
+      {data?.calendar && <LeaveSuggestions calendar={data.calendar} from={form.start_date} to={form.end_date}
+        reload={load} select={(start, end, kind) => {
+          setYear(Number(start.slice(0, 4)));
+          const code = kind === 'remote' ? 'remote' : kind && ['duty', 'travel', 'training'].includes(kind)
+            ? 'official_duty' : kind === 'holiday' ? 'annual' : '';
+          const match = data.types.find(t => t.code === code);
+          setForm(f => ({ ...f, start_date: start, end_date: end, leave_type_id: match ? String(match.id) : f.leave_type_id }));
+        }} />}
+
       <form className="card form-grid" onSubmit={submit}>
         <h2>Request leave</h2>
         <label>
@@ -145,8 +160,10 @@ export default function MyLeave() {
           Reason <small>(optional)</small>
           <textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={1000} rows={2} />
         </label>
-        {preview && (
+        {crossesYear && <p className="wide" role="alert">Choose dates in one calendar year. Submit a separate request for each year.</p>}
+        {preview && !crossesYear && (
           <p className={`wide hint${over ? ' text-danger' : ''}`}>
+            {data?.calendar && <>{span} calendar day{span === 1 ? '' : 's'} · {span - preview.days} excluded · </>}
             {preview.days === 0
               ? 'No working days in your schedule on those dates.'
               : `${daysText(preview.days)} working day${preview.days === 1 ? '' : 's'}` +
@@ -156,7 +173,7 @@ export default function MyLeave() {
           </p>
         )}
         <div className="wide">
-          <button type="submit" className="primary" disabled={!preview || preview.days === 0 || !!over}>
+          <button type="submit" className="primary" disabled={crossesYear || !preview || preview.days === 0 || !!over}>
             Send request
           </button>
         </div>

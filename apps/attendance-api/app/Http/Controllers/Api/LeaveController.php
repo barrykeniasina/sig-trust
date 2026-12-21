@@ -36,6 +36,9 @@ class LeaveController extends Controller
 
         return [
             'employee' => true,
+            'calendar' => config('attendance.calendar.pilot')
+                ? app(\App\Services\Microsoft\CalendarPilot::class)->suggestions((string) $user->employee_id, now(config('attendance.timezone')))
+                : null,
             'year' => $year,
             'types' => $types->map->toPublic(),
             'balances' => $types->filter(fn ($t) => isset($balances[$t->id]))->values()

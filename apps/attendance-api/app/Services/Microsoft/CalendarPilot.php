@@ -1,0 +1,238 @@
+<?php
+
+namespace App\Services\Microsoft;
+
+use App\Models\Employee;
+use App\Models\LeaveRecord;
+use App\Models\LeaveRequest;
+use App\Models\User;
+use App\Support\Audit;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/** An opt-in, read-only overlay. Nothing here writes attendance, leave or Outlook events. */
+final class CalendarPilot
+{
+    private const SETTING = 'outlook.pilot';
+    private array $options;
+
+    public function __construct(private readonly CalendarReader $reader)
+    {
+        $raw = DB::table('settings')->where('key', self::SETTING)->value('value');
+        $this->options = json_decode($raw ?? '{}', true) + ['enabled' => false, 'minutes' => 15, 'generation' => ''];
+    }
+
+    public function configure(bool $enabled, int $minutes, string $actor): void
+    {
+        abort_if($enabled && (! GraphApp::configured() || ! $this->ids()), 422);
+        $this->options = ['enabled' => $enabled, 'minutes' => $minutes,
+            'generation' => $enabled === $this->options['enabled'] ? $this->options['generation'] : Str::random(20)];
+        DB::table('settings')->updateOrInsert(['key' => self::SETTING], [
+            'value' => json_encode($this->options), 'updated_by' => $actor, 'updated_at' => now('UTC'),
+        ]);
+        Audit::record($actor, 'calendar.settings', null, compact('enabled', 'minutes'));
+    }
+
+    public function ids(): array
+    {
+        return config('attendance.calendar.pilot', []);
+    }
+
+    public function enabled(): bool
+    {
+        return $this->options['enabled'] && GraphApp::configured() && $this->ids();
+    }
+
+    /** No email guessing. Require one unambiguous directory identity. */
+    private function mailbox(string $id): ?string
+    {
+        $staff = Employee::notDeleted()->find($id);
+        if (! $staff?->isActive() || $staff->isHeld()) {
+            return null;
+        }
+        $links = User::where('employee_id', $id)->where('active', true)->pluck('entra_object_id')
+            ->push($staff->entra_object_id)->filter()->map(fn ($v) => strtolower($v))->unique();
+        $oid = $links->first();
+        if ($links->count() !== 1 || ! Str::isUuid($oid)
+            || Employee::where('entra_object_id', $oid)->where('employee_id', '<>', $id)->exists()
+            || User::where('entra_object_id', $oid)->where('active', true)->where('employee_id', '<>', $id)->exists()) {
+            return null;
+        }
+
+        return $oid;
+    }
+
+    private function key(string $id): string
+    {
+        return 'calendar:'.hash('sha256', $this->options['generation'].'|'.$id);
+    }
+
+    public function sync(string $id, bool $force = false): bool
+    {
+        if (! $this->enabled() || ! in_array($id, $this->ids(), true)) {
+            return false;
+        }
+        $key = $this->key($id);
+        $lock = Cache::lock($key.':lock', 300);
+        if (! $lock->get()) {
+            return false;
+        }
+        try {
+            $now = now(config('attendance.timezone'));
+            $previous = Cache::get($key, []);
+            $mailbox = $this->mailbox($id);
+            if (($previous['mailbox'] ?? null) !== $mailbox) {
+                $previous = [];
+            }
+            if (! $force && ($previous['attempt'] ?? 0) + $this->options['minutes'] * 60 - 30 > $now->timestamp) {
+                return true;
+            }
+            $state = ['attempt' => $now->timestamp, 'mailbox' => $mailbox, 'error' => null];
+            if (! $mailbox) {
+                $state['error'] = 'Check active staff and Entra link';
+            } else {
+                $own = LeaveRecord::where('employee_id', $id)->whereNotNull('outlook_event_id')->pluck('outlook_event_id')->all();
+                try {
+                    $state['events'] = $this->reader->read($mailbox, $now, $own);
+                    $state['success'] = $now->timestamp;
+                } catch (\Throwable $e) {
+                    // Never log an event, Graph response, access token or mailbox address.
+                    $state['error'] = match ($e->getCode()) {
+                        401, 403 => 'Calendar access denied', 404 => 'Mailbox unavailable',
+                        429 => 'Graph busy, retry next run', default => 'Calendar read failed',
+                    };
+                    $state['success'] = $previous['success'] ?? null;
+                    if (! in_array($e->getCode(), [401, 403, 404], true)) {
+                        $state['events'] = $previous['events'] ?? [];
+                    }
+                }
+            }
+            Cache::put($key, $state, 86400);
+
+            return ! $state['error'];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function time(?int $timestamp): ?string
+    {
+        return $timestamp ? Carbon::createFromTimestamp($timestamp, config('attendance.timezone'))->format('Y-m-d H:i') : null;
+    }
+
+    public function status(): array
+    {
+        $rows = [];
+        foreach ($this->ids() as $id) {
+            $state = Cache::get($this->key($id), []);
+            $rows[] = ['employee_id' => $id, 'attempt' => $this->time($state['attempt'] ?? null),
+                'success' => $this->time($state['success'] ?? null), 'error' => $state['error'] ?? null];
+        }
+
+        return ['enabled' => $this->options['enabled'], 'minutes' => $this->options['minutes'],
+            'ready' => GraphApp::configured() && (bool) $rows, 'staff' => $rows];
+    }
+
+    private function fresh(array $state, Carbon $now): bool
+    {
+        return ! empty($state['success']) && empty($state['error'])
+            && $state['success'] + ($this->options['minutes'] + 5) * 60 > $now->timestamp;
+    }
+
+    private function token(array $event): string
+    {
+        return hash('sha256', $event['id'].'|'.$event['start'].'|'.$event['end']);
+    }
+
+    /** Only suggest dates that can still be requested. The form validates overlaps again on submit. */
+    public function suggestions(string $id, Carbon $now): ?array
+    {
+        $view = $this->view($id, $now, true);
+        if (empty($view['events'])) {
+            return $view;
+        }
+        $ranges = LeaveRecord::current()->where('employee_id', $id)
+            ->select('start_date', 'end_date')->where('end_date', '>=', $now->toDateString())
+            ->unionAll(LeaveRequest::where('employee_id', $id)->whereIn('status', LeaveRequest::PENDING)
+                ->select('start_date', 'end_date')->where('end_date', '>=', $now->toDateString()))
+            ->get();
+        $view['events'] = array_values(array_filter($view['events'], fn ($event) => ! $ranges->contains(
+            fn ($range) => $range->start_date->toDateString() <= substr($event['end'], 0, 10)
+                && $range->end_date->toDateString() >= substr($event['start'], 0, 10)
+        )));
+
+        return $view;
+    }
+
+    /** Caller must first scope employees. Never return Graph identifiers. */
+    public function view(string $id, Carbon $now, bool $personal = false, ?string $approved = null): ?array
+    {
+        if (! $this->enabled() || ! in_array($id, $this->ids(), true)) {
+            return null;
+        }
+        $state = Cache::get($this->key($id), []);
+        $fresh = $this->fresh($state, $now) && ($state['mailbox'] ?? null) === $this->mailbox($id);
+        $result = ['updated' => $this->time($state['success'] ?? null), 'stale' => ! $fresh, 'events' => []];
+        if (! $fresh) {
+            return $result;
+        }
+        foreach ($state['events'] as $event) {
+            if ($event['end'] <= $now->timestamp || (! $personal && $event['start'] > $now->timestamp)) {
+                continue;
+            }
+            $kind = $event['kind'];
+            if ($personal && (! $event['all_day'] || ! in_array($kind, ['holiday', 'leave', 'away', 'duty', 'training', 'travel', 'remote'], true))) {
+                continue;
+            }
+            if (($approved === 'leave' && in_array($kind, ['holiday', 'leave'], true))
+                || ($approved === 'duty' && in_array($kind, ['duty', 'training', 'travel', 'remote'], true))) {
+                continue;
+            }
+            $token = $this->token($event);
+            if ($personal && Cache::has($this->key($id).':dismiss:'.$token)) {
+                continue;
+            }
+            $result['events'][] = [
+                'key' => $token, 'kind' => $kind, 'all_day' => $event['all_day'],
+                'start' => $this->time($event['start']),
+                'end' => $this->time($event['end'] - ($event['all_day'] ? 1 : 0)),
+                'shared' => ! $personal && $event['share'],
+                'conflict' => $approved !== null && $kind !== 'away',
+            ];
+        }
+        usort($result['events'], fn ($a, $b) => strcmp($a['start'], $b['start']));
+
+        return $result;
+    }
+
+    public function dismiss(string $id, string $token): void
+    {
+        $view = $this->view($id, now(config('attendance.timezone')), true);
+        abort_unless(in_array($token, array_column($view['events'] ?? [], 'key'), true), 404);
+        Cache::put($this->key($id).':dismiss:'.$token, true, 91 * 86400);
+    }
+
+    public function title(string $id, string $token): ?string
+    {
+        $now = now(config('attendance.timezone'));
+        $view = $this->view($id, $now);
+        $visible = collect($view['events'] ?? [])->firstWhere('key', $token);
+        if (! ($visible['shared'] ?? false)) {
+            return null;
+        }
+        $state = Cache::get($this->key($id));
+        foreach ($state['events'] ?? [] as $event) {
+            if ($this->token($event) === $token && $this->fresh($state, $now) && $state['mailbox'] === $this->mailbox($id)) {
+                try {
+                    return $this->reader->title($state['mailbox'], $event);
+                } catch (\Throwable) {
+                    return null;
+                }
+            }
+        }
+
+        return null;
+    }
+}

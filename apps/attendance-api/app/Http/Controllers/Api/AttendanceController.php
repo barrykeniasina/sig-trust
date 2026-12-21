@@ -46,6 +46,13 @@ class AttendanceController extends Controller
         $rows = $this->summaries->summarise($user->visibleEmployeeIds(), $now, $now,
             $filters['department_id'] ?? null, $filters['site_id'] ?? null, $now);
 
+        if (config('attendance.calendar.pilot') && $user->may('leave_approval', 'update')) {
+            $pilot = app(\App\Services\Microsoft\CalendarPilot::class);
+            foreach ($rows as $index => $row) {
+                $rows[$index]['calendar'] = $pilot->view((string) $row['employee_id'], $now, false, $row['leave'] !== null ? $row['category'] : null);
+            }
+        }
+
         return ['as_of' => $now->format('Y-m-d H:i:s'), 'days' => $rows];
     }
 

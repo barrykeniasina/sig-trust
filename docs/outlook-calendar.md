@@ -1,4 +1,28 @@
-# Approved leave in Outlook calendars (Microsoft 365)
+# Outlook calendars in SIG Time
+
+## Read-only availability pilot (1.1.15)
+
+See the [UAT pilot instructions](../deploy/uat/SIG-TRUST-UAT.md#outlook-calendar-pilot-1115)
+for the employee list, administrator switch, categories and connected acceptance checks.
+The reader uses [Graph calendarView](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview?view=graph-rest-1.0)
+and the existing Graph application identity. A signed-in user's delegated permission alone
+does not enable scheduled reads. Verify effective mailbox access with a test account.
+
+Only explicitly listed, active officers with a unique Entra link qualify. The scheduled
+read retrieves metadata only. A normal-sensitivity event with the officer's sharing category
+can reveal its title to a scoped approver on demand. The response is marked no-store.
+SIG Time does not save titles in its event cache, logs, reports or exported attendance.
+The dashboard hides titles on refresh, tab change or after 30 seconds.
+
+Availability uses the API cache, with a 24-hour entry lifetime and a shorter freshness check.
+A dismissed suggestion is keyed by a digest of the event and dates for up to 91 days.
+These are temporary entries and may disappear on container replacement.
+A failed scan cannot replace the last successful snapshot with partial data. Stale entries
+are withheld. A complete subsequent scan handles moved dates and cancellations. Private
+entries only report Busy. The existing outbound writer is separate. Keep it off for the
+pilot to avoid a second event when approving leave originally suggested from Outlook.
+
+## Approved leave in Outlook calendars (Microsoft 365)
 
 When leave is approved (a request approved by HR, or leave HR records directly), SIG TIME
 adds an all-day event to the person's own Outlook calendar:

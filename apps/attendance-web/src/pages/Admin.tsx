@@ -1,3 +1,4 @@
+import { CalendarAdmin } from '../components/Outlook';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeError } from '../api';
@@ -99,6 +100,7 @@ export default function Admin() {
       <h1>Administration</h1>
       <Notice kind="error">{error}</Notice>
 
+      {me.role === 'super_admin' && may('users', 'update') && <CalendarAdmin />}
       {may('devices') && (
       <>
       <section className="card">

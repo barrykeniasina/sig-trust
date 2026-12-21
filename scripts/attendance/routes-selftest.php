@@ -21,6 +21,11 @@ function check(string $name, bool $ok, string $detail = ''): void
 $routes = app('router')->getRoutes();
 $base = '/attendance/api/v1';
 $expect = [
+    ['GET', '/settings/calendar', 'CalendarController@settings', ['perm:users,update']],
+    ['PUT', '/settings/calendar', 'CalendarController@settings', ['perm:users,update']],
+    ['POST', '/settings/calendar/sync', 'CalendarController@sync', ['perm:users,update']],
+    ['POST', '/me/calendar/dismiss', 'CalendarController@dismiss', ['perm:self_service,read']],
+    ['POST', '/people/AB.001/calendar/title', 'CalendarController@title', ['perm:reports,read', 'perm:leave_approval,update', 'in_scope']],
     ['POST', '/people/ICTS-JSTANLEY/disable', 'PeopleController@disable', ['in_scope']],
     ['POST', '/people/AB001/enable', 'PeopleController@enable', ['in_scope']],
     ['POST', '/people/AB001/delete', 'PeopleController@deleteRecord', ['perm:people,delete', 'in_scope']],
