@@ -1,4 +1,4 @@
-"""End-to-end test of absence and lateness reasons and the Director / PS summary.
+"""End-to-end test of absence and lateness reasons and the Summary report.
 
 An officer gives the reason for working days with no clock-in (here: sick, with a doctor's
 report attached); a supervisor or HR accepts or rejects it, never their own and never one

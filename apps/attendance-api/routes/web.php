@@ -81,6 +81,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/reports/attendance.csv', [AttendanceController::class, 'exportCsv']);
             Route::get('/reports/summary', [AttendanceController::class, 'summary']);
             Route::get('/reports/summary.pdf', [AttendanceController::class, 'summaryPdf']);
+            Route::get('/reports/summary.csv', [AttendanceController::class, 'summaryCsv']);
         });
 
         // Corrections and photo checks

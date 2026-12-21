@@ -376,6 +376,22 @@ td.reason { max-width: 22rem; }
 .summary-months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; align-items: end; margin: 0.5rem 0 1rem; }
 .summary-months div { text-align: center; font-size: 11px; color: var(--ax-text-muted); }
 .summary-months i { display: block; margin: 0 auto 2px; width: 60%; background: var(--ax-brand); border-radius: 2px 2px 0 0; }
+.band { display: inline-block; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 9999px; text-transform: none; letter-spacing: 0; vertical-align: middle; border: 1px solid; }
+.band-good { background: var(--ax-positive-soft); border-color: var(--ax-positive-border); color: var(--ax-positive-strong); }
+.band-watch { background: var(--ax-pending-soft); border-color: var(--ax-pending-border); color: var(--ax-pending-strong); }
+.band-concern { background: var(--ax-negative-soft); border-color: var(--ax-negative-border); color: var(--ax-negative-strong); }
+.band-none { background: var(--ax-neutral-soft); border-color: var(--ax-neutral-border); color: var(--ax-text-muted); }
+.change-up { color: var(--ax-positive-strong); }
+.change-down { color: var(--ax-negative-strong); }
+.method-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 0.4rem 0; background: var(--ax-neutral-soft); }
+.method-bar i { display: block; height: 100%; }
+.method-legend { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 13px; }
+.method-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; }
+.m-card { background: var(--ax-brand); }
+.m-wallet { background: #7c3aed; }
+.m-computer { background: #0891b2; }
+.m-web { background: #65a30d; }
+.m-manual { background: #d97706; }
 .status-no_record { background: var(--ax-neutral-soft); border-color: var(--ax-neutral-border); color: var(--ax-text-muted); }
 .status-rejected, .status-disabled, .status-inactive, .status-removed, .status-cancelled {
   background: var(--ax-negative-soft); border-color: var(--ax-negative-border); color: var(--ax-negative-strong);

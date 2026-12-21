@@ -126,6 +126,18 @@ return [
         'signin_lookback_days' => (int) env('ENTRA_SIGNIN_LOOKBACK_DAYS', 7),
     ],
 
+    // Summary report bands (Good / Watch / Concern). Rates in percent. Higher is better for
+    // attendance and hours (good: at least "good"; watch: at least "watch"); lower is better for
+    // the others (good: at most "good"; watch: at most "watch"). Unexplained absence in days per
+    // quarter (63 working days), scaled to the period.
+    'performance' => [
+        'attendance_rate' => ['good' => 95, 'watch' => 90],
+        'unexplained_per_quarter' => ['good' => 0, 'watch' => 2],
+        'late_rate' => ['good' => 5, 'watch' => 15],
+        'hours_rate' => ['good' => 95, 'watch' => 85],
+        'no_clock_out_rate' => ['good' => 5, 'watch' => 20],
+    ],
+
     // Development seed data. Real deployments provision terminals and accounts.
     'seed' => [
         'admin_password' => env('ATTENDANCE_ADMIN_PASSWORD'),

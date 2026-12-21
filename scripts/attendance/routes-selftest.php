@@ -33,6 +33,9 @@ $expect = [
     ['DELETE', '/users/12', 'AdminController@destroyUser', ['perm:users,delete']],
     ['POST', '/users', 'AdminController@storeUser', ['perm:users,create']],
     ['GET', '/org', 'OrganisationController@index', []],
+    ['GET', '/reports/summary', 'AttendanceController@summary', ['perm:reports,read']],
+    ['GET', '/reports/summary.pdf', 'AttendanceController@summaryPdf', ['perm:reports,read']],
+    ['GET', '/reports/summary.csv', 'AttendanceController@summaryCsv', ['perm:reports,read']],
     ['POST', '/org/entra-groups', 'EntraGroupController@store', []],
     ['DELETE', '/org/entra-groups/3', 'EntraGroupController@destroy', []],
 ];

@@ -23,6 +23,9 @@ final class Modules
         'reports' => ['Attendance reports', 'Overview', [
             'read' => 'View and export attendance reports (within scope)',
         ]],
+        'performance' => ['Attendance performance', 'Overview', [
+            'read' => "See each person's measures, bands and the watch list in the Summary report (within scope)",
+        ]],
         'attendance_review' => ['Corrections and photo checks', 'Workflows', [
             'create' => 'Record manual clock-ins and clock-outs',
             'read' => 'See correction requests and photo checks (within scope)',
@@ -116,20 +119,20 @@ final class Modules
             'self_service' => 'CR',
         ]],
         'supervisor' => ['Supervisor', 'team', 'Reviews and approves for their unit and the people who report to them.', [
-            'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
         ]],
         'hr' => ['HR officer', 'organisation', 'Runs people, leave, placements and the payroll check for their ministry or division.', [
-            'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
         'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Decides absence and lateness reasons; does not decide leave or corrections.', [
-            'self_service' => 'CR', 'reports' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
+            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
             'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',
             'payroll_check' => 'R', 'users' => 'CRU',
         ]],
         'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
-            'self_service' => 'CR', 'reports' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
         ]],

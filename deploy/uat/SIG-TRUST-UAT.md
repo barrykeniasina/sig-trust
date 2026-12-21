@@ -253,6 +253,7 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 | Change HR officers | Organisation page, the unit, "HR officers" (Administrator only, 1.1.10): **Edit** (name, position, unit, username), **Disable**/**Enable**, **Remove from HR** (the account stays, as an officer) and **Delete** (signed out and disabled; kept under Deleted items, where it can be restored, disabled). The last Administrator account cannot be deleted |
 | Add one employee | People page, "Add employee". The work email is required (1.1.9): Microsoft sign-in and Windows sign-ins are matched to it |
 | Add the SIG ICT Services staff list | `./uat.sh seed SigIctsStaffSeeder` (1.1.9). 34 people into "SIG ICT Services Division (SIG-ICTS)", numbered `ICTS-` and their email name (for example `ICTS-FKABOLO`). Anyone whose email is already on a staff record is left as it is. Safe to run again |
+| Attendance summary for a month, quarter or year | Reports page, **Summary report** (1.1.12; was "Summary for Director / PS"). Download it as a PDF or for Excel (CSV) |
 | Backup | `./uat.sh backup` |
 | Restore | `./uat.sh restore backups/<name>` |
 | Delete everything | `./uat.sh reset` (it asks for the domain first) |
@@ -275,6 +276,37 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 15 minutes. Check them with `crontab -l` and `tail backups/signins.log`. From 1.1.7, each run writes a line with its
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
+
+**Summary report (from 1.1.12).** On the Reports page, **Summary report** shows the attendance of everyone the
+user may see, for a month, a quarter, a year or chosen days, and one unit or all. Each measure is compared with
+the period before (the month, quarter or year before, or as many days just before):
+
+- attendance rate: days with a clock-in, out of the working days less leave and duty days;
+- unexplained absent days: no clock-in, no leave and no accepted reason (it includes forgotten clock-ins);
+- late without a reason, and the average minutes late;
+- hours worked of the hours expected, and days without a clock-out;
+- usual first IN and last OUT;
+- how the attended days were recorded: kiosk card, wallet, computer sign-in, web, manual entry or correction;
+- a table of units.
+
+Each measure has a band: **Good**, **Watch** or **Concern**. A band is a prompt for a conversation, not a
+decision. A person needs at least 5 days to get a band. The bands are set under `performance` in
+`config/attendance.php`:
+
+| Measure | Good | Watch | Concern |
+|---|---|---|---|
+| Attendance rate | 95% or more | 90% to 95% | below 90% |
+| Unexplained absent days | none | up to 2 a quarter | more than 2 a quarter |
+| Late without a reason | 5% of days or less | up to 15% | over 15% |
+| Hours worked of expected | 95% or more | 85% to 95% | below 85% |
+| Days without a clock-out | 5% or less | up to 20% | over 20% |
+
+The unexplained-day limits scale with the length of the period.
+
+The number of staff in each band and the **watch list** (everyone with a Concern, and why) are shown only to
+roles with the new permission **Attendance performance**. 1.1.12 gives it to supervisors (their team), HR
+officers and ministry administrators (their organisation), and the Administrator. Custom roles get it on the
+Roles page. **Show days** on the watch list opens the person's days in the report below.
 
 **Official clock-out (from 1.1.6).** HR officers and administrators set this for each work schedule on the
 Schedules page with the box **Official clock-out**. When someone clocks in and does not clock out, the end of the
@@ -507,6 +539,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.12-update** | Summary report (was "Summary for Director / PS"): month, quarter, year or chosen days, compared with the period before. Good / Watch / Concern bands, how days were recorded, units, staff by band and a watch list (new permission "Attendance performance"). PDF and CSV for Excel (section 9) | **Update for 1.1.11** |
 | **1.1.11-update** | Fixes "Request failed (NOT_FOUND)": Disable and Enable on the People page (since 1.1.5; only Delete had a route), and restoring a deleted account under Deleted items (1.1.10). New route self-test | **Update for 1.1.10** |
 | **1.1.10-update** | Organisation page: the Administrator edits, disables, removes from HR and deletes HR officers; deleted accounts are restored under Deleted items (section 9) | **Update for 1.1.9** |
 | **1.1.9-update** | Add employee needs the work email. New `./uat.sh seed SigIctsStaffSeeder`: the 34 SIG ICT Services staff into SIG-ICTS (section 9) | **Update for 1.1.8** |

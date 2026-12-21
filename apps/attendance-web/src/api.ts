@@ -61,6 +61,7 @@ export async function api<T = any>(path: string, options: { method?: string; bod
 
 export const csvUrl = (params: URLSearchParams) => `${BASE}/reports/attendance.csv?${params}`;
 export const summaryPdfUrl = (params: URLSearchParams) => `${BASE}/reports/summary.pdf?${params}`;
+export const summaryCsvUrl = (params: URLSearchParams) => `${BASE}/reports/summary.csv?${params}`;
 export const absenceDocumentUrl = (reasonId: number, documentId: number) => `${BASE}/absence-reasons/${reasonId}/documents/${documentId}`;
 
 /** POST a multipart form (file uploads), same-origin, with the CSRF token. */

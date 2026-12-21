@@ -9,7 +9,7 @@ use App\Models\Employee;
 use App\Models\Site;
 use App\Services\Attendance\DailySummaryService;
 use App\Services\Attendance\SummaryPdf;
-use App\Services\Attendance\YearSummaryService;
+use App\Services\Attendance\PeriodSummaryService;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -81,40 +81,88 @@ class AttendanceController extends Controller
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    /** GET /reports/summary: the one-page year summary for a Director / Permanent Secretary. */
-    public function summary(Request $request, YearSummaryService $years)
+    /**
+     * GET /reports/summary: the Summary report for a month, quarter, year or range (from, to; or
+     * year), optionally one unit. Per-person measures only with "performance" read permission.
+     */
+    public function summary(Request $request, PeriodSummaryService $periods)
     {
-        $data = $this->summaryFilters($request);
-        $summary = $years->build($request->user(), $data['year'], $data['department_id'] ?? null);
+        $summary = $this->buildSummary($request, $periods);
         Audit::record(Audit::actorFor($request->user()), 'report.summary_viewed', null,
-            ['year' => $summary['year'], 'department_id' => $data['department_id'] ?? null]);
+            ['from' => $summary['from'], 'to' => $summary['requested_to'], 'department_id' => $request->integer('department_id') ?: null]);
 
         return $summary;
     }
 
-    /** GET /reports/summary.pdf: the same summary on one A4 page. */
-    public function summaryPdf(Request $request, YearSummaryService $years)
+    /** GET /reports/summary.pdf: the same summary as a PDF. */
+    public function summaryPdf(Request $request, PeriodSummaryService $periods)
     {
-        $data = $this->summaryFilters($request);
-        $summary = $years->build($request->user(), $data['year'], $data['department_id'] ?? null);
+        $summary = $this->buildSummary($request, $periods);
         Audit::record(Audit::actorFor($request->user()), 'report.summary_exported', null,
-            ['year' => $summary['year'], 'department_id' => $data['department_id'] ?? null]);
-        $name = 'attendance-summary-'.$summary['year'].'-'.(preg_replace('/[^a-z0-9]+/', '-', strtolower($summary['organisation'])) ?: 'all').'.pdf';
+            ['from' => $summary['from'], 'to' => $summary['requested_to'], 'department_id' => $request->integer('department_id') ?: null, 'format' => 'pdf']);
 
         return response(SummaryPdf::render($summary), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="'.trim($name, '-').'"',
+            'Content-Disposition' => 'attachment; filename="'.self::summaryFileName($summary, 'pdf').'"',
             'Cache-Control' => 'private, no-store',
         ]);
     }
 
-    private function summaryFilters(Request $request): array
+    /**
+     * GET /reports/summary.csv: one row per person (with "performance" read permission) or per
+     * unit, for Excel.
+     */
+    public function summaryCsv(Request $request, PeriodSummaryService $periods)
     {
-        @set_time_limit(120);
-        $data = $request->validate(['year' => 'nullable|integer', 'department_id' => 'nullable|integer']);
-        $data['year'] = (int) ($data['year'] ?? Carbon::now(config('attendance.timezone'))->year);
+        $summary = $this->buildSummary($request, $periods);
+        Audit::record(Audit::actorFor($request->user()), 'report.summary_exported', null,
+            ['from' => $summary['from'], 'to' => $summary['requested_to'], 'department_id' => $request->integer('department_id') ?: null, 'format' => 'csv']);
+        $perPerson = $summary['per_person'];
+        $rows = $perPerson ? $summary['people'] : $summary['units'];
+        $pct = fn ($v) => $v === null ? '' : number_format((float) $v, 2, '.', '');
 
-        return $data;
+        return response()->streamDownload(function () use ($rows, $perPerson, $pct, $summary) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 for Excel
+            $head = $perPerson ? ['Employee number', 'Name', 'Unit'] : ['Unit', 'Staff'];
+            fputcsv($out, array_merge($head, ['Period', 'Overall band', 'Days due', 'Attended', 'Leave and duty', 'Explained absence', 'Unexplained absence',
+                'Attendance rate %', 'Late arrivals', 'Late without a reason', 'Late % (without a reason)', 'Average minutes late', 'Early departures',
+                'Days without a clock-out', 'No clock-out %', 'Hours worked', 'Hours expected', 'Hours %', 'Usual first IN', 'Usual last OUT',
+                'Kiosk card days', 'Wallet days', 'Computer sign-in days', 'Web days', 'Manual or correction days', 'Concerns']), escape: '');
+            foreach ($rows as $r) {
+                $who = $perPerson ? [$r['employee_id'], $r['name'], $r['unit']] : [$r['unit'], $r['staff']];
+                fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'".$v : $v, array_merge($who, [
+                    $summary['label'], $r['band'] ? ucfirst($r['band']) : 'Not enough days', $r['due'], $r['attended'], $r['leave'], $r['explained'], $r['unexplained'],
+                    $pct($r['attendance_rate']), $r['late'], $r['late_unexplained'], $pct($r['late_unexplained_rate']), $r['average_late_minutes'] ?? '', $r['early_departure'],
+                    $r['no_clock_out'], $pct($r['no_clock_out_rate']), self::hours($r['worked_minutes']), self::hours($r['expected_minutes']), $pct($r['hours_rate']),
+                    $r['usual_in'] ?? '', $r['usual_out'] ?? '', $r['methods']['card'], $r['methods']['wallet'], $r['methods']['computer'], $r['methods']['web'], $r['methods']['manual'],
+                    implode('; ', $r['concerns']),
+                ])), escape: '');
+            }
+            fclose($out);
+        }, self::summaryFileName($summary, 'csv'), ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    private function buildSummary(Request $request, PeriodSummaryService $periods): array
+    {
+        @set_time_limit(180);
+        $data = $request->validate([
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d',
+            'year' => 'nullable|integer',
+            'department_id' => 'nullable|integer',
+        ]);
+        $user = $request->user();
+
+        return $periods->build($user, $data['from'] ?? null, $data['to'] ?? null, isset($data['year']) ? (int) $data['year'] : null,
+            isset($data['department_id']) ? (int) $data['department_id'] : null, $user->may('performance', 'read'));
+    }
+
+    private static function summaryFileName(array $summary, string $extension): string
+    {
+        $slug = fn (string $v) => trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($v)), '-');
+
+        return 'summary-report-'.$slug($summary['label']).'-'.($slug($summary['organisation']) ?: 'all').'.'.$extension;
     }
 
     /** Minutes as hours and minutes: 450 -> "7h 30m". */
