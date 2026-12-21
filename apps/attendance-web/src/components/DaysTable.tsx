@@ -75,15 +75,17 @@ export default function DaysTable({ days, showEmployee, explainLink = false, onR
               {onReview && (
                 <td className="report-outlook">
                   {d.outlook == null ? <small className="muted">No calendar history</small> :
-                    !d.outlook.length ? <small className="muted">No activity</small> :
+                    !d.outlook.length && !d.reply_unavailable ? <small className="muted">No activity</small> :
                     d.outlook.map(item => <div key={item.key} className={'activity ' + (item.review ?? '')}>
                       <strong>{item.label}</strong>
                       <small>{item.dates}</small>
+                      {item.expected_return && <small>Expected return {item.expected_return}</small>}
                       {item.can_review && <button type="button" className="small secondary" disabled={reviewing}
                         onClick={() => onReview(d, item)}>
                         {item.review === 'confirmed' ? 'Reopen day' : 'Confirm day'}
                       </button>}
                     </div>)}
+                  {d.reply_unavailable && <small>Automatic replies unavailable</small>}
                 </td>
               )}
               <td>{d.first_in ?? '—'}</td>

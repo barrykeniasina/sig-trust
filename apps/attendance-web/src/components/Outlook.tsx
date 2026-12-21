@@ -4,12 +4,13 @@ import LeaveDatePicker from './LeaveDatePicker';
 import Notice from './Notice';
 
 const names = {
+  automatic_reply: 'Out of office · Outlook automatic replies',
   holiday: 'Holiday reported', leave: 'Leave reported', duty: 'Duty reported',
   busy: 'Busy', away: 'Out of office', elsewhere: 'Working elsewhere',
   training: 'Training', travel: 'Travel', remote: 'Remote work',
 };
-type Activity = { key: string; kind: keyof typeof names; start: string; end: string; all_day: boolean; shared: boolean; conflict?: boolean };
-export type CalendarView = { updated: string | null; stale: boolean; events: Activity[] };
+type Activity = { key: string; kind: keyof typeof names; start: string; end: string; all_day: boolean; shared: boolean; expected_return?: string | null; conflict?: boolean };
+export type CalendarView = { updated: string | null; stale: boolean; reply_unavailable?: boolean; events: Activity[] };
 
 function dates(event: Activity) {
   const { start, end } = event;
@@ -50,12 +51,14 @@ function Updated({ calendar }: { calendar: CalendarView }) {
 export function ActivityCell({ employee, calendar }: { employee: string; calendar?: CalendarView | null }) {
   if (!calendar) return <>—</>;
   return <div className="outlook-cell">
-    {!calendar.stale && !calendar.events.length && <div>No current activity</div>}
+    {!calendar.stale && !calendar.reply_unavailable && !calendar.events.length && <div>No current activity</div>}
     {calendar.events.map(e => <div key={e.key}>
       <strong>{names[e.kind]}</strong> · {dates(e)}
+      {e.expected_return && <div>Expected return {e.expected_return}</div>}
       {e.conflict && <div>Check against approved leave or duty</div>}
       {e.shared && <SharedTitle event={e} employee={employee} />}
     </div>)}
+    {calendar.reply_unavailable && <small>Automatic replies unavailable</small>}
     <Updated calendar={calendar} />
   </div>;
 }
@@ -97,7 +100,7 @@ export function LeaveSuggestions({ calendar, from, to, select, reload }: {
 
 interface Settings {
   ready: boolean; enabled: boolean; minutes: number;
-  staff: { employee_id: string; success: string | null; attempt: string | null; error: string | null }[];
+  staff: { employee_id: string; success: string | null; attempt: string | null; reply_error?: string | null; error: string | null }[];
   ok?: boolean;
 }
 
@@ -119,7 +122,7 @@ export function CalendarAdmin() {
   return <section className="card">
     <h2>Outlook calendar pilot</h2>
     <Notice kind="error">{error}</Notice>
-    <p>Read availability for selected officers. Calendar entries do not approve leave or change attendance.</p>
+    <p>Read calendar availability and scheduled automatic replies for selected officers. Calendar entries do not approve leave or change attendance.</p>
     {data && <>
       {!data.ready && <Notice kind="info">Configure the Graph app and ATTENDANCE_OUTLOOK_PILOT employee list on the server first.</Notice>}
       <div className="toolbar">
@@ -136,6 +139,7 @@ export function CalendarAdmin() {
       <strong>{data.enabled && data.ready ? 'Enabled' : 'Off'} · {data.staff.length} selected</strong>
       {data.staff.map(s => <div key={s.employee_id} className="outlook-row">
         <strong>{s.employee_id}</strong><span>Last attempt {s.attempt ?? '—'}</span><span>Last success {s.success ?? '—'}</span>
+        {s.reply_error && <span role="alert">{s.reply_error}</span>}
         {s.error && <span role="alert">{s.error}</span>}
         <button className="small secondary" disabled={busy || !data.ready || !data.enabled}
           onClick={() => request('POST', { employee_id: s.employee_id })}>Sync now</button>

@@ -72,13 +72,39 @@ final class CalendarReader
         return array_values($events);
     }
 
+    /** Read only a finite automatic reply schedule. Never pass reply text to cache or history. */
+    public function automaticReply(string $mailbox, Carbon $now): ?array
+    {
+        $settings = $this->get('/users/'.rawurlencode($mailbox).'/mailboxSettings/automaticRepliesSetting',
+            ['$select' => 'status,scheduledStartDateTime,scheduledEndDateTime']);
+        if (in_array($settings['status'] ?? null, ['disabled', 'alwaysEnabled'], true)) {
+            return null;
+        }
+        if (($settings['status'] ?? null) !== 'scheduled') {
+            throw new RuntimeException('Automatic reply schedule unavailable');
+        }
+        $start = $this->local($settings['scheduledStartDateTime'] ?? []);
+        $end = $this->local($settings['scheduledEndDateTime'] ?? []);
+        if ($end->lte($start)) {
+            throw new RuntimeException('Invalid automatic reply dates');
+        }
+        if ($end->lte($now->copy()->startOfDay()->subDays(self::LOOKBACK))
+            || $start->gte($now->copy()->startOfDay()->addDays(self::AHEAD + 1))) {
+            return null;
+        }
+
+        return ['id' => 'automatic-replies', 'kind' => 'automatic_reply', 'all_day' => false,
+            'start' => $start->timestamp, 'end' => $end->timestamp, 'share' => false];
+    }
+
     private function local(array $field): Carbon
     {
         $tz = config('attendance.timezone');
-        $zone = $field['timeZone'] === config('attendance.calendar.time_zone') ? $tz : $field['timeZone'];
-        if (empty($field['dateTime'])) {
+        if (empty($field['dateTime']) || empty($field['timeZone'])) {
             throw new RuntimeException('Missing event time');
         }
+
+        $zone = $field['timeZone'] === config('attendance.calendar.time_zone') ? $tz : $field['timeZone'];
 
         return Carbon::parse($field['dateTime'], $zone)->setTimezone($tz);
     }

@@ -13,10 +13,12 @@ export interface ReportActivity {
   label: string;
   dates: string;
   review: 'pending' | 'confirmed' | null;
+  expected_return?: string | null;
   can_review: boolean;
 }
 
 export interface DaySummary {
+  reply_unavailable?: boolean;
   outlook?: ReportActivity[] | null;
   date: string;
   employee_id: string;

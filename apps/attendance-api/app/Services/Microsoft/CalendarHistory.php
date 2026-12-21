@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\DB;
 /** Local calendar days alongside attendance. Never store Outlook subjects, notes or raw event IDs. */
 final class CalendarHistory
 {
+    private const REVIEWABLE = ['holiday', 'leave', 'automatic_reply'];
+
     public const LABELS = [
+        'automatic_reply' => 'Out of office · Outlook automatic replies',
         'holiday' => 'Holiday reported', 'leave' => 'Leave reported', 'away' => 'Out of office',
         'busy' => 'Busy', 'duty' => 'Official duty reported', 'training' => 'Training',
         'travel' => 'Travel', 'remote' => 'Remote work', 'elsewhere' => 'Working elsewhere',
@@ -34,6 +37,9 @@ final class CalendarHistory
             $item = ['key' => $key, 'kind' => $event['kind'],
                 'start' => $event['all_day'] ? $start->toDateString() : $start->format('Y-m-d H:i'),
                 'end' => $end];
+            if (isset($event['expected_return'])) {
+                $item['expected_return'] = $event['expected_return'];
+            }
             $first = $start->gt($from) ? $start : $from;
             for ($d = $first->copy()->startOfDay(); $d->lte($last) && $d->lte($to); $d->addDay()) {
                 $days[$d->toDateString()][$key] = $item;
@@ -44,11 +50,11 @@ final class CalendarHistory
     }
 
     /** Replace only the complete Graph lookback. Retain older days and unchanged confirmations. */
-    public static function capture(string $id, string $mailbox, Carbon $now, array $events): void
+    public static function capture(string $id, string $mailbox, Carbon $now, array $events, bool $replyError = false): void
     {
         $days = self::days($events, $now->copy()->subDays(CalendarReader::LOOKBACK), $now);
         $identity = hash('sha256', $mailbox);
-        DB::transaction(function () use ($id, $identity, $now, $days) {
+        DB::transaction(function () use ($id, $identity, $now, $days, $replyError) {
             $old = DB::table('outlook_report_days')->where('employee_id', $id)
                 ->whereBetween('activity_date', [array_key_first($days), array_key_last($days)])
                 ->lockForUpdate()->get()->keyBy('activity_date');
@@ -56,9 +62,17 @@ final class CalendarHistory
             foreach ($days as $date => $items) {
                 $previous = $old->get($date);
                 if ($previous && $previous->mailbox_key === $identity) {
+                    $hasReply = in_array('automatic_reply', array_column($items, 'kind'), true);
                     foreach (json_decode($previous->activities, true, flags: JSON_THROW_ON_ERROR) as $entry) {
-                        if (isset($items[$entry['key']], $entry['confirmed_at'])) {
-                            $items[$entry['key']] = $entry;
+                        if (isset($items[$entry['key']])) {
+                            // Recompute the return estimate when a work schedule changes.
+                            $items[$entry['key']] += array_intersect_key($entry, array_flip(['confirmed_at', 'confirmed_by']));
+                        } elseif ($entry['kind'] === 'automatic_reply' && ! $hasReply) {
+                            // Graph only exposes the current setting. Preserve completed days and
+                            // finished schedules when the mailbox owner switches off replies.
+                            if ($replyError || $date < $now->toDateString() || $entry['end'] <= $now->format('Y-m-d H:i')) {
+                                $items[$entry['key']] = $entry;
+                            }
                         }
                     }
                 }
@@ -109,15 +123,23 @@ final class CalendarHistory
             $id = (string) $row['employee_id'];
             $date = $row['date'];
             $items = $history[$id][$date] ?? null;
-            $matches = [$items === null ? 'unavailable' : ($items ? 'any' : 'none')];
+            $partial = $date >= $today && ($available[$id]['reply_error'] ?? false);
+            if ($partial && $items) {
+                $items = array_values(array_filter($items, fn ($item) => $item['kind'] !== 'automatic_reply'));
+            }
+            $matches = [$items === null ? 'unavailable' : ($items ? 'any' : ($partial ? 'unavailable' : 'none'))];
             $activities = [];
             foreach ($items ?? [] as $item) {
                 $kind = $item['kind'];
                 $matches[] = $kind;
                 $label = self::LABELS[$kind];
                 $review = null;
-                if (in_array($kind, ['holiday', 'leave'], true)) {
+                if ($kind === 'automatic_reply') {
+                    $matches[] = 'away';
+                } elseif (in_array($kind, ['holiday', 'leave'], true)) {
                     $matches[] = 'reported';
+                }
+                if (in_array($kind, self::REVIEWABLE, true)) {
                     if ($row['leave'] === null) {
                         $review = isset($item['confirmed_at']) ? 'confirmed' : 'pending';
                         $matches[] = $review;
@@ -129,10 +151,12 @@ final class CalendarHistory
                 $activities[] = [
                     'key' => $item['key'], 'kind' => $kind, 'label' => $label, 'review' => $review,
                     'dates' => $item['start'].($item['end'] === $item['start'] ? '' : ' – '.$item['end']),
+                    'expected_return' => $item['expected_return'] ?? null,
                     'can_review' => $review !== null && $date <= $today && $id !== (string) $user->employee_id,
                 ];
             }
             if (! $filter || in_array($filter, $matches, true)) {
+                $row['reply_unavailable'] = $partial;
                 $row['outlook'] = $items === null ? null : $activities;
                 $result[] = $row;
             }
@@ -157,9 +181,10 @@ final class CalendarHistory
                 ->where('start_date', '<=', $date)->where('end_date', '>=', $date)->exists(), 409);
             $items = json_decode($day->activities, true, flags: JSON_THROW_ON_ERROR);
             foreach ($items as $i => $item) {
-                if ($item['key'] !== $key || ! in_array($item['kind'], ['holiday', 'leave'], true)) {
+                if ($item['key'] !== $key || ! in_array($item['kind'], self::REVIEWABLE, true)) {
                     continue;
                 }
+                abort_if($item['kind'] === 'automatic_reply' && $source['reply_error'] && $date === now(config('attendance.timezone'))->toDateString(), 409);
                 abort_if(isset($item['confirmed_at']) === $confirm, 409);
                 if ($confirm) {
                     $items[$i]['confirmed_at'] = now('UTC')->toDateTimeString();
@@ -183,6 +208,12 @@ final class CalendarHistory
             return 'No calendar history';
         }
 
-        return implode(' | ', array_map(fn ($item) => $item['label'].' ('.$item['dates'].')', $row['outlook'])) ?: 'No activity';
+        $lines = array_map(fn ($item) => $item['label'].' ('.$item['dates'].')'
+            .(isset($item['expected_return']) ? ' · Expected return '.$item['expected_return'] : ''), $row['outlook']);
+        if ($row['reply_unavailable'] ?? false) {
+            $lines[] = 'Automatic replies unavailable';
+        }
+
+        return implode(' | ', $lines) ?: 'No activity';
     }
 }

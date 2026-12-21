@@ -130,6 +130,7 @@ export default function Reports() {
               <option value="holiday">Holiday</option>
               <option value="leave">Leave</option>
               <option value="away">Out of office</option>
+              <option value="automatic_reply">Automatic replies only</option>
               <option value="busy">Busy</option>
               <option value="duty">Official duty</option>
               <option value="training">Training</option>
@@ -157,7 +158,7 @@ export default function Reports() {
       </div>
       <Notice kind="success">{notice}</Notice>
       {report?.calendar && <p className="hint">
-        {report.days.length} {report.days.length === 1 ? 'officer-day' : 'officer-days'} shown. Outlook activity is self-reported. Confirmation does not approve leave or change attendance or balances.
+        {report.days.length} {report.days.length === 1 ? 'officer-day' : 'officer-days'} shown. Out of office includes scheduled automatic replies. Expected return is an estimate based on the work schedule. Confirmation does not approve leave or change attendance or balances.
         The Outlook filter applies to daily rows and their exports. The summary report uses approved records.
       </p>}
       {report && (
@@ -172,6 +173,7 @@ export default function Reports() {
           <Tile label="No attendance record" value={report.totals.no_record} />
           {report.calendar && <>
             <Tile label="Outlook holiday / leave days" value={report.days.filter(d => d.outlook?.some(e => ['holiday', 'leave'].includes(e.kind))).length} />
+            <Tile label="Out of office days" value={report.days.filter(d => d.outlook?.some(e => ['away', 'automatic_reply'].includes(e.kind))).length} />
             <Tile label="Awaiting confirmation" value={report.days.filter(d => d.outlook?.some(e => e.review === 'pending')).length} />
           </>}
           <Tile label="Worked (paired)" value={hours(report.totals.worked_minutes)} />

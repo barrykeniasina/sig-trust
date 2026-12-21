@@ -63,9 +63,13 @@ foreach (['SIG Training' => 'training', 'SIG Leave' => 'leave', 'SIG Official Du
 
 $mode = 'normal';
 $requests = [];
+$reply = ['status' => 'disabled'];
 $next = 'https://graph.example/v1.0/users/'.$oid.'/calendarView?$skiptoken=opaque';
-Http::fake(function ($req) use (&$mode, &$requests, $holiday, $meeting, $next) {
+Http::fake(function ($req) use (&$mode, &$requests, &$reply, $holiday, $meeting, $next) {
     $requests[] = [$req->method(), urldecode($req->url())];
+    if (str_contains($req->url(), '/mailboxSettings/automaticRepliesSetting')) {
+        return Http::response($reply, $reply['http'] ?? 200);
+    }
     if (str_contains($req->url(), '/events/')) {
         return Http::response(['subject' => 'Shared workshop', 'sensitivity' => $mode === 'private' ? 'private' : 'normal',
             'categories' => $mode === 'unshared' ? [] : ['SIG Share Activity']] + $meeting);
@@ -100,10 +104,11 @@ try {
     }
     $pilot->configure(true, 15, 'test');
     check('only linked pilot staff', ! $pilot->sync('OUTSIDE') && ! $pilot->sync('UNLINKED') && ! $requests);
-    check('read all pages', $pilot->sync($id) && count($requests) === 2);
+    check('read all pages', $pilot->sync($id) && count($requests) === 3);
     check('bounded minimal query', str_contains($requests[0][1], '2026-12-15T00:00:00+11:00')
         && str_contains($requests[0][1], '2027-03-23T00:00:00+11:00') && ! preg_match('/subject|body|attendees|location/', $requests[0][1]));
-    check('interval respected', $pilot->sync($id) && count($requests) === 2);
+    check('minimal automatic reply query', str_contains($requests[2][1], '$select=status,scheduledStartDateTime,scheduledEndDateTime'));
+    check('interval respected', $pilot->sync($id) && count($requests) === 3);
     $view = $pilot->view($id, $now);
     check('deduplicated overlapping events', count($view['events']) === 2 && ! $view['stale']);
     [$leave, $busy] = $view['events'];
@@ -209,6 +214,68 @@ try {
     $mode = 'cancelled';
     check('cancellation clears activity', $pilot->sync($id, true) && $pilot->view($id, $now)['events'] === []);
     check('cancelled report cannot be confirmed', ! $report('holiday') && $reject(409, $id));
+    $scheduled = [
+        'status' => 'scheduled',
+        'scheduledStartDateTime' => ['timeZone' => 'Central Pacific Standard Time', 'dateTime' => '2026-12-21T07:00:00.0000000'],
+        'scheduledEndDateTime' => ['timeZone' => 'UTC', 'dateTime' => '2027-01-19T05:00:00.0000000'],
+        'internalReplyMessage' => 'Sensitive internal reply', 'externalReplyMessage' => 'Sensitive external reply',
+    ];
+    $reply = $scheduled;
+    check('automatic replies without calendar events', $pilot->sync($id, true));
+    $automatic = $pilot->view($id, $now)['events'][0] ?? [];
+    check('automatic reply dates and estimated return', ($automatic['kind'] ?? '') === 'automatic_reply'
+        && $automatic['start'] === '2026-12-21 07:00' && $automatic['end'] === '2027-01-19 16:00'
+        && $automatic['expected_return'] === '2027-01-20' && ! $automatic['shared']);
+    check('automatic replies not leave requests', ! $pilot->suggestions($id, $now)['events']);
+    check('out of office filter includes automatic replies', count($report('away')) === 4
+        && count($report('automatic_reply')) === 4 && ! $report('reported') && ! $report('holiday'));
+    check('no reply content retained', ! str_contains(json_encode([$pilot->reportSource($id, $now),
+        DB::table('outlook_report_days')->where('employee_id', $id)->get(), $report('away')]), 'Sensitive'));
+    $autoRequest = Request::create('/reports/attendance', 'GET', ['from' => $date, 'to' => $date, 'outlook' => 'away']);
+    $autoRequest->setUserResolver(fn () => $reviewer);
+    $autoReport = $controller->report($autoRequest);
+    check('automatic replies leave totals unchanged', $autoReport['totals']['leave'] === 0 && $autoReport['totals']['no_record'] === 1);
+    ob_start();
+    $controller->exportCsv($autoRequest)->sendContent();
+    $autoCsv = ob_get_clean();
+    check('automatic reply CSV and PDF', str_contains($autoCsv, 'Outlook automatic replies')
+        && str_contains($autoCsv, 'Expected return 2027-01-20') && str_starts_with(SummaryPdf::daily($autoReport), '%PDF-'));
+    $autoKey = $autoReport['days'][0]['outlook'][0]['key'];
+    CalendarHistory::review($reviewer, $pilot, $id, $date, $autoKey, true);
+    check('automatic reply confirmation survives sync', $pilot->sync($id, true) && count($report('confirmed')) === 1);
+    $reply = ['http' => 403];
+    check('reply failure hides current reply and warns', $pilot->sync($id, true) && $pilot->view($id, $now)['reply_unavailable']
+        && ! $pilot->view($id, $now)['events'] && count($report('automatic_reply')) === 1 && ! $report('confirmed'));
+    $mode = 'normal';
+    check('reply failure still shows calendar events', $pilot->sync($id, true) && count($report('busy')) === 1
+        && count($pilot->view($id, $now)['events']) === 2);
+    $mode = 'cancelled';
+    $reply = $scheduled;
+    check('reply recovery retains review', $pilot->sync($id, true) && count($report('confirmed')) === 1);
+    CalendarHistory::review($reviewer, $pilot, $id, $date, $autoKey, false);
+    check('automatic reply reopened', ! $report('confirmed'));
+    CalendarHistory::review($reviewer, $pilot, $id, $date, $autoKey, true);
+    $reply['scheduledEndDateTime'] = $time('2027-01-16');
+    check('changed schedule resets review and skips weekend', $pilot->sync($id, true) && ! $report('confirmed')
+        && $pilot->view($id, $now)['events'][0]['expected_return'] === '2027-01-18');
+    DB::beginTransaction();
+    \App\Models\PublicHoliday::create(['holiday_date' => '2027-01-18', 'name' => 'Schedule test',
+        'created_by' => DB::table('users')->value('id')]);
+    check('expected return skips public holiday', $pilot->sync($id, true)
+        && $pilot->view($id, $now)['events'][0]['expected_return'] === '2027-01-19');
+    DB::rollBack();
+    $reply['scheduledEndDateTime'] = $time('2026-12-23');
+    check('midnight end excludes next day', $pilot->sync($id, true) && count($report('away')) === 2);
+    $reply['scheduledStartDateTime'] = $time('2026-12-23');
+    check('invalid reply schedule signals unavailable', $pilot->sync($id, true) && $pilot->view($id, $now)['reply_unavailable']);
+    $reply['scheduledEndDateTime'] = $time('2026-12-24');
+    check('future reply visible only in report', $pilot->sync($id, true) && ! $pilot->view($id, $now)['events']
+        && count($report('away')) === 2 && ! $report('away')[1]['outlook'][0]['can_review']);
+    $reply = ['status' => 'alwaysEnabled'];
+    check('undated replies do not imply absence', $pilot->sync($id, true) && ! $pilot->view($id, $now)['events']);
+    $reply = ['status' => 'disabled'];
+    check('disabled replies preserve previous days only', $pilot->sync($id, true) && count($report('away')) === 1
+        && $report('away')[0]['date'] === '2026-12-21');
     $pilot->configure(false, 15, 'test');
     check('disable immediately hides data', $pilot->view($id, $now) === null);
     check('read only', array_unique(array_column($requests, 0)) === ['GET']);

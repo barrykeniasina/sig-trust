@@ -125,7 +125,7 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
   const calendars = error ? [] : days.filter(d => d.calendar);
   const outlookCards: typeof cards = [
     ['Holiday / leave reported', d => !!d.calendar?.events.some(e => ['holiday', 'leave'].includes(e.kind)), 'info'],
-    ['Out of office', d => !!d.calendar?.events.some(e => e.kind === 'away'), 'warn'],
+    ['Out of office', d => !!d.calendar?.events.some(e => ['away', 'automatic_reply'].includes(e.kind)), 'warn'],
     ['Busy', d => !!d.calendar?.events.some(e => e.kind === 'busy'), 'info'],
     ['Duty / training / travel', d => !!d.calendar?.events.some(e => ['duty', 'training', 'travel'].includes(e.kind)), 'info'],
     ['Working elsewhere', d => !!d.calendar?.events.some(e => ['elsewhere', 'remote'].includes(e.kind)), 'info'],
@@ -159,6 +159,7 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
       {!!calendars.length && <>
         <h2>Outlook now</h2>
         <p className="hint">Current activities for {calendars.length} selected officers · {calendars.filter(d => d.calendar?.stale).length} unavailable.
+          Out of office includes scheduled automatic replies. Return dates are estimates based on work schedules.
           Reported activities may overlap and do not change attendance or approve leave.</p>
         <div className="tiles">
           {outlookCards.map(([label, matches, colour]) => (

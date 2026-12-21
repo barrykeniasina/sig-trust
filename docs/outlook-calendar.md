@@ -35,6 +35,26 @@ times, occurrence digests and any reviewer ID and confirmation time. They exclud
 notes, attendees and raw Graph identifiers. Treat the table and backups as staff records.
 The current employee link must match the stored mailbox digest before history is shown.
 
+## Scheduled automatic replies (1.1.17)
+
+The same enrolled mailboxes now use a read-only request to
+`/users/{id}/mailboxSettings/automaticRepliesSetting` with a selection of status and
+scheduled start and end. The reader discards all other fields, including any reply text.
+Only finite scheduled intervals overlapping the read window are used. Times are in
+Solomon Islands time with an exclusive end. Personal leave suggestions remain unchanged.
+
+The source is recorded as `automatic_reply` in the existing daily history. A changed
+interval resets review on affected days. Graph provides only the current setting.
+History can retain completed days previously observed, but cannot reconstruct a
+schedule that disappeared before a successful read. A failed mailbox settings request
+preserves saved reviews and hides unverified current and future replies. Ordinary
+calendar events still refresh and the administrator sees a separate warning.
+
+Return estimates look for the next shift start within 30 days of the scheduled end,
+including unit schedules, individual assignments and public holidays. They are
+estimates only. A same-day reply or no suitable workday yields no estimate.
+See the [UAT checks](../deploy/uat/SIG-TRUST-UAT.md#scheduled-outlook-automatic-replies-1117).
+
 ## Approved leave in Outlook calendars (Microsoft 365)
 
 When leave is approved (a request approved by HR, or leave HR records directly), SIG TIME

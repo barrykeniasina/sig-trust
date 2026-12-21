@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\LeaveRecord;
 use App\Models\LeaveRequest;
 use App\Models\User;
+use App\Services\Attendance\WorkCalendar;
 use App\Support\Audit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -69,6 +70,31 @@ final class CalendarPilot
         return 'calendar:'.hash('sha256', $this->options['generation'].'|'.$id);
     }
 
+    /** Estimate the next scheduled shift, including weekends and applicable public holidays. */
+    private function expectedReturn(string $id, array $reply): ?string
+    {
+        $end = Carbon::createFromTimestamp($reply['end'], config('attendance.timezone'));
+        $day = $end->copy()->startOfDay();
+        if ($reply['start'] >= $day->timestamp) {
+            // A same-day reply gives no reliable indication of the next day back.
+            return null;
+        }
+        $employee = Employee::findOrFail($id);
+        $calendar = WorkCalendar::for([$id], $day->toDateString(), $day->copy()->addDays(30)->toDateString());
+        for ($i = 0; $i <= 30; $i++, $day->addDay()) {
+            $date = $day->toDateString();
+            if (! $calendar->isWorkDay($employee, $date)) {
+                continue;
+            }
+            $shift = $calendar->scheduleFor($employee, $date);
+            if ($day->copy()->setTimeFromTimeString($shift?->start() ?? '00:00')->gte($end)) {
+                return $date;
+            }
+        }
+
+        return null;
+    }
+
     public function sync(string $id, bool $force = false): bool
     {
         if (! $this->enabled() || ! in_array($id, $this->ids(), true)) {
@@ -96,7 +122,18 @@ final class CalendarPilot
                 $own = LeaveRecord::where('employee_id', $id)->whereNotNull('outlook_event_id')->pluck('outlook_event_id')->all();
                 try {
                     $state['events'] = $this->reader->read($mailbox, $now, $own);
-                    CalendarHistory::capture($id, $mailbox, $now, $state['events']);
+                    // MailboxSettings.Read can be unavailable even when Calendars.Read works.
+                    try {
+                        $reply = $this->reader->automaticReply($mailbox, $now);
+                        if ($reply) {
+                            $reply['expected_return'] = $this->expectedReturn($id, $reply);
+                            $state['events'][] = $reply;
+                        }
+                    } catch (\Throwable $e) {
+                        $state['reply_error'] = $e->getCode() === 403
+                            ? 'Automatic replies access denied' : 'Automatic replies unavailable';
+                    }
+                    CalendarHistory::capture($id, $mailbox, $now, $state['events'], isset($state['reply_error']));
                     $state['success'] = $now->timestamp;
                 } catch (\Throwable $e) {
                     // Never log an event, Graph response, access token or mailbox address.
@@ -130,7 +167,7 @@ final class CalendarPilot
         }
         $fresh = $this->fresh($state, $now) && $state['mailbox'] === $mailbox;
 
-        return ['identity' => hash('sha256', $mailbox), 'fresh' => $fresh, 'events' => $fresh ? $state['events'] : []];
+        return ['identity' => hash('sha256', $mailbox), 'fresh' => $fresh, 'reply_error' => isset($state['reply_error']), 'events' => $fresh ? $state['events'] : []];
     }
 
     private function time(?int $timestamp): ?string
@@ -144,7 +181,7 @@ final class CalendarPilot
         foreach ($this->ids() as $id) {
             $state = Cache::get($this->key($id), []);
             $rows[] = ['employee_id' => $id, 'attempt' => $this->time($state['attempt'] ?? null),
-                'success' => $this->time($state['success'] ?? null), 'error' => $state['error'] ?? null];
+                'success' => $this->time($state['success'] ?? null), 'error' => $state['error'] ?? null, 'reply_error' => $state['reply_error'] ?? null];
         }
 
         return ['enabled' => $this->options['enabled'], 'minutes' => $this->options['minutes'],
@@ -190,7 +227,7 @@ final class CalendarPilot
         }
         $state = Cache::get($this->key($id), []);
         $fresh = $this->fresh($state, $now) && ($state['mailbox'] ?? null) === $this->mailbox($id);
-        $result = ['updated' => $this->time($state['success'] ?? null), 'stale' => ! $fresh, 'events' => []];
+        $result = ['updated' => $this->time($state['success'] ?? null), 'stale' => ! $fresh, 'reply_unavailable' => $fresh && isset($state['reply_error']), 'events' => []];
         if (! $fresh) {
             return $result;
         }
@@ -215,7 +252,8 @@ final class CalendarPilot
                 'start' => $this->time($event['start']),
                 'end' => $this->time($event['end'] - ($event['all_day'] ? 1 : 0)),
                 'shared' => ! $personal && $event['share'],
-                'conflict' => $approved !== null && $kind !== 'away',
+                'expected_return' => $event['expected_return'] ?? null,
+                'conflict' => $approved !== null && ! in_array($kind, ['away', 'automatic_reply'], true),
             ];
         }
         usort($result['events'], fn ($a, $b) => strcmp($a['start'], $b['start']));

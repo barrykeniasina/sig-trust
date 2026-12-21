@@ -277,6 +277,30 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
 
+### Scheduled Outlook automatic replies (1.1.17)
+
+The existing Outlook reader also checks automatic replies for each enrolled officer.
+Grant the Graph application `MailboxSettings.Read` with administrator consent and
+check mailbox access. This uses the existing pilot switch, staff list and sync interval.
+No new scheduled task or database migration is needed.
+
+1. Set a time range in **Outlook → Automatic Replies** for a test account.
+   No calendar category is required. Run **Sync now** in the Outlook calendar pilot.
+2. During the time range, select **Today → Outlook now → Out of office**.
+   Look for **Outlook automatic replies**, start and end times and the estimated return.
+   The estimate uses the next scheduled shift starting at or after the end, skipping
+   applicable holidays and non-working days. A same-day reply has no return estimate.
+3. Open **Reports → Outlook activity → Out of office** to include both calendar and
+   automatic reply entries. **Automatic replies only** narrows this to mailbox schedules.
+   Check a covered working day, both exports, **Confirm day** and **Reopen day**.
+   The schedule gives no reason for the absence. The Holiday filter, leave approval,
+   balances and official attendance stay independent.
+4. Disable replies and sync. The live notice should clear. Completed days remain in Reports.
+   Replies without a scheduled time range do not create an absence.
+5. Check **Kiosks & accounts → Outlook calendar pilot** for mailbox warnings.
+   The calendar-read command reports unavailable reply schedules separately. If access
+   fails, check consent and mailbox scope. Calendar events remain available.
+
 ### Outlook in daily reports (1.1.16)
 
 After the first successful calendar sync, open **Reports → Outlook activity → Holiday**.
@@ -634,6 +658,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.17-update** | Scheduled Outlook automatic replies in Today and Reports, estimated returns, daily review and exports (section 9). Uses `MailboxSettings.Read`. | **Update for 1.1.16** |
 | **1.1.16-update** | Outlook history, date and activity filters, daily PDF and CSV, audited confirmation by day (section 9). Adds `outlook_report_days`. | **Update for 1.1.15** |
 | **1.1.15-update** | Optional read-only Outlook pilot, scoped Today activities, My leave calendar and administrator sync controls (section 9). Disabled by default. No database migration. | **Update for 1.1.14** |
 | **1.1.14-update** | Today dashboard with scoped counts, division rates and event site activity (section 9). No database change. | **Update for 1.1.13** |

@@ -25,6 +25,9 @@ final class CalendarRead extends Command
         }
         $this->info("Calendar read complete. Failed or locked mailboxes: $failed");
 
-        return $failed ? self::FAILURE : self::SUCCESS;
+        $warnings = count(array_filter($pilot->status()['staff'], fn ($row) => $row['reply_error'] !== null));
+        $this->info("Automatic reply schedules unavailable: $warnings");
+
+        return $failed || $warnings ? self::FAILURE : self::SUCCESS;
     }
 }
