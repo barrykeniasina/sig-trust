@@ -140,7 +140,7 @@ class AttendanceController extends Controller
             'departments' => Department::when($units !== null, fn ($q) => $q->whereIn('id', $units ?: [0]))
                 ->orderBy('name')->get(['id', 'name', 'parent_id', 'kind', 'active']),
             'sites' => Site::orderBy('name')->get(['id', 'name', 'active']),
-            'employees' => Employee::query()->tap(fn ($q) => $user->limitToVisible($q))
+            'employees' => Employee::query()->notDeleted()->tap(fn ($q) => $user->limitToVisible($q))
                 ->orderBy('display_name')->get(['employee_id', 'display_name', 'employment_status', 'department_id']),
             'timezone' => config('attendance.timezone'),
         ];

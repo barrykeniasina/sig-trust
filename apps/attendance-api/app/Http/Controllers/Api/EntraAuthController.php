@@ -87,9 +87,14 @@ class EntraAuthController extends Controller
             if (! $employee) {
                 $graphUser = $this->entra->user($oid);
                 $employee = $graphUser ? $this->directory->upsert($graphUser) : null;
+                // Not matched: a member of a group attached to a unit that adds its members.
+                $employee ??= $graphUser ? $this->directory->addFromGroupsOnSignIn($graphUser) : null;
             }
             if (! $employee) {
                 throw new EntraException('ENTRA_NOT_EMPLOYEE', 'no employee number for '.$oid);
+            }
+            if ($employee->isHeld()) {
+                throw new EntraException('EMPLOYEE_DISABLED', 'staff record disabled or deleted by HR: '.$employee->employee_id);
             }
             $user = DB::transaction(function () use ($employee, $oid, $upn, $email, $claims) {
                 // An account that already belongs to this employee (e.g. self-registered) is linked.

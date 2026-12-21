@@ -22,6 +22,7 @@ class DeletedController extends Controller
         'holiday' => ['schedules', 'Public holiday'],
         'payroll_run' => ['payroll_check', 'Payroll staff list'],
         'role' => ['roles', 'Role'],
+        'employee' => ['people', 'Staff record'],
     ];
 
     public function index(Request $request)
@@ -49,20 +50,43 @@ class DeletedController extends Controller
             $items = $items->concat(Role::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
                 ->map(fn (Role $r) => $this->item('role', $r->id, $r->name, $r->code.' · scope '.$r->scope, $r->deleted_at, $r->deleted_by)));
         }
-        $names = User::whereIn('id', $items->pluck('deleted_by')->filter()->unique()->values()->all() ?: [0])->pluck('display_name', 'id');
+        $names = User::whereIn('id', $items->pluck('deleted_by')->filter(fn ($v) => is_int($v))->unique()->values()->all() ?: [0])->pluck('display_name', 'id');
+        if (in_array('employee', $types, true)) {
+            // Staff records HR deleted on the People page (within the user's scope).
+            $items = $items->concat(\App\Models\Employee::where('status_hold', 'deleted')->with('department')
+                ->tap(fn ($q) => $user->limitToVisible($q))->orderByDesc('status_hold_at')->limit(200)->get()
+                ->map(fn ($e) => [
+                    'type' => 'employee', 'type_label' => self::TYPES['employee'][1], 'id' => (string) $e->employee_id,
+                    'name' => $e->display_name,
+                    'detail' => $e->employee_id.($e->department ? ' · '.$e->department->name : '').($e->status_hold_reason ? ' · '.$e->status_hold_reason : ''),
+                    'deleted_at' => $e->status_hold_at ? \Illuminate\Support\Carbon::parse($e->status_hold_at, 'UTC')->toIso8601String() : null,
+                    'deleted_by' => null, 'deleted_by_name' => preg_replace('/^user:/', '', (string) $e->status_hold_by),
+                ]));
+        }
 
         return ['items' => $items->sortByDesc('deleted_at')->values()->map(fn ($i) => $i + ['deleted_by_name' => $names[$i['deleted_by']] ?? null])];
     }
 
     /** POST /deleted/{type}/{id}/restore */
-    public function restore(Request $request, string $type, int $id)
+    public function restore(Request $request, string $type, string $id)
     {
         $user = $request->user();
         if (! in_array($type, $this->allowedTypes($user), true)) {
             return response()->json(['error' => 'FORBIDDEN'], 403);
         }
         $actor = Audit::actorFor($user);
+        if ($type !== 'employee') {
+            abort_unless(ctype_digit($id), 404);
+            $id = (int) $id;
+        }
         switch ($type) {
+            case 'employee':
+                // Back to disabled: HR checks the record, then enables it on the People page.
+                $employee = \App\Models\Employee::where('status_hold', 'deleted')->tap(fn ($q) => $user->limitToVisible($q))->findOrFail($id);
+                $employee->forceFill(['employment_status' => 'inactive', 'status_hold' => 'disabled', 'status_hold_by' => $actor,
+                    'status_hold_at' => now()->format('Y-m-d H:i:s.v')])->save();
+                Audit::record($actor, 'employee.restored', 'employee:'.$employee->employee_id);
+                break;
             case 'holiday':
                 $holiday = PublicHoliday::onlyTrashed()->findOrFail($id);
                 if (PublicHoliday::whereDate('holiday_date', $holiday->holiday_date)->where('province', $holiday->province)->exists()) {

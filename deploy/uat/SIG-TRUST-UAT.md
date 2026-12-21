@@ -266,6 +266,34 @@ old backups, so check the free disk space. With Microsoft sign-in or Outlook on,
 30 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh sync >> backups/sync.log 2>&1
 ```
 
+**Disable or delete a staff record (from 1.1.5).** On the People page, HR officers, ministry administrators
+and the Administrator can use **Disable** next to a person's status. A reason is optional. A disabled person
+cannot clock in or sign in, and their linked accounts are turned off. **Enable** turns the record and those
+accounts back on. **Delete** works only on a disabled record. It removes the person from staff lists and reports,
+but keeps their attendance history. Deleted records can be restored under **Deleted items**, and come back
+disabled. The registry file, the Entra ID sync and group syncs never undo a disable or delete, and a group never
+re-adds a deleted person. Nobody can disable their own record.
+
+**Entra ID groups for each unit (from 1.1.4).** On the Organisation page, choose a ministry, division or unit,
+then **Attach an Entra ID group** with the group's Object ID. Find it in the Entra admin centre under Groups,
+then the group, then Overview. For example, attach MoFT-AllStaff `2d1d2a8e-34fb-4ec0-810a-d2bf2b0302a6` to the
+Ministry of Finance and Treasury. Once a group is attached, the sync reads only the attached groups, not the whole
+tenant. `ENTRA_SYNC_GROUP_ID` is then not used. Each group has these settings:
+
+- **Add members who have no staff record:** off means only existing staff are linked, by employee number or work
+  email. On means every member becomes staff of the unit. A member without an employee number in Entra ID gets a
+  number like `E-3F2A9C1B7D`. Such a member can also sign in with Microsoft before the next sync.
+- **Placement:** place members who are in no unit yet, keep members in this unit or a unit below it, or do not
+  place members.
+- **Supervisors from Entra managers:** a supervisor chosen by HR is always kept.
+- **Pause** and **Detach**. Detaching removes and moves nobody.
+
+HR officers and ministry administrators attach, change and sync only the groups of their own units. The
+Administrator can do this for every unit. If a person is in groups of a unit and of a unit above it, the lower unit
+is used. A member who leaves the group is marked removed. HR-entered staff only lose the link. The hourly
+`./uat.sh sync` reads all attached groups. This needs the Microsoft Graph application permission
+`GroupMember.Read.All` with admin consent, as well as `User.Read.All`.
+
 **Windows sign-ins as a secondary clock-in (from 1.1.3).** On a working day with no kiosk record and no
 leave, the first Windows sign-in on the MoF network counts as the clock-in and the last one as the
 clock-out. The day shows as present with the flag "From computer sign-in". Late arrivals are still
@@ -448,6 +476,8 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.5-update** | HR can disable, enable and delete staff records on the People page, and restore them under Deleted items. Syncs never undo it (section 9) | **Update for 1.1.4**: install 1.1.4 first (0.22 GB) |
+| **1.1.4-update** | Entra ID groups attached to units on the Organisation page. The sync reads only those groups. HR officers manage the groups of their own units. Members can be added as staff, placed, and given supervisors from Entra managers (section 9) | **Update for 1.1.3**: install 1.1.3 first (0.22 GB) |
 | **1.1.3-update** | Windows sign-ins on the MoF network as a secondary clock-in and clock-out, flagged "From computer sign-in" (section 9, off until `ENTRA_SIGNIN_NETWORKS` is set). New `./uat.sh signins`. Fix: the Entra ID sync read only the first 999 users; it now reads them all | **Update for 1.1.2**: install 1.1.2 first (0.22 GB) |
 
 The package files are too large for git. They are in `deploy/uat/dist/` on the build computer. Each one has a

@@ -65,7 +65,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/admin', label: 'Kiosks & accounts', short: 'Admin', icon: Settings, show: (u) => may(u, 'devices') || may(u, 'users') },
       { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
-      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') },
+      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') },
     ],
   },
 ];

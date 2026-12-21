@@ -52,6 +52,10 @@ class RegistrySync extends Command
                 }
                 $department = $record['department'] !== '' ? Department::firstOrCreate(['name' => $record['department']]) : null;
                 $employee = Employee::find($record['id']) ?? new Employee(['employee_id' => $record['id']]);
+                if ($employee->isDeleted()) {
+                    $seen[] = $record['id']; // deleted by HR in the app: left as it is
+                    continue;
+                }
                 $email = strtolower($record['email'] ?? '');
                 if ($email !== '' && (strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL))) {
                     $problems[] = "{$record['id']}: \"{$record['email']}\" is not an email address; kept the old one";
@@ -66,7 +70,8 @@ class RegistrySync extends Command
                     'display_name' => $record['fullName'],
                     // No unit in the registry: keep the one HR placed the person in.
                     'department_id' => $department?->id ?? $employee->department_id,
-                    'employment_status' => strtolower($record['employmentStatus']) ?: 'unknown',
+                    // Disabled or deleted by HR in the app: the status stays as HR set it.
+                    'employment_status' => $employee->isHeld() ? $employee->employment_status : (strtolower($record['employmentStatus']) ?: 'unknown'),
                     'source' => 'registry',
                     'organisation' => ($record['organisation'] ?? '') ?: null,
                     'division' => ($record['division'] ?? '') ?: null,
@@ -81,6 +86,7 @@ class RegistrySync extends Command
             }
             // Only registry employees can leave through the registry file.
             $counts['removed'] = Employee::where('source', 'registry')
+                ->whereNull('status_hold')
                 ->whereNotIn('employee_id', $seen ?: [''])
                 ->where('employment_status', '!=', 'removed')
                 ->update(['employment_status' => 'removed', 'updated_at' => now()->format('Y-m-d H:i:s.v')]);

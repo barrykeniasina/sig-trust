@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\EntraAuthController;
 use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrganisationController;
+use App\Http\Controllers\Api\EntraGroupController;
 use App\Http\Controllers\Api\PeopleController;
 use App\Http\Controllers\Api\PhotoController;
 use App\Http\Controllers\Api\RegistrationController;
@@ -134,8 +135,14 @@ Route::prefix('attendance/api')->group(function () {
             Route::middleware('in_scope')->post('/people/{employeeId}/cards/{cardId}/reprint', [CardController::class, 'reprint'])
                 ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
             Route::post('/entra/sync', [PeopleController::class, 'entraSync']);
+            Route::post('/org/entra-groups/{id}/sync', [EntraGroupController::class, 'sync'])->whereNumber('id');
             Route::middleware('in_scope')->put('/people/{employeeId}/email', [PeopleController::class, 'updateEmail'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            // HR disables or enables a staff record (deleting needs the delete permission).
+            Route::middleware('in_scope')->post('/people/{employeeId}/{action}', [PeopleController::class, 'hold'])
+                ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'action' => 'disable|enable']);
         });
+        Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/{action}', [PeopleController::class, 'hold'])
+            ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'action' => 'delete']);
         Route::middleware(['perm:people,delete', 'in_scope'])->post('/people/{employeeId}/cards/{cardId}/cancel', [CardController::class, 'cancel'])
             ->where(['employeeId' => '[A-Za-z0-9._-]{1,50}', 'cardId' => '[A-Z0-9]{12}']);
 
@@ -150,10 +157,15 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:organisation,read')->group(function () {
             Route::get('/org', [OrganisationController::class, 'index']);
             Route::get('/org/staff', [OrganisationController::class, 'staff']);
+            Route::get('/org/entra-groups', [EntraGroupController::class, 'index']);
         });
         Route::middleware('perm:organisation,create')->post('/org/units', [OrganisationController::class, 'storeUnit']);
         Route::middleware('perm:organisation,update')->group(function () {
             Route::put('/org/units/{id}', [OrganisationController::class, 'updateUnit'])->whereNumber('id');
+            // Entra ID groups attached to units (in the user's own units: checked inside).
+            Route::post('/org/entra-groups', [EntraGroupController::class, 'store']);
+            Route::put('/org/entra-groups/{id}', [EntraGroupController::class, 'update'])->whereNumber('id');
+            Route::delete('/org/entra-groups/{id}', [EntraGroupController::class, 'destroy'])->whereNumber('id');
             Route::middleware('in_scope:unplaced')->put('/people/{employeeId}/placement', [OrganisationController::class, 'updatePlacement'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
 
@@ -221,7 +233,7 @@ Route::prefix('attendance/api')->group(function () {
         // Deleted items (soft delete): whoever may delete an item may restore it (checked inside).
         Route::get('/deleted', [\App\Http\Controllers\Api\DeletedController::class, 'index']);
         Route::post('/deleted/{type}/{id}/restore', [\App\Http\Controllers\Api\DeletedController::class, 'restore'])
-            ->whereIn('type', ['holiday', 'payroll_run', 'role'])->whereNumber('id');
+            ->whereIn('type', ['holiday', 'payroll_run', 'role', 'employee'])->where('id', '[A-Za-z0-9._-]{1,50}');
 
         // Audit trail
         Route::middleware('perm:audit,read')->get('/audit', [AdminController::class, 'audit']);

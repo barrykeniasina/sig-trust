@@ -13,6 +13,8 @@ interface Person {
   display_name: string;
   department: string | null;
   employment_status: string;
+  /** Disabled by HR here: syncs keep it disabled until HR enables it. */
+  hold: { by: string | null; at: string; reason: string | null } | null;
   source: 'registry' | 'entra' | 'self' | 'manual';
   email: string | null;
   entra_linked: boolean;
@@ -41,6 +43,8 @@ interface Registration {
 interface EntraStatus {
   enabled: boolean;
   group_scoped: boolean;
+  /** Active groups attached to units (Organisation page): the sync reads only those. */
+  unit_groups?: number;
   employee_id_attribute: string;
   auto_provision: boolean;
   redirect_uri: string;
@@ -154,8 +158,11 @@ export default function People() {
 
   const sync = () =>
     run('sync', async () => {
-      const result = await api<{ counts: Record<string, number> }>('/entra/sync', { method: 'POST' });
+      const result = await api<{ mode: 'groups' | 'directory'; counts: Record<string, number>; groups?: { group: string; counts: Record<string, number> }[] }>('/entra/sync', { method: 'POST' });
       const c = result.counts;
+      if (result.mode === 'groups') {
+        return `Entra ID sync of ${result.groups?.length ?? 0} group(s) (${(result.groups ?? []).map((g) => g.group).join(', ')}): ${c.seen} members read, ${c.added} added, ${c.linked} linked, ${c.placed} placed in a unit, ${c.updated} updated, ${c.removed} removed, ${c.skipped} skipped (no record and the group does not add members). Supervisors from Entra managers: ${c.supervisors_set ?? 0} set, ${c.supervisors_kept ?? 0} kept as chosen by HR.`;
+      }
       return `Entra ID sync: ${c.seen} users read, ${c.created} added, ${c.updated} updated, ${c.linked} linked to registry records, ${c.removed} removed, ${c.skipped} skipped (no employee number or matching email). Supervisors from Entra managers: ${c.supervisors_set ?? 0} set, ${c.supervisors_cleared ?? 0} cleared, ${c.supervisors_kept ?? 0} kept as chosen by HR, ${c.managers_unknown ?? 0} managers not in attendance, ${c.supervisor_roles_given ?? 0} new supervisor accounts.`;
     });
 
@@ -168,6 +175,33 @@ export default function People() {
     run(`email:${p.employee_id}`, async () => {
       const r = await api<{ email: string | null }>(`/people/${enc(p.employee_id)}/email`, { method: 'PUT', body: { email: value.trim() || null } });
       return r.email ? `${p.display_name}: email set to ${r.email}.` : `${p.display_name}: email removed.`;
+    });
+  };
+
+  /** Disable, enable or delete a staff record (delete: only a disabled one; restored under Deleted items). */
+  const setHold = (p: Person, action: 'disable' | 'enable' | 'delete') => {
+    let reason: string | null = null;
+    if (action === 'disable') {
+      reason = window.prompt(
+        `Disable ${p.display_name} (${p.employee_id})?\n\nThey cannot clock in or sign in, and their accounts are disabled. Entra ID and the registry file do not turn them back on: only "Enable" here does.\n\nReason (optional):`,
+        '',
+      );
+      if (reason === null) return;
+    } else if (action === 'delete') {
+      reason = window.prompt(
+        `Delete the staff record of ${p.display_name} (${p.employee_id})?\n\nIt disappears from staff lists and reports. Their attendance history is kept, and the record can be restored under Deleted items.\n\nReason (optional):`,
+        '',
+      );
+      if (reason === null) return;
+    }
+    run(`hold:${p.employee_id}`, async () => {
+      const r = await api<{ accounts_disabled?: number; accounts_enabled?: number }>(`/people/${enc(p.employee_id)}/${action}`, {
+        method: 'POST',
+        body: { reason: reason?.trim() || null },
+      });
+      if (action === 'disable') return `${p.display_name} disabled${r.accounts_disabled ? `, with ${r.accounts_disabled} account(s)` : ''}.`;
+      if (action === 'enable') return `${p.display_name} enabled again${r.accounts_enabled ? `, with ${r.accounts_enabled} account(s)` : ''}.`;
+      return `${p.display_name} deleted. Restore it under Deleted items if needed.`;
     });
   };
 
@@ -299,13 +333,18 @@ export default function People() {
                 {entra.auto_provision ? '; an officer account is created on first sign-in' : ''}. Employees are matched on the Entra
                 property <code>{entra.employee_id_attribute}</code>, or, without it, on the email of an employee from the registry
                 file or entered by HR
-                {entra.group_scoped ? '. They must be members of the attendance group' : ''}.
+                {entra.unit_groups
+                  ? `. The sync reads only the ${entra.unit_groups} Entra group(s) attached to units on the Organisation page`
+                  : entra.group_scoped
+                    ? '. They must be members of the attendance group'
+                    : ''}
+                .
               </p>
               <p>
                 {entra.employees} employees from Entra ID.{' '}
                 {entra.last_sync ? `Last sync ${entra.last_sync.at} by ${entra.last_sync.by}.` : 'Not synchronised yet.'}
               </p>
-              {may('people', 'update') && user?.scope === 'all' ? (
+              {may('people', 'update') && (user?.scope === 'all' || (user?.scope === 'organisation' && !!entra.unit_groups)) ? (
                 <button className="primary" onClick={sync} disabled={!!busy}>
                   {busy === 'sync' ? 'Synchronising…' : 'Sync employees from Entra ID'}
                 </button>
@@ -372,7 +411,32 @@ export default function People() {
                 </td>
                 <td>{p.account ? `${p.account.username}${p.account.auth_source === 'entra' ? ' (Microsoft)' : ''}` : '—'}</td>
                 <td>
-                  <span className={`status status-${p.employment_status}`}>{p.employment_status}</span>
+                  <span className={`status status-${p.hold ? 'inactive' : p.employment_status}`}>{p.hold ? 'disabled' : p.employment_status}</span>
+                  {p.hold && (
+                    <small className="muted" style={{ display: 'block' }} title={p.hold.reason ?? undefined}>
+                      by {p.hold.by?.replace(/^user:/, '') ?? '—'}, {p.hold.at}
+                      {p.hold.reason ? `: ${p.hold.reason}` : ''}
+                    </small>
+                  )}
+                  {!own(p) && (
+                    <div className="actions">
+                      {may('people', 'update') && !p.hold && (
+                        <button className="secondary small" disabled={!!busy} onClick={() => setHold(p, 'disable')}>
+                          Disable
+                        </button>
+                      )}
+                      {may('people', 'update') && p.hold && (
+                        <button className="secondary small" disabled={!!busy} onClick={() => setHold(p, 'enable')}>
+                          Enable
+                        </button>
+                      )}
+                      {may('people', 'delete') && p.hold && (
+                        <button className="secondary small danger" disabled={!!busy} onClick={() => setHold(p, 'delete')}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <div className="actions">

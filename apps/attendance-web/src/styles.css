@@ -601,3 +601,10 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
   .print-qr { position: fixed; left: 0; top: 0; margin: 0; width: 90mm; border: 0; }
   @page { margin: 8mm; }
 }
+
+/* Entra ID groups attached to a unit (Organisation page) */
+.entra-groups { margin-top: 1rem; border-top: 1px solid var(--ax-neutral-border); padding-top: 0.75rem; }
+.entra-group-list { list-style: none; padding: 0; margin: 0.5rem 0; }
+.entra-group-list li { padding: 0.5rem 0; border-bottom: 1px solid var(--ax-neutral-border); }
+.entra-group-list .actions { margin-top: 0.35rem; display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.entra-group-form { display: grid; gap: 0.5rem; max-width: 640px; margin-top: 0.5rem; }

@@ -56,7 +56,7 @@ class DailySummaryService
         $from = $fromLocal->copy()->setTimezone($tz)->startOfDay();
         $to = $toLocal->copy()->setTimezone($tz)->startOfDay();
 
-        $employees = Employee::with('department')
+        $employees = Employee::with('department')->notDeleted() // deleted by HR: not in reports
             ->when($employeeIds !== null, fn ($q) => $q->whereInList('employee_id', $employeeIds))
             // A unit includes the units below it.
             ->when($departmentId, fn ($q) => $q->whereIn('department_id', $this->org->subtreeIds($departmentId)))

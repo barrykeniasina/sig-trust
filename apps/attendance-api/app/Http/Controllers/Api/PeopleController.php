@@ -31,13 +31,16 @@ class PeopleController extends Controller
         $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
         $tz = config('attendance.timezone');
 
-        return ['employees' => Employee::with('department')
+        return ['employees' => Employee::with('department')->notDeleted()
             ->tap(fn ($q) => $request->user()->limitToVisible($q))
             ->orderBy('display_name')->get()->map(fn (Employee $e) => [
             'employee_id' => $e->employee_id,
             'display_name' => $e->display_name,
             'department' => $e->department?->name,
             'employment_status' => $e->employment_status,
+            // Disabled by HR (People page): who, when and why.
+            'hold' => $e->status_hold ? ['by' => $e->status_hold_by, 'at' => \Illuminate\Support\Carbon::parse($e->status_hold_at)
+                ->setTimezone(config('attendance.timezone'))->format('Y-m-d H:i'), 'reason' => $e->status_hold_reason] : null,
             'source' => $e->source,
             'email' => $e->email,
             'entra_linked' => $e->entra_object_id !== null,
@@ -197,6 +200,68 @@ class PeopleController extends Controller
             ->header('Cache-Control', 'no-store');
     }
 
+    /**
+     * POST /people/{employeeId}/disable | enable | delete (HR and administrators, in their scope).
+     * Disable: the person cannot clock in or sign in; their accounts are disabled. Delete (only a
+     * disabled record): hidden everywhere and from reports, history kept, restored under Deleted
+     * items. The registry, Entra ID and group syncs never undo either.
+     */
+    public function hold(Request $request, string $employeeId, string $action)
+    {
+        $data = $request->validate(['reason' => 'nullable|string|max:500']);
+        $actor = $request->user();
+        $employee = Employee::findOrFail($employeeId);
+        if ((string) $actor->employee_id === (string) $employee->employee_id) {
+            return response()->json(['error' => 'CANNOT_CHANGE_OWN_RECORD'], 409);
+        }
+        $by = Audit::actorFor($actor);
+        $now = now()->format('Y-m-d H:i:s.v');
+
+        return DB::transaction(function () use ($employee, $action, $data, $by, $now) {
+            $employee = Employee::lockForUpdate()->find($employee->employee_id);
+            if ($action === 'disable') {
+                if ($employee->status_hold !== null) {
+                    return response()->json(['error' => 'ALREADY_IN_THAT_STATE'], 409);
+                }
+                $accounts = User::where('employee_id', $employee->employee_id)->where('active', true)->get();
+                foreach ($accounts as $account) {
+                    $account->forceFill(['active' => false])->save();
+                    DB::table('sessions')->where('user_id', $account->id)->delete();
+                }
+                $employee->forceFill(['status_before_hold' => $employee->employment_status, 'employment_status' => 'inactive',
+                    'status_hold' => 'disabled', 'status_hold_by' => $by, 'status_hold_at' => $now, 'status_hold_reason' => $data['reason'] ?? null])->save();
+                Audit::record($by, 'employee.disabled', 'employee:'.$employee->employee_id,
+                    ['reason' => $data['reason'] ?? null, 'accounts_disabled' => $accounts->pluck('id')->all()]);
+
+                return ['employee_id' => $employee->employee_id, 'status' => 'disabled', 'accounts_disabled' => $accounts->count()];
+            }
+            if ($action === 'enable') {
+                if ($employee->status_hold !== 'disabled') {
+                    return response()->json(['error' => 'ALREADY_IN_THAT_STATE'], 409);
+                }
+                // The accounts this record's disabling turned off (not ones disabled for other reasons).
+                $last = DB::table('audit_events')->where('action', 'employee.disabled')->where('object_ref', 'employee:'.$employee->employee_id)
+                    ->orderByDesc('id')->value('metadata');
+                $ids = json_decode($last ?? '{}', true)['accounts_disabled'] ?? [];
+                $enabled = $ids ? User::whereIn('id', $ids)->where('employee_id', $employee->employee_id)->update(['active' => true]) : 0;
+                $employee->forceFill(['employment_status' => $employee->status_before_hold ?: 'active', 'status_before_hold' => null,
+                    'status_hold' => null, 'status_hold_by' => null, 'status_hold_at' => null, 'status_hold_reason' => null])->save();
+                Audit::record($by, 'employee.enabled', 'employee:'.$employee->employee_id, ['accounts_enabled' => $enabled]);
+
+                return ['employee_id' => $employee->employee_id, 'status' => $employee->employment_status, 'accounts_enabled' => $enabled];
+            }
+            // delete
+            if ($employee->status_hold !== 'disabled') {
+                return response()->json(['error' => $employee->status_hold === 'deleted' ? 'ALREADY_IN_THAT_STATE' : 'DISABLE_FIRST'], 409);
+            }
+            $employee->forceFill(['employment_status' => 'deleted', 'status_hold' => 'deleted', 'status_hold_by' => $by,
+                'status_hold_at' => $now, 'status_hold_reason' => $data['reason'] ?? $employee->status_hold_reason])->save();
+            Audit::record($by, 'employee.deleted', 'employee:'.$employee->employee_id, ['reason' => $data['reason'] ?? null]);
+
+            return ['employee_id' => $employee->employee_id, 'status' => 'deleted'];
+        });
+    }
+
     public function entraStatus()
     {
         $last = DB::table('audit_events')->where('action', 'entra.synced')->orderByDesc('id')->first(['occurred_at', 'actor', 'metadata']);
@@ -204,6 +269,8 @@ class PeopleController extends Controller
         return [
             'enabled' => EntraClient::enabled(),
             'group_scoped' => filled(config('attendance.entra.sync_group_id')),
+            // Groups attached to units (Organisation page): the sync reads only those.
+            'unit_groups' => \App\Models\EntraUnitGroup::where('active', true)->count(),
             'employee_id_attribute' => config('attendance.entra.employee_id_attribute'),
             'auto_provision' => (bool) config('attendance.entra.auto_provision'),
             'redirect_uri' => config('attendance.entra.redirect_uri'),
@@ -221,12 +288,24 @@ class PeopleController extends Controller
         if (! EntraClient::enabled()) {
             return response()->json(['error' => 'ENTRA_DISABLED'], 409);
         }
-        // The directory sync touches everyone: the Administrator (full access) only.
-        if ($request->user()->scope() !== 'all') {
-            return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
+        $user = $request->user();
+        $groups = EntraDirectorySync::groupMode();
+        // With groups attached to units, HR officers and ministry administrators sync the groups
+        // of their own units. Without, the sync reads the whole directory: the Administrator only.
+        if ($user->scope() !== 'all' && ! ($groups && $user->scope() === 'organisation')) {
+            return response()->json(['error' => $groups ? 'SUPER_ADMIN_ONLY' : 'NO_GROUPS_FOR_UNIT'], 403);
         }
         try {
-            return ['counts' => $sync->syncAll(Audit::actorFor($request->user()))];
+            if ($groups) {
+                $result = $sync->syncGroups(Audit::actorFor($user), $user->unitIds());
+                if (! $result['groups']) {
+                    return response()->json(['error' => 'NO_GROUPS_FOR_UNIT'], 409);
+                }
+
+                return ['mode' => 'groups', 'counts' => $result['totals'], 'groups' => $result['groups']];
+            }
+
+            return ['mode' => 'directory', 'counts' => $sync->syncAll(Audit::actorFor($user))];
         } catch (EntraException $e) {
             report($e);
 

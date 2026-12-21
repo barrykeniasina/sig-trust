@@ -247,6 +247,10 @@ class AdminController extends Controller
         if (! $request->user()->mayAssignRole($user->roleRecord)) {
             return response()->json(['error' => 'SUPER_ADMIN_ONLY'], 403);
         }
+        // The staff record is disabled or deleted by HR: enable that first (People page).
+        if ($data['active'] && $user->employee_id && \App\Models\Employee::whereKey($user->employee_id)->whereNotNull('status_hold')->exists()) {
+            return response()->json(['error' => 'EMPLOYEE_DISABLED'], 409);
+        }
         $user->active = $data['active'];
         $user->save();
         if (! $user->active) {

@@ -3,9 +3,9 @@ import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 
 interface DeletedItem {
-  type: 'holiday' | 'payroll_run' | 'role';
+  type: 'holiday' | 'payroll_run' | 'role' | 'employee';
   type_label: string;
-  id: number;
+  id: number | string;
   name: string | null;
   detail: string;
   deleted_at: string | null;
@@ -36,7 +36,7 @@ export default function Deleted() {
     setError('');
     setDone('');
     try {
-      await api(`/deleted/${item.type}/${item.id}/restore`, { method: 'POST' });
+      await api(`/deleted/${item.type}/${encodeURIComponent(String(item.id))}/restore`, { method: 'POST' });
       setDone(`${item.type_label} “${item.name ?? item.id}” restored.`);
       load();
     } catch (e) {
@@ -48,8 +48,9 @@ export default function Deleted() {
     <>
       <h1>Deleted items</h1>
       <p className="muted">
-        Removed public holidays, payroll staff lists and roles are kept here and can be restored. People, accounts, cards, leave and units
-        are never deleted: they are marked removed, disabled, cancelled or inactive instead. Purged photos cannot be restored.
+        Removed public holidays, payroll staff lists, roles and staff records deleted on the People page are kept here and can be
+        restored. A restored staff record comes back disabled: check it, then enable it on the People page. Accounts, cards, leave and
+        units are never deleted: they are disabled, cancelled or made inactive instead. Purged photos cannot be restored.
       </p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>

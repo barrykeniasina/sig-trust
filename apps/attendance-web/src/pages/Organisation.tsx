@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Building2, ChevronDown, ChevronRight, Landmark, Plus, Search, UserPlus, Users } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, Landmark, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 import { useAuth } from '../auth';
@@ -36,6 +36,27 @@ interface StaffMember {
   schedule_from: string | null;
   next_schedule: { name: string | null; from: string } | null;
 }
+
+interface EntraGroup {
+  id: number;
+  unit_id: number;
+  unit: string | null;
+  group_id: string;
+  display_name: string;
+  add_members: boolean;
+  placement: 'never' | 'unplaced' | 'within';
+  follow_managers: boolean;
+  active: boolean;
+  staff: number;
+  last_synced_at: string | null;
+  last_counts: Record<string, number> | null;
+}
+
+const PLACEMENT_LABEL: Record<EntraGroup['placement'], string> = {
+  unplaced: 'Place members who are in no unit yet in this unit',
+  within: 'Keep members in this unit or a unit below it (move them here if they are elsewhere)',
+  never: 'Do not place members (HR places them)',
+};
 
 const KIND_LABEL: Record<Unit['kind'], string> = { ministry: 'Ministry', division: 'Division', unit: 'Unit' };
 const KIND_ICON = { ministry: Landmark, division: Building2, unit: Users };
@@ -78,6 +99,17 @@ export default function Organisation() {
   const [placing, setPlacing] = useState<StaffMember | null>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [groups, setGroups] = useState<EntraGroup[]>([]);
+  const [entraOn, setEntraOn] = useState(false);
+  const loadGroups = useCallback(async () => {
+    try {
+      const result = await api<{ enabled: boolean; groups: EntraGroup[] }>('/org/entra-groups');
+      setGroups(result.groups);
+      setEntraOn(result.enabled);
+    } catch {
+      setGroups([]);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -107,6 +139,7 @@ export default function Organisation() {
 
   useEffect(() => {
     load();
+    loadGroups();
     api<Reference>('/reference').then((r) => setPeople(r.employees)).catch(() => undefined);
   }, [load]);
   useEffect(() => {
@@ -435,6 +468,22 @@ export default function Organisation() {
                   }}
                 />
               )}
+              {(entraOn || groups.some((g) => g.unit_id === unit.id)) && (
+                <EntraGroups
+                  unit={unit}
+                  units={units}
+                  groups={groups}
+                  canUpdate={canUpdate}
+                  canSync={may('people', 'update')}
+                  onChanged={(message) => {
+                    if (message) setDone(message);
+                    loadGroups();
+                    load();
+                    loadStaff(selected);
+                  }}
+                  onError={setError}
+                />
+              )}
             </section>
           )}
 
@@ -728,6 +777,194 @@ function AddHrOfficer({ unit, onCancel, onSaved }: { unit: Unit; onCancel: () =>
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Entra ID groups attached to the unit: the directory sync reads only attached groups. Each group
+ * says whether members with no staff record are added, where members are placed, and whether
+ * their Entra managers become their supervisors.
+ */
+function EntraGroups({
+  unit,
+  units,
+  groups,
+  canUpdate,
+  canSync,
+  onChanged,
+  onError,
+}: {
+  unit: Unit;
+  units: Unit[];
+  groups: EntraGroup[];
+  canUpdate: boolean;
+  canSync: boolean;
+  onChanged: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const here = groups.filter((g) => g.unit_id === unit.id);
+  // Groups of the units above also cover this unit (with "keep members within").
+  const above = groups.filter((g) => g.unit_id !== unit.id && isWithin(units, unit.id, g.unit_id));
+  const [form, setForm] = useState<null | { id: number | null; group_id: string; add_members: boolean; placement: EntraGroup['placement']; follow_managers: boolean }>(null);
+  const [busy, setBusy] = useState<number | 'save' | null>(null);
+  const [formError, setFormError] = useState('');
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!form) return;
+    setBusy('save');
+    setFormError('');
+    try {
+      const options = { add_members: form.add_members, placement: form.placement, follow_managers: form.follow_managers };
+      if (form.id === null) {
+        const g = await api<EntraGroup>('/org/entra-groups', { method: 'POST', body: { unit_id: unit.id, group_id: form.group_id.trim(), ...options } });
+        onChanged(`Entra ID group "${g.display_name}" attached to ${unit.name}. Use "Sync now" to read its members.`);
+      } else {
+        await api(`/org/entra-groups/${form.id}`, { method: 'PUT', body: options });
+        onChanged('Group settings saved.');
+      }
+      setForm(null);
+    } catch (e) {
+      setFormError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function act(g: EntraGroup, what: 'sync' | 'pause' | 'resume' | 'detach') {
+    if (what === 'detach' && !window.confirm(`Detach "${g.display_name}" from ${unit.name}? Nobody is removed or moved; HR places its members from now on.`)) return;
+    setBusy(g.id);
+    try {
+      if (what === 'sync') {
+        const r = await api<{ groups: { counts: Record<string, number> }[] }>(`/org/entra-groups/${g.id}/sync`, { method: 'POST' });
+        const c = r.groups[0]?.counts ?? {};
+        onChanged(
+          `"${g.display_name}": ${c.seen ?? 0} members read, ${c.added ?? 0} added, ${c.linked ?? 0} linked, ${c.placed ?? 0} placed, ${c.updated ?? 0} updated, ${c.removed ?? 0} removed, ${c.skipped ?? 0} skipped.`,
+        );
+      } else if (what === 'detach') {
+        await api(`/org/entra-groups/${g.id}`, { method: 'DELETE' });
+        onChanged(`"${g.display_name}" detached.`);
+      } else {
+        await api(`/org/entra-groups/${g.id}`, { method: 'PUT', body: { active: what === 'resume' } });
+        onChanged(what === 'pause' ? `"${g.display_name}" paused: the sync skips it.` : `"${g.display_name}" is synced again.`);
+      }
+    } catch (e) {
+      onError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="entra-groups">
+      <h3>Microsoft Entra ID groups</h3>
+      <p className="hint">
+        The Entra ID sync reads only the groups attached to units. Members are matched to staff records by employee number or work
+        email. Give the group's Object ID (Entra admin centre › Groups › the group › Overview).
+      </p>
+      {here.length === 0 && <p className="muted">No group attached to {unit.name}.</p>}
+      <ul className="entra-group-list">
+        {here.map((g) => (
+          <li key={g.id}>
+            <strong>{g.display_name}</strong> {!g.active && <span className="status status-inactive">Paused</span>}
+            <br />
+            <small className="muted">
+              {g.group_id} · {g.staff} staff from this group · {g.add_members ? 'adds members with no staff record' : 'links existing staff only'} ·{' '}
+              {PLACEMENT_LABEL[g.placement].toLowerCase()} · {g.follow_managers ? 'supervisors from Entra managers' : 'HR chooses supervisors'}
+            </small>
+            <br />
+            <small className="muted">
+              {g.last_synced_at
+                ? `Last sync ${g.last_synced_at}: ${g.last_counts?.seen ?? 0} read, ${g.last_counts?.added ?? 0} added, ${g.last_counts?.linked ?? 0} linked, ${g.last_counts?.skipped ?? 0} skipped`
+                : 'Not synced yet'}
+            </small>
+            <div className="actions">
+              {canSync && g.active && (
+                <button type="button" className="small" onClick={() => act(g, 'sync')} disabled={busy !== null}>
+                  <RefreshCw size={14} aria-hidden /> {busy === g.id ? 'Syncing…' : 'Sync now'}
+                </button>
+              )}
+              {canUpdate && (
+                <>
+                  <button
+                    type="button"
+                    className="small secondary"
+                    onClick={() => setForm({ id: g.id, group_id: g.group_id, add_members: g.add_members, placement: g.placement, follow_managers: g.follow_managers })}
+                    disabled={busy !== null}
+                  >
+                    Settings
+                  </button>
+                  <button type="button" className="small secondary" onClick={() => act(g, g.active ? 'pause' : 'resume')} disabled={busy !== null}>
+                    {g.active ? 'Pause' : 'Resume'}
+                  </button>
+                  <button type="button" className="small secondary" onClick={() => act(g, 'detach')} disabled={busy !== null}>
+                    Detach
+                  </button>
+                </>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {above.length > 0 && (
+        <p className="hint">
+          Also covered by: {above.map((g) => `${g.display_name} (${g.unit ?? ''})`).join('; ')}.
+        </p>
+      )}
+      {canUpdate && unit.active && !form && (
+        <button
+          type="button"
+          className="small secondary"
+          onClick={() => setForm({ id: null, group_id: '', add_members: false, placement: 'unplaced', follow_managers: true })}
+        >
+          <Plus size={14} aria-hidden /> Attach an Entra ID group
+        </button>
+      )}
+      {form && (
+        <form className="entra-group-form" onSubmit={save}>
+          {formError && <Notice kind="error">{formError}</Notice>}
+          {form.id === null && (
+            <label>
+              Group Object ID
+              <input
+                value={form.group_id}
+                onChange={(e) => setForm({ ...form, group_id: e.target.value })}
+                placeholder="2d1d2a8e-34fb-4ec0-810a-d2bf2b0302a6"
+                pattern="[0-9a-fA-F-]{36}"
+                required
+              />
+            </label>
+          )}
+          <label className="checkbox">
+            <input type="checkbox" checked={form.add_members} onChange={(e) => setForm({ ...form, add_members: e.target.checked })} />
+            Add members who have no staff record as staff of this unit (they get a number like E-3F2A9C1B7D, and can sign in with
+            Microsoft at once). Off: only existing staff are linked, by employee number or work email.
+          </label>
+          <label>
+            Placement
+            <select value={form.placement} onChange={(e) => setForm({ ...form, placement: e.target.value as EntraGroup['placement'] })}>
+              {(Object.keys(PLACEMENT_LABEL) as EntraGroup['placement'][]).map((k) => (
+                <option key={k} value={k}>
+                  {PLACEMENT_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={form.follow_managers} onChange={(e) => setForm({ ...form, follow_managers: e.target.checked })} />
+            Supervisors from the members' managers in Entra ID (a supervisor chosen by HR is kept)
+          </label>
+          <div className="actions">
+            <button type="submit" className="primary" disabled={busy !== null}>
+              {busy === 'save' ? 'Checking the group…' : form.id === null ? 'Attach group' : 'Save'}
+            </button>
+            <button type="button" className="secondary" onClick={() => { setForm(null); setFormError(''); }}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

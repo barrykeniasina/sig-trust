@@ -111,10 +111,56 @@ class EntraClient
         return $response->json();
     }
 
-    /** @return \Generator<array> every user in the sync group (or tenant) */
-    public function users(): \Generator
+    /**
+     * A group's name, to attach it to a unit. null: no such group. Needs GroupMember.Read.All
+     * (or Group.Read.All).
+     *
+     * @return array{id: string, displayName: string}|null
+     */
+    public function group(string $groupId): ?array
     {
-        $group = config('attendance.entra.sync_group_id');
+        $response = $this->graph()->get('/groups/'.rawurlencode($groupId), ['$select' => 'id,displayName']);
+        if ($response->status() === 404) {
+            return null;
+        }
+        if (! $response->ok()) {
+            throw new EntraException('GRAPH_UNAVAILABLE', 'group HTTP '.$response->status().' '.$response->json('error.code'));
+        }
+
+        return ['id' => (string) $response->json('id'), 'displayName' => (string) ($response->json('displayName') ?? $groupId)];
+    }
+
+    /**
+     * Which of these groups the user belongs to, also through nested groups (Graph
+     * checkMemberGroups, 20 groups per request).
+     *
+     * @param  list<string>  $groupIds
+     * @return list<string> the groups the user is in (lower case)
+     */
+    public function memberOf(string $objectId, array $groupIds): array
+    {
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($groupIds)), 20) as $chunk) {
+            $response = $this->graph()->post('/users/'.rawurlencode($objectId).'/checkMemberGroups', ['groupIds' => $chunk]);
+            if (! $response->ok()) {
+                throw new EntraException('GRAPH_UNAVAILABLE', 'checkMemberGroups HTTP '.$response->status());
+            }
+            foreach ($response->json('value') ?? [] as $id) {
+                $found[] = strtolower((string) $id);
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param  string|null  $group  a group's Object ID: its users, also through nested groups.
+     *                              null: the sync group of ENTRA_SYNC_GROUP_ID, or the whole tenant.
+     * @return \Generator<array>
+     */
+    public function users(?string $group = null): \Generator
+    {
+        $group ??= config('attendance.entra.sync_group_id');
         $path = $group ? "/groups/$group/transitiveMembers/microsoft.graph.user" : '/users';
         $url = config('attendance.entra.graph_url').$path.'?'.http_build_query(['$select' => $this->selectFields(), '$top' => 999]);
         while ($url) {

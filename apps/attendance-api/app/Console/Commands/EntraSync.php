@@ -20,7 +20,16 @@ class EntraSync extends Command
 
             return self::SUCCESS;
         }
-        $counts = $sync->syncAll('system:entra-sync');
+        if (EntraDirectorySync::groupMode()) {
+            // Groups attached to units on the Organisation page: only those are read.
+            $result = $sync->syncGroups('system:entra-sync');
+            foreach ($result['groups'] as $g) {
+                $this->info("Entra ID group {$g['group']}: ".collect($g['counts'])->map(fn ($n, $k) => "$n $k")->implode(', '));
+            }
+            $counts = $result['totals'];
+        } else {
+            $counts = $sync->syncAll('system:entra-sync');
+        }
         $this->info('Entra ID: '.collect($counts)->map(fn ($n, $k) => "$n $k")->implode(', '));
 
         return self::SUCCESS;

@@ -4,7 +4,9 @@ namespace App\Services\Identity;
 
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\EntraUnitGroup;
 use App\Models\User;
+use App\Services\Organisation\OrgStructure;
 use App\Support\Audit;
 use Illuminate\Support\Facades\DB;
 
@@ -22,10 +24,266 @@ use Illuminate\Support\Facades\DB;
  * Supervisors: each person's manager in Entra ID becomes their supervisor, unless HR chose
  * the supervisor in the app (supervisor_source 'manual'). Officer accounts of people who
  * now have reports become supervisor accounts (attendance.entra.managers_supervise).
+ *
+ * Groups attached to units (Organisation page, syncGroups): once any group is attached, the sync
+ * reads only those groups. Members are matched as above (number, then email); each group says
+ * whether members with no record are added as staff, where members are placed, and whether
+ * Entra managers become supervisors. HR officers sync the groups of their own units.
  */
 class EntraDirectorySync
 {
-    public function __construct(private EntraClient $entra) {}
+    public const GROUP_COUNTS = ['seen' => 0, 'added' => 0, 'linked' => 0, 'placed' => 0, 'updated' => 0,
+        'unchanged' => 0, 'skipped' => 0, 'removed' => 0, 'released' => 0];
+
+    public function __construct(private EntraClient $entra, private OrgStructure $org) {}
+
+    /** True when groups are attached to units: the sync then reads only those groups. */
+    public static function groupMode(): bool
+    {
+        return EntraUnitGroup::where('active', true)->exists();
+    }
+
+    /**
+     * Sync the active groups attached to the given units (null: all units), or one group.
+     * A person in the groups of a unit and of a unit above it is placed in the lower unit.
+     *
+     * @param  list<int>|null  $unitIds
+     * @return array{groups: list<array>, totals: array<string, int>}
+     */
+    public function syncGroups(string $actor, ?array $unitIds = null, ?int $onlyGroup = null): array
+    {
+        $links = EntraUnitGroup::where('active', true)
+            ->when($unitIds !== null, fn ($q) => $q->whereIn('department_id', $unitIds ?: [0]))
+            ->when($onlyGroup !== null, fn ($q) => $q->whereKey($onlyGroup))
+            ->get()
+            ->sortByDesc(fn (EntraUnitGroup $l) => count($this->org->chain($l->department_id)))
+            ->values();
+        // Read every group (and the managers) first: a Graph failure part-way changes nothing.
+        $members = [];
+        foreach ($links as $link) {
+            $members[$link->id] = iterator_to_array($this->entra->users($link->group_id), false);
+        }
+        $managers = $this->managersFor($links, $members);
+
+        $totals = self::GROUP_COUNTS + self::SUPERVISOR_COUNTS;
+        $results = [];
+        DB::transaction(function () use ($links, $members, $managers, $actor, &$totals, &$results) {
+            $placed = []; // employee_id => true: placed by a lower unit's group in this run
+            $seenAnywhere = [];
+            foreach ($links as $link) {
+                $counts = self::GROUP_COUNTS;
+                $seen = [];
+                foreach ($members[$link->id] as $user) {
+                    $counts['seen']++;
+                    [$outcome, $employeeId] = $this->applyGroupMember($user, $link, $placed);
+                    $counts[$outcome]++;
+                    if ($employeeId !== null) {
+                        $seen[$employeeId] = true;
+                        $seenAnywhere[$employeeId] = true;
+                    }
+                }
+                [$counts['removed'], $counts['released']] = $this->releaseFormerMembers($link, $seen, $seenAnywhere);
+                $link->forceFill(['last_synced_at' => now(), 'last_counts' => $counts])->save();
+                Audit::record($actor, 'entra.group_synced', 'entra_group:'.$link->id,
+                    ['group' => $link->display_name, 'unit' => $link->department_id] + $counts);
+                $results[] = ['id' => $link->id, 'group' => $link->display_name, 'unit_id' => $link->department_id, 'counts' => $counts];
+                foreach ($counts as $k => $n) {
+                    $totals[$k] += $n;
+                }
+            }
+            $this->applyManagers($managers, $totals);
+        });
+        $this->org->forget();
+
+        return ['groups' => $results, 'totals' => $totals];
+    }
+
+    /** Entra managers of the members who are (or will be) staff, for groups that follow managers. */
+    private function managersFor($links, array $members): array
+    {
+        $linked = Employee::whereNotNull('entra_object_id')->pluck('entra_object_id')
+            ->mapWithKeys(fn ($id) => [strtolower($id) => true])->all();
+        $emails = Employee::whereIn('source', self::EMAIL_MATCH_SOURCES)->whereNotNull('email')
+            ->pluck('email')->mapWithKeys(fn ($e) => [strtolower(trim($e)) => true])->all();
+        $ids = [];
+        foreach ($links as $link) {
+            if (! $link->follow_managers) {
+                continue;
+            }
+            foreach ($members[$link->id] as $u) {
+                if (is_string($u['id'] ?? null) && ($link->add_members || $this->entra->employeeIdOf($u) !== null
+                    || isset($linked[strtolower($u['id'])]) || array_intersect_key(array_flip(self::addressesOf($u)), $emails))) {
+                    $ids[] = $u['id'];
+                }
+            }
+        }
+
+        return $ids ? $this->entra->managers($ids) : [];
+    }
+
+    /**
+     * One member of an attached group: find their record (Entra link, number, then email), add
+     * them if the group says so, keep Entra's details of Entra records up to date, place them.
+     *
+     * @return array{0: string, 1: ?string} outcome and employee_id
+     */
+    private function applyGroupMember(array $user, EntraUnitGroup $link, array &$placed): array
+    {
+        $objectId = $user['id'] ?? null;
+        if (! is_string($objectId)) {
+            return ['skipped', null];
+        }
+        $enabled = (bool) ($user['accountEnabled'] ?? true);
+        $outcome = 'unchanged';
+        $employee = Employee::where('entra_object_id', $objectId)->lockForUpdate()->first();
+        $number = $this->entra->employeeIdOf($user);
+        if ($employee?->isDeleted()) {
+            return ['skipped', null]; // HR deleted the record: never re-added
+        }
+        if (! $employee && $number !== null && ($byNumber = Employee::lockForUpdate()->find($number))) {
+            if ($byNumber->isDeleted() || $byNumber->entra_object_id !== null) {
+                Audit::record('system:entra-sync', 'entra.conflict', 'employee:'.$number, ['reason' => 'linked to another Entra account']);
+
+                return ['skipped', null];
+            }
+            $byNumber->forceFill(['entra_object_id' => $objectId])->save();
+            [$employee, $outcome] = [$byNumber, 'linked'];
+        }
+        if (! $employee) {
+            $match = $this->matchByEmail($user);
+            if ($match === false) {
+                return ['skipped', null];
+            }
+            if ($match) {
+                $match->forceFill(['entra_object_id' => $objectId])->save();
+                Audit::record('system:entra-sync', 'entra.linked_by_email', 'employee:'.$match->employee_id, ['email' => strtolower((string) $match->email)]);
+                [$employee, $outcome] = [$match, 'linked'];
+            }
+        }
+        if (! $employee) {
+            if (! $link->add_members || ! $enabled) {
+                return ['skipped', null];
+            }
+            $employeeId = $number ?? $this->newEmployeeId($objectId);
+            $email = self::addressesOf($user)[0] ?? null;
+            $employee = Employee::create([
+                'employee_id' => $employeeId,
+                'hr_reference' => $number ?? $employeeId,
+                'source' => 'entra',
+                'entra_object_id' => $objectId,
+                'display_name' => mb_substr($user['displayName'] ?? $email ?? $employeeId, 0, 200),
+                'email' => $email,
+                'organisation' => filled($user['companyName'] ?? null) ? mb_substr($user['companyName'], 0, 200) : null,
+                'position_title' => filled($user['jobTitle'] ?? null) ? mb_substr(trim($user['jobTitle']), 0, 200) : null,
+                'employment_status' => 'active',
+                'department_id' => $link->placement === 'never' ? null : $link->department_id,
+                'entra_unit_group_id' => $link->id,
+            ]);
+            $placed[$employeeId] = true;
+            Audit::record('system:entra-sync', 'entra.added_from_group', 'employee:'.$employeeId,
+                ['group' => $link->display_name, 'unit' => $link->department_id]);
+
+            return ['added', $employeeId];
+        }
+
+        $id = (string) $employee->employee_id;
+        if ($employee->source === 'entra') {
+            // Entra keeps the details of its own records; HR-entered records keep theirs.
+            $email = self::addressesOf($user)[0] ?? $employee->email;
+            $employee->fill([
+                'display_name' => mb_substr($user['displayName'] ?? $employee->display_name, 0, 200),
+                'email' => $email ? mb_substr($email, 0, 254) : null,
+                'position_title' => filled($user['jobTitle'] ?? null) ? mb_substr(trim($user['jobTitle']), 0, 200) : $employee->position_title,
+                'employment_status' => $employee->isHeld() ? $employee->employment_status : ($enabled ? 'active' : 'inactive'),
+            ]);
+            if ($employee->isDirty() && $outcome === 'unchanged') {
+                $outcome = 'updated';
+            }
+        }
+        if (! isset($placed[$id]) && $link->placement !== 'never' && $employee->source !== 'registry') {
+            $inside = $employee->department_id !== null && in_array($employee->department_id, $this->org->subtreeIds($link->department_id), true);
+            $move = $link->placement === 'within' ? ! $inside : $employee->department_id === null;
+            if ($move) {
+                $employee->fill(['department_id' => $link->department_id, 'entra_unit_group_id' => $link->id]);
+                $outcome = $outcome === 'unchanged' || $outcome === 'updated' ? 'placed' : $outcome;
+            } elseif ($inside && $employee->entra_unit_group_id === null) {
+                $employee->fill(['entra_unit_group_id' => $link->id]);
+            }
+            if ($move || $inside) {
+                $placed[$id] = true;
+            }
+        } elseif ($employee->source === 'entra' && $employee->entra_unit_group_id === null) {
+            $employee->fill(['entra_unit_group_id' => $link->id]); // HR may now place them
+        }
+        $employee->save();
+
+        return [$outcome, $id];
+    }
+
+    /**
+     * People this group placed or added who are no longer its members (and not in another group
+     * synced now): Entra records are marked removed; HR-entered records only lose the link.
+     *
+     * @return array{0: int, 1: int} removed, released
+     */
+    private function releaseFormerMembers(EntraUnitGroup $link, array $seen, array $seenAnywhere): array
+    {
+        $removed = $released = 0;
+        Employee::where('entra_unit_group_id', $link->id)->whereNull('status_hold')->get()
+            ->reject(fn (Employee $e) => isset($seen[(string) $e->employee_id]) || isset($seenAnywhere[(string) $e->employee_id]))
+            ->each(function (Employee $e) use (&$removed, &$released) {
+                if ($e->source === 'entra') {
+                    if ($e->employment_status !== 'removed') {
+                        $e->forceFill(['employment_status' => 'removed'])->save();
+                        $removed++;
+                    }
+                } else {
+                    $e->forceFill(['entra_unit_group_id' => null])->save();
+                    $released++;
+                }
+            });
+
+        return [$removed, $released];
+    }
+
+    /** A stable staff number for someone added from a group without an employee number in Entra ID. */
+    private function newEmployeeId(string $objectId): string
+    {
+        $hex = strtoupper(str_replace('-', '', $objectId));
+        foreach ([10, 16, 32] as $length) {
+            $id = 'E-'.substr($hex, 0, $length);
+            if (! Employee::whereKey($id)->exists()) {
+                return $id;
+            }
+        }
+
+        throw new EntraException('ID_TAKEN', $objectId);
+    }
+
+    /**
+     * On first Microsoft sign-in of someone with no record: if they are in a group that adds its
+     * members, add them now (the deepest such unit) instead of waiting for the next sync.
+     */
+    public function addFromGroupsOnSignIn(array $user): ?Employee
+    {
+        $links = EntraUnitGroup::where('active', true)->where('add_members', true)->get();
+        if ($links->isEmpty() || ! is_string($user['id'] ?? null)) {
+            return null;
+        }
+        $in = $this->entra->memberOf($user['id'], $links->pluck('group_id')->all());
+        $link = $links->filter(fn ($l) => in_array(strtolower($l->group_id), $in, true))
+            ->sortByDesc(fn ($l) => count($this->org->chain($l->department_id)))->first();
+        if (! $link) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($user, $link) {
+            $placed = [];
+            [$outcome, $id] = $this->applyGroupMember($user, $link, $placed);
+
+            return $id === null ? null : Employee::find($id);
+        });
+    }
 
     /** Sources whose email HR entered or checked: only these can be matched by email. */
     public const EMAIL_MATCH_SOURCES = ['registry', 'manual'];
@@ -61,6 +319,8 @@ class EntraDirectorySync
                 }
             }
             $counts['removed'] = Employee::where('source', 'entra')
+                ->whereNull('entra_unit_group_id') // people from attached groups: syncGroups
+                ->whereNull('status_hold') // disabled or deleted by HR: left as they are
                 ->where('employment_status', '!=', 'removed')
                 ->where(fn ($q) => $q->whereNull('entra_object_id')->orWhereNotIn('entra_object_id', $seen ?: ['']))
                 ->update(['employment_status' => 'removed', 'updated_at' => now()->format('Y-m-d H:i:s.v')]);
@@ -120,7 +380,7 @@ class EntraDirectorySync
         if (! $managers) {
             return;
         }
-        $byObject = Employee::whereNotNull('entra_object_id')->get()->keyBy(fn ($e) => strtolower($e->entra_object_id));
+        $byObject = Employee::whereNotNull('entra_object_id')->notDeleted()->get()->keyBy(fn ($e) => strtolower($e->entra_object_id));
         // employee => supervisor, to refuse a chain that would come back round (Entra data errors).
         $above = Employee::whereNotNull('supervisor_id')->get(['employee_id', 'supervisor_id'])
             ->mapWithKeys(fn ($e) => ['#'.$e->employee_id => (string) $e->supervisor_id])->all();
@@ -222,6 +482,9 @@ class EntraDirectorySync
         }
         $byObject = Employee::where('entra_object_id', $objectId)->lockForUpdate()->first();
         $byNumber = Employee::lockForUpdate()->find($employeeId);
+        if ($byObject?->isDeleted() || $byNumber?->isDeleted()) {
+            return 'skipped'; // HR deleted the record: never re-added or changed by Entra
+        }
         if ($byObject && $byObject->employee_id !== $employeeId) {
             // The employee number changed in Entra: needs a person to check (history is keyed by it).
             Audit::record('system:entra-sync', 'entra.conflict', 'employee:'.$byObject->employee_id, ['entra_employee_id' => $employeeId]);
@@ -254,10 +517,12 @@ class EntraDirectorySync
             'entra_object_id' => $objectId,
             'display_name' => mb_substr($user['displayName'] ?? $employeeId, 0, 200),
             'email' => $email ? mb_substr($email, 0, 254) : null,
-            'department_id' => $department?->id ?? $employee->department_id,
+            // People from a group attached to a unit keep the unit given there (or by HR).
+            'department_id' => $employee->entra_unit_group_id ? $employee->department_id : ($department?->id ?? $employee->department_id),
             'organisation' => filled($user['companyName'] ?? null) ? mb_substr($user['companyName'], 0, 200) : $employee->organisation,
             'position_title' => filled($user['jobTitle'] ?? null) ? mb_substr(trim($user['jobTitle']), 0, 200) : $employee->position_title,
-            'employment_status' => ($user['accountEnabled'] ?? true) ? 'active' : 'inactive',
+            // HR disabled the record: it stays disabled whatever Entra says.
+            'employment_status' => $employee->isHeld() ? $employee->employment_status : (($user['accountEnabled'] ?? true) ? 'active' : 'inactive'),
         ]);
         if (! $isNew && ! $employee->isDirty()) {
             return 'unchanged';
@@ -278,26 +543,8 @@ class EntraDirectorySync
         if (Employee::where('entra_object_id', $objectId)->exists()) {
             return 'unchanged'; // linked earlier, by number or by email
         }
-        $addresses = self::addressesOf($user);
-        if (! $addresses) {
-            return 'skipped';
-        }
-        $matches = Employee::whereIn('source', self::EMAIL_MATCH_SOURCES)
-            ->whereRaw('LOWER(email) IN ('.implode(',', array_fill(0, count($addresses), '?')).')', $addresses)
-            ->lockForUpdate()->get();
-        if ($matches->count() > 1) {
-            Audit::record('system:entra-sync', 'entra.conflict', null, ['reason' => 'email matches several employees',
-                'email' => $addresses[0], 'employees' => $matches->pluck('employee_id')->all()]);
-
-            return 'skipped';
-        }
-        $employee = $matches->first();
+        $employee = $this->matchByEmail($user);
         if (! $employee) {
-            return 'skipped';
-        }
-        if ($employee->entra_object_id !== null) {
-            Audit::record('system:entra-sync', 'entra.conflict', 'employee:'.$employee->employee_id, ['reason' => 'linked to another Entra account']);
-
             return 'skipped';
         }
         // HR's data stays as it is; only the link is added.
@@ -305,6 +552,35 @@ class EntraDirectorySync
         Audit::record('system:entra-sync', 'entra.linked_by_email', 'employee:'.$employee->employee_id, ['email' => strtolower($employee->email)]);
 
         return 'linked';
+    }
+
+    /**
+     * The one HR-controlled record with the user's email, not linked to another account.
+     * null: none; false: refused (several records, or linked elsewhere), recorded in the audit log.
+     */
+    private function matchByEmail(array $user): Employee|false|null
+    {
+        $addresses = self::addressesOf($user);
+        if (! $addresses) {
+            return null;
+        }
+        $matches = Employee::whereIn('source', self::EMAIL_MATCH_SOURCES)->notDeleted()
+            ->whereRaw('LOWER(email) IN ('.implode(',', array_fill(0, count($addresses), '?')).')', $addresses)
+            ->lockForUpdate()->get();
+        if ($matches->count() > 1) {
+            Audit::record('system:entra-sync', 'entra.conflict', null, ['reason' => 'email matches several employees',
+                'email' => $addresses[0], 'employees' => $matches->pluck('employee_id')->all()]);
+
+            return false;
+        }
+        $employee = $matches->first();
+        if ($employee && $employee->entra_object_id !== null) {
+            Audit::record('system:entra-sync', 'entra.conflict', 'employee:'.$employee->employee_id, ['reason' => 'linked to another Entra account']);
+
+            return false;
+        }
+
+        return $employee;
     }
 
     /** The email addresses of a Graph user (mail and sign-in name), lower case, valid ones only. */
