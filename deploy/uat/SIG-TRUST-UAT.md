@@ -258,13 +258,29 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 **and all keys**. Copy it to a safe place that is not this server. Without the keys, the stored photos cannot be
 read, and issued credentials stop working.
 
-For a backup each night at 01:00, run `crontab -e` as `sigtrust` and add this line. The script does not delete
-old backups, so check the free disk space. With Microsoft sign-in or Outlook on, add the second line too.
+**Scheduled jobs.** The server clock is UTC, 11 hours behind Honiara, and cron uses it. A backup at 01:00 Honiara
+time is therefore `0 14` in cron; `0 1` would be noon, while people are working. A backup stops the system for a short
+time. As `sigtrust`, add the lines one at a time:
 
 ```
-0 1 * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh backup >> backups/backup.log 2>&1
-30 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh sync >> backups/sync.log 2>&1
+(crontab -l 2>/dev/null | grep -v 'uat.sh backup'; echo '0 14 * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh backup >> backups/backup.log 2>&1') | crontab -
+(crontab -l 2>/dev/null | grep -v 'uat.sh sync'; echo '30 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh sync >> backups/sync.log 2>&1') | crontab -
+(crontab -l 2>/dev/null | grep -v 'uat.sh signins'; echo '*/15 * * * * cd /opt/sigtrust/sig-trust-uat && ./uat.sh signins >> backups/signins.log 2>&1') | crontab -
 ```
+
+The backup runs nightly, the sync (employee file and Entra groups) hourly, and the Windows sign-in read every
+15 minutes. Check them with `crontab -l` and `tail backups/signins.log`. From 1.1.7, each run writes a line with its
+date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
+to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
+
+**Official clock-out (from 1.1.6).** HR officers and administrators set this for each work schedule on the
+Schedules page with the box **Official clock-out**. When someone clocks in and does not clock out, the end of the
+schedule (for example 16:30) is recorded as their clock-out once the official hours are over. The day then counts as
+present, flagged "Official clock-out", instead of "Missing OUT". If the person clocks out themselves, that time is
+used. If they come back after the official end, clock in again and clock out, the first session ends at the
+official end and their later clock-out ends the day. For Windows sign-ins, which have no sign-out, the official end
+is the clock-out unless they signed in again after it. The box is off by default, so nothing changes until a
+schedule turns it on.
 
 **Disable or delete a staff record (from 1.1.5).** On the People page, HR officers, ministry administrators
 and the Administrator can use **Disable** next to a person's status. A reason is optional. A disabled person
@@ -476,6 +492,8 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.7-update** | Scheduled jobs write the time of each run (and "skipped" with the reason) to their logs, and do not run during a backup. Guide: the backup is `0 14` in cron (01:00 Honiara, server clock is UTC). No new images | **Update for 1.1.6** |
+| **1.1.6-update** | Official clock-out per work schedule: the schedule's end time is the clock-out when nobody clocked out (section 9) | **Update for 1.1.5** (0.22 GB) |
 | **1.1.5-update** | HR can disable, enable and delete staff records on the People page, and restore them under Deleted items. Syncs never undo it (section 9) | **Update for 1.1.4**: install 1.1.4 first (0.22 GB) |
 | **1.1.4-update** | Entra ID groups attached to units on the Organisation page. The sync reads only those groups. HR officers manage the groups of their own units. Members can be added as staff, placed, and given supervisors from Entra managers (section 9) | **Update for 1.1.3**: install 1.1.3 first (0.22 GB) |
 | **1.1.3-update** | Windows sign-ins on the MoF network as a secondary clock-in and clock-out, flagged "From computer sign-in" (section 9, off until `ENTRA_SIGNIN_NETWORKS` is set). New `./uat.sh signins`. Fix: the Entra ID sync read only the first 999 users; it now reads them all | **Update for 1.1.2**: install 1.1.2 first (0.22 GB) |

@@ -268,8 +268,21 @@ users() {
   echo "Issuer portal, only on this server: https://localhost:${ADMIN_PORT:-9443}/issuer/"
   echo "  operator     $ISSUER_PORTAL_PASSWORD"
 }
+# Scheduled jobs (cron) write the time of each run to their log. One run of a job at a time, and
+# none during a backup (it stops the system): they wait up to 10 minutes for it, then skip.
+stamp() { echo "== $(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }
+job_lock() {  # $1 job name, $2 file descriptor; returns 1 (skip) when it cannot run now
+  eval "exec $2>\"$RT/.job-$1.lock\""
+  flock -n "$2" || { stamp "$1 skipped: the previous run is still going"; return 1; }
+  [[ -z ${HAVE_BACKUP_LOCK:-} ]] || return 0  # sync runs signins: it holds the lock already
+  exec 9>"$RT/.backup.lock"
+  flock -s -w 600 9 || { stamp "$1 skipped: a backup is running"; return 1; }
+  HAVE_BACKUP_LOCK=1
+}
 sync() {
   load_settings
+  job_lock sync 7 || return 0
+  stamp sync
   # No input (< /dev/null): a pasted next command must not be read by these.
   dc exec -T attendance-api php artisan sig:registry-sync < /dev/null
   [[ -z ${ENTRA_CLIENT_SECRET:-} ]] || dc exec -T attendance-api php artisan sig:entra-sync < /dev/null
@@ -279,7 +292,13 @@ sync() {
 # Windows sign-ins on the office network from the Entra ID sign-in log (secondary clock-in).
 signins() {
   load_settings
-  [[ -z ${ENTRA_CLIENT_SECRET:-} || -z ${ENTRA_SIGNIN_NETWORKS:-} ]] || dc exec -T attendance-api php artisan attendance:signin-sync < /dev/null
+  job_lock signins 8 || return 0
+  if [[ -z ${ENTRA_CLIENT_SECRET:-} || -z ${ENTRA_SIGNIN_NETWORKS:-} ]]; then
+    stamp 'signins skipped: ENTRA_CLIENT_SECRET or ENTRA_SIGNIN_NETWORKS is not set in uat.env'
+    return 0
+  fi
+  stamp signins
+  dc exec -T attendance-api php artisan attendance:signin-sync < /dev/null
 }
 
 # ---------------------------------------------------------------- backup and restore
@@ -287,6 +306,10 @@ volume() { echo "${COMPOSE_PROJECT:-sig-trust-uat}_$1"; }
 helper() { docker run --rm -i --network none --pull never --entrypoint sh "$@"; }
 backup() {
   need_docker; load_settings
+  # Waits for a running sync or sign-in read to finish; they do not start while this runs.
+  exec 9>"$RT/.backup.lock"
+  flock -x -w 1800 9 || die 'A scheduled job has been running for 30 minutes: try again later.'
+  stamp backup
   local dir v; dir=backups/$(date +%Y%m%d-%H%M%S)
   for v in $VOLUMES; do docker volume inspect "$(volume "$v")" >/dev/null 2>&1 || die "Docker volume not found: $(volume "$v")"; done
   mkdir "$dir"
