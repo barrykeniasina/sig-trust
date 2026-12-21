@@ -51,6 +51,8 @@ Route::prefix('attendance/api')->group(function () {
         // My attendance and leave
         Route::middleware('perm:self_service,read')->group(function () {
             Route::get('/me/attendance', [AttendanceController::class, 'mine']);
+            Route::get('/me/performance', [AttendanceController::class, 'myPerformance']);
+            Route::get('/me/performance.pdf', [AttendanceController::class, 'myPerformancePdf']);
             Route::get('/me/leave', [LeaveController::class, 'mine']);
             Route::get('/leave/days', [LeaveController::class, 'preview']);
         });
@@ -82,6 +84,12 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/reports/summary', [AttendanceController::class, 'summary']);
             Route::get('/reports/summary.pdf', [AttendanceController::class, 'summaryPdf']);
             Route::get('/reports/summary.csv', [AttendanceController::class, 'summaryCsv']);
+        });
+
+        // One person's attendance snapshot
+        Route::middleware(['perm:performance,read', 'in_scope'])->group(function () {
+            Route::get('/people/{employeeId}/performance', [AttendanceController::class, 'person'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+            Route::get('/people/{employeeId}/performance.pdf', [AttendanceController::class, 'personPdf'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
         });
 
         // Corrections and photo checks

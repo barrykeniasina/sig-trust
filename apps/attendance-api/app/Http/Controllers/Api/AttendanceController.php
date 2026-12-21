@@ -10,6 +10,7 @@ use App\Models\Site;
 use App\Services\Attendance\DailySummaryService;
 use App\Services\Attendance\SummaryPdf;
 use App\Services\Attendance\PeriodSummaryService;
+use App\Services\Attendance\PersonPdf;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -127,20 +128,82 @@ class AttendanceController extends Controller
             $head = $perPerson ? ['Employee number', 'Name', 'Unit'] : ['Unit', 'Staff'];
             fputcsv($out, array_merge($head, ['Period', 'Overall band', 'Days due', 'Attended', 'Leave and duty', 'Explained absence', 'Unexplained absence',
                 'Attendance rate %', 'Late arrivals', 'Late without a reason', 'Late % (without a reason)', 'Average minutes late', 'Early departures',
-                'Days without a clock-out', 'No clock-out %', 'Hours worked', 'Hours expected', 'Hours %', 'Usual first IN', 'Usual last OUT',
+                'Days without a clock-out', 'No clock-out %', 'Hours worked', 'Hours expected', 'Hours %', 'Days left out of hours (no leaving time)', 'Usual first IN', 'Usual last OUT',
                 'Kiosk card days', 'Wallet days', 'Computer sign-in days', 'Web days', 'Manual or correction days', 'Concerns']), escape: '');
             foreach ($rows as $r) {
                 $who = $perPerson ? [$r['employee_id'], $r['name'], $r['unit']] : [$r['unit'], $r['staff']];
                 fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'".$v : $v, array_merge($who, [
                     $summary['label'], $r['band'] ? ucfirst($r['band']) : 'Not enough days', $r['due'], $r['attended'], $r['leave'], $r['explained'], $r['unexplained'],
                     $pct($r['attendance_rate']), $r['late'], $r['late_unexplained'], $pct($r['late_unexplained_rate']), $r['average_late_minutes'] ?? '', $r['early_departure'],
-                    $r['no_clock_out'], $pct($r['no_clock_out_rate']), self::hours($r['worked_minutes']), self::hours($r['expected_minutes']), $pct($r['hours_rate']),
+                    $r['no_clock_out'], $pct($r['no_clock_out_rate']), self::hours($r['worked_minutes']), self::hours($r['expected_minutes']), $pct($r['hours_rate']), $r['hours_left_out'],
                     $r['usual_in'] ?? '', $r['usual_out'] ?? '', $r['methods']['card'], $r['methods']['wallet'], $r['methods']['computer'], $r['methods']['web'], $r['methods']['manual'],
                     implode('; ', $r['concerns']),
                 ])), escape: '');
             }
             fclose($out);
         }, self::summaryFileName($summary, 'csv'), ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    /** GET /people/{employeeId}/performance: one person's snapshot (scope checked by in_scope). */
+    public function person(Request $request, PeriodSummaryService $periods, string $employeeId)
+    {
+        $snapshot = $this->buildPerson($request, $periods, $employeeId);
+        $this->auditPerson($request, 'person.performance_viewed', $snapshot);
+
+        return $snapshot;
+    }
+
+    /** GET /people/{employeeId}/performance.pdf */
+    public function personPdf(Request $request, PeriodSummaryService $periods, string $employeeId)
+    {
+        $snapshot = $this->buildPerson($request, $periods, $employeeId);
+        $this->auditPerson($request, 'person.performance_exported', $snapshot);
+
+        return self::personPdfResponse($snapshot);
+    }
+
+    /** GET /me/performance: the same snapshot of the signed-in person, with their own bands. */
+    public function myPerformance(Request $request, PeriodSummaryService $periods)
+    {
+        abort_unless((bool) $request->user()->employee_id, 404);
+
+        return $this->buildPerson($request, $periods, (string) $request->user()->employee_id);
+    }
+
+    /** GET /me/performance.pdf */
+    public function myPerformancePdf(Request $request, PeriodSummaryService $periods)
+    {
+        return self::personPdfResponse($this->myPerformance($request, $periods));
+    }
+
+    private function buildPerson(Request $request, PeriodSummaryService $periods, string $employeeId): array
+    {
+        $data = $request->validate([
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d',
+            'year' => 'nullable|integer',
+        ]);
+        $employee = Employee::with('department')->notDeleted()->findOrFail($employeeId);
+
+        return $periods->person($employee, $request->user()->display_name, $data['from'] ?? null, $data['to'] ?? null,
+            isset($data['year']) ? (int) $data['year'] : null);
+    }
+
+    private function auditPerson(Request $request, string $action, array $snapshot): void
+    {
+        Audit::record(Audit::actorFor($request->user()), $action, 'employee:'.$snapshot['employee']['employee_id'],
+            ['from' => $snapshot['from'], 'to' => $snapshot['requested_to']]);
+    }
+
+    private static function personPdfResponse(array $snapshot)
+    {
+        $name = 'attendance-'.preg_replace('/[^A-Za-z0-9._-]+/', '-', $snapshot['employee']['employee_id'].'-'.$snapshot['label']).'.pdf';
+
+        return response(PersonPdf::render($snapshot), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$name.'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     private function buildSummary(Request $request, PeriodSummaryService $periods): array

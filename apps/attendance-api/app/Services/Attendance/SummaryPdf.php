@@ -12,7 +12,55 @@ use Illuminate\Support\Carbon;
  */
 final class SummaryPdf
 {
+    public const CSS = '@page { margin: 13mm 12mm 12mm 12mm; }
+body { font-family: "DejaVu Sans", sans-serif; font-size: 8.4pt; color: #1d2a36; }
+.head { border-bottom: 2.5px solid #1f5f8b; padding-bottom: 6px; margin-bottom: 8px; }
+.logo { float: left; width: 46px; height: 46px; margin: 0 10px 0 0; }
+.org { font-size: 7.6pt; letter-spacing: 0.6px; color: #1f5f8b; font-weight: bold; }
+h1 { font-size: 15pt; margin: 3px 0 2px; }
+.sub { font-size: 8.4pt; color: #4b5a68; }
+.to { float: right; text-align: right; font-size: 7.8pt; color: #4b5a68; }
+h2 { font-size: 9.4pt; margin: 9px 0 4px; color: #1f5f8b; border-bottom: 1px solid #d5dee6; padding-bottom: 2px; }
+table { border-collapse: collapse; width: 100%; }
+.tiles td.tile { width: 25%; border: 1px solid #d5dee6; padding: 5px 6px; vertical-align: top; }
+.tl { font-size: 7pt; color: #4b5a68; }
+.tv { font-size: 13pt; font-weight: bold; margin-top: 1px; }
+.ts { font-size: 6.8pt; color: #6b7a88; }
+.up { color: #1d7a46; } .down { color: #b3261e; }
+.b { font-size: 6.4pt; padding: 0 3px; border-radius: 2px; font-weight: bold; }
+.b-good { background: #e3f3ea; color: #1d7a46; } .b-watch { background: #fff3d6; color: #8a5a00; } .b-concern { background: #fde4e1; color: #b3261e; }
+.months th, .months td { text-align: center; font-size: 7.2pt; padding: 1px 0; }
+.months td.bar { height: 42px; vertical-align: bottom; }
+.months td.bar div { width: 14px; margin: 0 auto; background: #1f5f8b; }
+.months .lbl { text-align: left; color: #4b5a68; width: 70px; }
+.methods td.method { border: 1px solid #d5dee6; padding: 3px 5px; font-size: 7.4pt; }
+.list th { text-align: left; font-size: 7.2pt; color: #4b5a68; border-bottom: 1px solid #d5dee6; padding: 2px 3px; }
+.list td { padding: 2px 3px; border-bottom: 1px solid #eef2f5; font-size: 7.8pt; vertical-align: top; }
+.r { text-align: right; }
+.muted { color: #6b7a88; font-size: 7pt; }
+.notes { margin-top: 9px; font-size: 6.7pt; color: #4b5a68; border-top: 1px solid #d5dee6; padding-top: 4px; }
+.foot { position: fixed; bottom: -4mm; left: 0; right: 0; font-size: 6.6pt; color: #6b7a88; }
+';
+
     public static function render(array $s): string
+    {
+        return self::pdf(self::html($s));
+    }
+
+    /** How the measures and bands work, for the foot of a report. */
+    public static function definitions(array $b): string
+    {
+        return 'Attendance rate: days with a clock-in, divided by days due less approved leave and duty days. Unexplained absence: no clock-in, no leave and no accepted reason;
+it includes forgotten clock-ins, so it shows where to follow up and is not proof of absence. Late: first clock-in after the start and the grace minutes, without an accepted reason.
+Hours: attended days without a known leaving time are left out ("Missing OUT", and computer sign-ins without an official clock-out).
+No clock-out: days ending with "Missing OUT" or the official clock-out; computer sign-in days are left out, because Windows records no sign-out. Recorded by: how the first clock-in of each attended day was made.
+<b>Bands</b> (prompts for a conversation, not decisions; at least '.PeriodSummaryService::MIN_DAYS.' days needed): attendance Good ≥ '.$b['attendance_rate']['good'].'%, Watch ≥ '.$b['attendance_rate']['watch'].'%;
+unexplained absence Good ≤ '.$b['unexplained_per_quarter']['good'].', Watch ≤ '.$b['unexplained_per_quarter']['watch'].' days a quarter; late Good ≤ '.$b['late_rate']['good'].'%, Watch ≤ '.$b['late_rate']['watch'].'%;
+hours Good ≥ '.$b['hours_rate']['good'].'%, Watch ≥ '.$b['hours_rate']['watch'].'%; no clock-out Good ≤ '.$b['no_clock_out_rate']['good'].'%, otherwise Watch. For the other measures, worse is Concern.';
+    }
+
+    /** An HTML page as an A4 PDF. */
+    public static function pdf(string $html): string
     {
         $options = new Options;
         $options->setIsRemoteEnabled(false);
@@ -21,7 +69,7 @@ final class SummaryPdf
         $options->setTempDir(sys_get_temp_dir());
         $options->setFontCache(sys_get_temp_dir());
         $pdf = new Dompdf($options);
-        $pdf->loadHtml(self::html($s), 'UTF-8');
+        $pdf->loadHtml($html, 'UTF-8');
         $pdf->setPaper('A4', 'portrait');
         $pdf->render();
 
@@ -29,7 +77,7 @@ final class SummaryPdf
     }
 
     /** The SIG TIME logo as a data URI (dompdf reads no remote files). */
-    private static function logo(): string
+    public static function logo(): string
     {
         $file = resource_path('branding/sig-time-logo.png');
 
@@ -64,10 +112,10 @@ final class SummaryPdf
             ['Attendance rate', $pct($t['attendance_rate']), $t['bands']['attendance_rate'], $change($t['attendance_rate'], $p['attendance_rate'] ?? null, true)],
             ['Unexplained absent days', $num($t['unexplained']), $t['bands']['unexplained'], $pct($t['unexplained_rate']).' of days due'],
             ['Late without a reason', $pct($t['late_unexplained_rate']), $t['bands']['late'], $change($t['late_unexplained_rate'], $p['late_unexplained_rate'] ?? null, false)],
-            ['Hours worked of expected', $pct($t['hours_rate']), $t['bands']['hours'], $hm($t['worked_minutes']).' of '.$hm($t['expected_minutes'])],
-            ['No clock-out', $pct($t['no_clock_out_rate']), $t['bands']['no_clock_out'], $num($t['no_clock_out']).' days'],
+            ['Hours worked of expected', $pct($t['hours_rate']), $t['bands']['hours'], $hm($t['worked_minutes']).' of '.$hm($t['expected_minutes']).($t['hours_left_out'] ? '<br>'.$num($t['hours_left_out']).' days without a leaving time left out' : '')],
+            ['No clock-out', $pct($t['no_clock_out_rate']), $t['bands']['no_clock_out'], $num($t['no_clock_out']).' of '.$num($t['clock_out_days']).' days'],
             ['Leave and duty days', $num($t['leave']), null, $num($t['explained']).' explained absences'],
-            ['Usual times', ($t['usual_in'] ?? '—').' – '.($t['usual_out'] ?? '—'), null, 'average first IN and last OUT'],
+            ['Usual times', ($t['usual_in'] ?? '—').' – '.($t['usual_out'] ?? '—'), null, 'average first IN and real clock-out'],
             ['Days due', $num($t['due']), null, $num($s['staff']).' staff'],
         ];
         $tileRows = '';
@@ -118,38 +166,8 @@ final class SummaryPdf
         }
 
         $reasons = collect($s['explained_by_reason'])->map(fn ($r) => $e($r['label']).': '.$num($r['days']))->implode(' · ') ?: 'None.';
-        $b = $s['bands'];
 
-        return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-@page { margin: 13mm 12mm 12mm 12mm; }
-body { font-family: "DejaVu Sans", sans-serif; font-size: 8.4pt; color: #1d2a36; }
-.head { border-bottom: 2.5px solid #1f5f8b; padding-bottom: 6px; margin-bottom: 8px; }
-.logo { float: left; width: 46px; height: 46px; margin: 0 10px 0 0; }
-.org { font-size: 7.6pt; letter-spacing: 0.6px; color: #1f5f8b; font-weight: bold; }
-h1 { font-size: 15pt; margin: 3px 0 2px; }
-.sub { font-size: 8.4pt; color: #4b5a68; }
-.to { float: right; text-align: right; font-size: 7.8pt; color: #4b5a68; }
-h2 { font-size: 9.4pt; margin: 9px 0 4px; color: #1f5f8b; border-bottom: 1px solid #d5dee6; padding-bottom: 2px; }
-table { border-collapse: collapse; width: 100%; }
-.tiles td.tile { width: 25%; border: 1px solid #d5dee6; padding: 5px 6px; vertical-align: top; }
-.tl { font-size: 7pt; color: #4b5a68; }
-.tv { font-size: 13pt; font-weight: bold; margin-top: 1px; }
-.ts { font-size: 6.8pt; color: #6b7a88; }
-.up { color: #1d7a46; } .down { color: #b3261e; }
-.b { font-size: 6.4pt; padding: 0 3px; border-radius: 2px; font-weight: bold; }
-.b-good { background: #e3f3ea; color: #1d7a46; } .b-watch { background: #fff3d6; color: #8a5a00; } .b-concern { background: #fde4e1; color: #b3261e; }
-.months th, .months td { text-align: center; font-size: 7.2pt; padding: 1px 0; }
-.months td.bar { height: 42px; vertical-align: bottom; }
-.months td.bar div { width: 14px; margin: 0 auto; background: #1f5f8b; }
-.months .lbl { text-align: left; color: #4b5a68; width: 70px; }
-.methods td.method { border: 1px solid #d5dee6; padding: 3px 5px; font-size: 7.4pt; }
-.list th { text-align: left; font-size: 7.2pt; color: #4b5a68; border-bottom: 1px solid #d5dee6; padding: 2px 3px; }
-.list td { padding: 2px 3px; border-bottom: 1px solid #eef2f5; font-size: 7.8pt; vertical-align: top; }
-.r { text-align: right; }
-.muted { color: #6b7a88; font-size: 7pt; }
-.notes { margin-top: 9px; font-size: 6.7pt; color: #4b5a68; border-top: 1px solid #d5dee6; padding-top: 4px; }
-.foot { position: fixed; bottom: -4mm; left: 0; right: 0; font-size: 6.6pt; color: #6b7a88; }
-</style></head><body>
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>'.self::CSS.'</style></head><body>
 <div class="head">
   <div class="to">Summary report<br>Prepared by '.$e($s['prepared_by']).'<br>'.$e($s['generated_at']).'</div>
   <img class="logo" src="'.self::logo().'" alt="SIG TIME"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TIME</div>
@@ -167,12 +185,7 @@ table { border-collapse: collapse; width: 100%; }
 '.$people.'
 <h2>Explained absences by reason</h2><div>'.$reasons.'</div>
 <div class="notes"><b>How to read this report.</b> Days due: working days in each person\'s schedule, public holidays excluded, from the day the person was added.
-Attendance rate: days with a clock-in, divided by days due less approved leave and duty days. Unexplained absence: no clock-in, no leave and no accepted reason;
-it includes forgotten clock-ins, so it shows where to follow up and is not proof of absence. Late: first clock-in after the start and the grace minutes, without an accepted reason.
-No clock-out: days ending with "Missing OUT" or the official clock-out. Recorded by: how the first clock-in of each attended day was made.
-<b>Bands</b> (prompts for a conversation, not decisions; at least '.PeriodSummaryService::MIN_DAYS.' days needed): attendance Good ≥ '.$b['attendance_rate']['good'].'%, Watch ≥ '.$b['attendance_rate']['watch'].'%;
-unexplained absence Good ≤ '.$b['unexplained_per_quarter']['good'].', Watch ≤ '.$b['unexplained_per_quarter']['watch'].' days a quarter; late Good ≤ '.$b['late_rate']['good'].'%, Watch ≤ '.$b['late_rate']['watch'].'%;
-hours Good ≥ '.$b['hours_rate']['good'].'%, Watch ≥ '.$b['hours_rate']['watch'].'%; no clock-out Good ≤ '.$b['no_clock_out_rate']['good'].'%, Watch ≤ '.$b['no_clock_out_rate']['watch'].'%. Worse is Concern.
+'.self::definitions($s['bands']).'
 Worked on public holidays or days off: '.$num($t['worked_days_off']).' days (not days due).</div>
 <div class="foot">SIG TIME · Summary report · '.$e($s['label']).' · '.$e($s['organisation']).'</div>
 </body></html>';

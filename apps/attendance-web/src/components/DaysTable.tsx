@@ -60,7 +60,7 @@ export default function DaysTable({ days, showEmployee, explainLink = false }: {
                     </small>
                   </div>
                 )}
-                {explainLink && d.status === 'no_record' && !d.absence && (
+                {explainLink && (d.status === 'no_record' || (d.flags.includes('photo_rejected') && !d.first_in && !d.last_out && !d.leave)) && !d.absence && (
                   <div>
                     <Link className="link small" to={`/absence?from=${d.date}&to=${d.date}&employee_id=${encodeURIComponent(d.employee_id)}`}>
                       Give a reason

@@ -266,7 +266,8 @@ class DailySummaryService
             default => 'no_record',
         };
         // The reason matters only on a day with no clock-in and no leave.
-        $absence = in_array($status, ['explained', 'no_record'], true) ? $absence : null;
+        // (a clock-in rejected at the photo check is not one: a reason can still explain the day).
+        $absence = in_array($status, ['explained', 'no_record'], true) || ($rejected && ! $events && ! $secondary && ! $leave) ? $absence : null;
 
         return [
             'date' => $date,
@@ -274,6 +275,7 @@ class DailySummaryService
             'display_name' => $employee->display_name,
             'department' => $employee->department?->name,
             'status' => $status,
+            'work_day' => $workDay,
             'first_in' => $firstIn?->format('H:i'),
             'last_out' => $lastOut?->format('H:i'),
             'worked_minutes' => $worked,

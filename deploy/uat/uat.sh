@@ -176,8 +176,18 @@ load_images() {
 }
 up() { dc up -d --wait --wait-timeout 600 --remove-orphans "$@" || { dc ps -a; die 'A part did not start. See: ./uat.sh logs <part>'; }; }
 # The attendance database and its own login. The password goes over standard input, not the command line.
+# SQL Server is "healthy" a few seconds before it has opened its databases again: try for a minute.
 attendance_database() {
-  dc exec -T attendance-db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -i /dev/stdin' >/dev/null <<SQL || die 'The attendance database was not made.'
+  local i out
+  for i in {1..20}; do
+    if out=$(attendance_database_sql 2>&1); then ok 'Attendance database and its login'; return; fi
+    sleep 3
+  done
+  printf '%s\n' "$out" | grep -vi password | tail -5 >&2
+  die 'The attendance database was not made.'
+}
+attendance_database_sql() {
+  dc exec -T attendance-db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -i /dev/stdin' <<SQL
 IF DB_ID('sig_attendance') IS NULL
 BEGIN
   CREATE DATABASE sig_attendance;
@@ -192,7 +202,6 @@ IF USER_ID('sig_attendance') IS NULL CREATE USER sig_attendance FOR LOGIN sig_at
 ALTER ROLE db_owner ADD MEMBER sig_attendance;
 GO
 SQL
-  ok 'Attendance database and its login'
 }
 register_credentials() {
   local f id code method url base=http://certify:8090/v1/certify/credential-configurations

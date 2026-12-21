@@ -135,7 +135,7 @@ return [
         'unexplained_per_quarter' => ['good' => 0, 'watch' => 2],
         'late_rate' => ['good' => 5, 'watch' => 15],
         'hours_rate' => ['good' => 95, 'watch' => 85],
-        'no_clock_out_rate' => ['good' => 5, 'watch' => 20],
+        'no_clock_out_rate' => ['good' => 5], // above it: Watch, never Concern
     ],
 
     // Development seed data. Real deployments provision terminals and accounts.

@@ -290,7 +290,7 @@ the period before (the month, quarter or year before, or as many days just befor
 - a table of units.
 
 Each measure has a band: **Good**, **Watch** or **Concern**. A band is a prompt for a conversation, not a
-decision. A person needs at least 5 days to get a band. The bands are set under `performance` in
+decision. A measure needs at least 10 days to get a band (5 days in 1.1.12). The bands are set under `performance` in
 `config/attendance.php`:
 
 | Measure | Good | Watch | Concern |
@@ -299,14 +299,27 @@ decision. A person needs at least 5 days to get a band. The bands are set under 
 | Unexplained absent days | none | up to 2 a quarter | more than 2 a quarter |
 | Late without a reason | 5% of days or less | up to 15% | over 15% |
 | Hours worked of expected | 95% or more | 85% to 95% | below 85% |
-| Days without a clock-out | 5% or less | up to 20% | over 20% |
+| Days without a clock-out | 5% or less | over 5% | never (from 1.1.13) |
 
 The unexplained-day limits scale with the length of the period.
+
+From 1.1.13, a day without a known leaving time does not count against anyone's hours: a "Missing OUT", or a
+computer sign-in without an official clock-out. The report shows how many days were left out. Computer sign-in days
+are also left out of "days without a clock-out", because Windows records no sign-out.
 
 The number of staff in each band and the **watch list** (everyone with a Concern, and why) are shown only to
 roles with the new permission **Attendance performance**. 1.1.12 gives it to supervisors (their team), HR
 officers and ministry administrators (their organisation), and the Administrator. Custom roles get it on the
 Roles page. **Show days** on the watch list opens the person's days in the report below.
+
+A day whose only clock-in was rejected at the photo check counts as unexplained from 1.1.13, until it is corrected
+or has an accepted reason.
+
+**One person's attendance (from 1.1.13).** Click a name on the watch list, or **Attendance** next to a person on the
+People page. It shows the bands and reasons, a calendar with a letter for each day, the last 12 months, usual times,
+leave and reasons by category, and a PDF. It needs the "Attendance performance" permission, and only people in the
+user's scope open. Each view and download is in the audit log. Every officer sees the same page about themselves
+under My attendance, **My summary**, and can explain a day or request a correction there.
 
 **Official clock-out (from 1.1.6).** HR officers and administrators set this for each work schedule on the
 Schedules page with the box **Official clock-out**. When someone clocks in and does not clock out, the end of the
@@ -539,6 +552,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.13-update** | One person's attendance page and PDF, and "My summary" for each officer (section 9). Summary report: computer sign-ins and missing clock-outs no longer lower the hours or put staff in Concern; a day with only a rejected photo check counts as unexplained; bands need at least 10 days (was 5). `./uat.sh start` waits until SQL Server has opened its databases (before: "The attendance database was not made") | **Update for 1.1.12** |
 | **1.1.12-update** | Summary report (was "Summary for Director / PS"): month, quarter, year or chosen days, compared with the period before. Good / Watch / Concern bands, how days were recorded, units, staff by band and a watch list (new permission "Attendance performance"). PDF and CSV for Excel (section 9) | **Update for 1.1.11** |
 | **1.1.11-update** | Fixes "Request failed (NOT_FOUND)": Disable and Enable on the People page (since 1.1.5; only Delete had a route), and restoring a deleted account under Deleted items (1.1.10). New route self-test | **Update for 1.1.10** |
 | **1.1.10-update** | Organisation page: the Administrator edits, disables, removes from HR and deletes HR officers; deleted accounts are restored under Deleted items (section 9) | **Update for 1.1.9** |

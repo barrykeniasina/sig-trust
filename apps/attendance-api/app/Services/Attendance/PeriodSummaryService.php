@@ -3,10 +3,14 @@
 namespace App\Services\Attendance;
 
 use App\Models\AbsenceReason;
+use App\Models\CorrectionRequest;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\LeaveRecord;
+use App\Models\LeaveRequest;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Organisation\OrgStructure;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -21,10 +25,16 @@ use Illuminate\Validation\ValidationException;
  * - attendance rate: days with a clock-in / (days due - leave and duty days);
  * - unexplained absence: no clock-in, no leave, no accepted reason (it includes forgotten
  *   clock-ins: a prompt to follow up, not proof of absence);
+ *   A day whose only clock-in was rejected at the photo check counts the same way, until it is
+ *   corrected or explained;
  * - late: first clock-in after the start plus the grace minutes; "unexplained late" has no
  *   accepted reason; minutes late are counted from the start of the schedule;
- * - hours: paired clock-in and clock-out time against the scheduled time;
- * - no clock-out: days ending with "Missing OUT" or the official clock-out;
+ * - hours: paired clock-in and clock-out time against the scheduled time. Attended days without a
+ *   known leaving time are left out (hours_left_out): "Missing OUT", and computer sign-ins
+ *   without an official clock-out (the last sign-in is not the time the person left);
+ * - no clock-out: days ending with "Missing OUT" or the official clock-out, of the attended days
+ *   that could have one (computer sign-ins cannot). Watch at most: it is a habit to correct, and
+ *   never puts anyone in Concern;
  * - recorded by: the way each attended day was recorded (kiosk card, wallet, computer sign-in,
  *   web, or manual entry and correction).
  *
@@ -35,8 +45,8 @@ class PeriodSummaryService
 {
     public const METHODS = ['card' => 'Kiosk card', 'wallet' => 'Wallet', 'computer' => 'Computer sign-in', 'web' => 'Web', 'manual' => 'Manual or correction'];
 
-    /** Fewer days than this: no band (not enough to judge). */
-    public const MIN_DAYS = 5;
+    /** Fewer days than this: no band (not enough to judge: one late day in 5 would be 20%). */
+    public const MIN_DAYS = 10;
 
     /** @var array<string, Shift> by name */
     private array $shifts = [];
@@ -56,8 +66,9 @@ class PeriodSummaryService
         $this->shifts = Shift::all()->keyBy('name')->all();
 
         $last = self::earlier($end, $yesterday);
-        $current = $this->collect($user, $start, $last, $departmentId, true);
-        $before = $this->collect($user, $prevStart, self::earlier($prevEnd, $yesterday), $departmentId, false);
+        $scope = $user->visibleEmployeeIds();
+        $current = $this->collect($scope, $start, $last, $departmentId, true);
+        $before = $this->collect($scope, $prevStart, self::earlier($prevEnd, $yesterday), $departmentId, false);
 
         $people = collect($current['people'])->map(fn ($p) => $this->finish($p))->values();
         $units = collect($current['units'])->map(fn ($u) => $this->finish($u))
@@ -104,6 +115,100 @@ class PeriodSummaryService
         }
 
         return $result;
+    }
+
+    /**
+     * One person's snapshot for the same periods, with the same measures and bands as their row in
+     * the Summary report, a day-by-day calendar and the last 12 months. The caller checks access.
+     */
+    public function person(Employee $employee, string $preparedBy, ?string $from, ?string $to, ?int $year): array
+    {
+        $tz = config('attendance.timezone');
+        $yesterday = Carbon::now($tz)->startOfDay()->subDay();
+        [$start, $end] = $this->requested($from, $to, $year, $tz);
+        [$kind, $label] = self::describe($start, $end);
+        [$prevStart, $prevEnd] = self::previous($kind, $start, $end);
+        $this->shifts = Shift::all()->keyBy('name')->all();
+        $id = (string) $employee->employee_id;
+        $last = self::earlier($end, $yesterday);
+        $added = $employee->created_at?->copy()->setTimezone($tz)->toDateString();
+
+        $current = $this->collect([$id], $start, $last, null, true, true);
+        $before = $this->collect([$id], $prevStart, self::earlier($prevEnd, $yesterday), null, false);
+        $trendStart = $last->copy()->startOfMonth()->subMonthsNoOverflow(11);
+        $trend = $this->collect([$id], $trendStart, $last, null, true);
+
+        // Leave by type: the days that counted as leave, named after the record covering them.
+        $records = LeaveRecord::current()->with('type')->where('employee_id', $id)
+            ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())->get();
+        $leave = [];
+        foreach ($current['rows'] as $date => $row) {
+            if (! $row['work_day'] || self::dayKey($row) !== 'leave') {
+                continue;
+            }
+            $record = $records->first(fn ($r) => $r->start_date->toDateString() <= $date && $r->end_date->toDateString() >= $date);
+            $name = $record?->type?->name ?? ucfirst(str_replace('_', ' ', (string) $row['leave']));
+            $leave[$name] = ($leave[$name] ?? 0) + 1;
+        }
+        arsort($leave);
+        $totals = $this->finish($current['totals']);
+
+        return [
+            'employee' => ['employee_id' => $id, 'name' => $employee->display_name, 'unit' => $employee->department?->name, 'added_on' => $added],
+            'kind' => $kind,
+            'label' => $label,
+            'from' => $start->toDateString(),
+            'to' => $last->gte($start) ? $last->toDateString() : null,
+            'requested_to' => $end->toDateString(),
+            'previous' => ['label' => self::describe($prevStart, $prevEnd)[1], 'totals' => $this->finish($before['totals'])],
+            'prepared_by' => $preparedBy,
+            'generated_at' => Carbon::now($tz)->format('Y-m-d H:i'),
+            'totals' => $totals,
+            'methods' => self::methodRows($totals),
+            'calendar' => $this->calendar($employee, $start, $end, $last, $added, $current['rows']),
+            'months' => collect($trend['months'])->map(fn ($m) => ['key' => $m['key'], 'month' => $m['label']]
+                + array_intersect_key($this->finish($m), array_flip(['due', 'attended', 'unexplained', 'attendance_rate', 'late_rate'])))
+                ->filter(fn ($m) => $m['due'] > 0 || $added === null || $m['key'] >= substr($added, 0, 7))->values(),
+            'leave_by_type' => collect($leave)->map(fn ($days, $name) => ['label' => $name, 'days' => $days])->values(),
+            'explained_by_reason' => collect($current['explained'])->filter()->map(fn ($days, $code) => [
+                'reason' => $code, 'label' => AbsenceReason::REASONS[$code] ?? $code, 'days' => $days,
+            ])->sortByDesc('days')->values(),
+            'waiting' => [
+                'reasons' => AbsenceReason::where('employee_id', $id)->where('status', 'pending')->count(),
+                'leave' => LeaveRequest::where('employee_id', $id)->whereIn('status', LeaveRequest::PENDING)->count(),
+                'corrections' => CorrectionRequest::where('employee_id', $id)->where('status', 'pending')->count(),
+            ],
+            'bands' => config('attendance.performance'),
+        ];
+    }
+
+    /**
+     * Every day of the period with one letter: P present, L late without a reason, A unexplained
+     * absence, E explained absence, V leave or duty, H public holiday, W worked on a day off or
+     * holiday; empty: not due (day off, before the person was added, today or later).
+     */
+    private function calendar(Employee $employee, Carbon $start, Carbon $end, Carbon $last, ?string $added, array $rows): array
+    {
+        $work = new WorkCalendar(app(OrgStructure::class), [(string) $employee->employee_id], $start->toDateString(), $end->toDateString());
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $date = $d->toDateString();
+            $row = $rows[$date] ?? null;
+            $holiday = $work->holidayFor($employee, $date);
+            $code = match (true) {
+                $row !== null && ! $row['work_day'] => $row['events'] ? 'W' : ($holiday ? 'H' : ''),
+                $row !== null => match (self::dayKey($row)) {
+                    'attended' => in_array('late', $row['flags'], true) ? 'L' : 'P',
+                    'leave' => 'V',
+                    'explained' => 'E',
+                    default => $added !== null && $date < $added ? '' : 'A',
+                },
+                default => $holiday ? 'H' : '',
+            };
+            $days[] = ['date' => $date, 'code' => $code, 'holiday' => $holiday, 'after' => $d->gt($last), 'row' => $code === '' ? null : $row];
+        }
+
+        return $days;
     }
 
     /** @return array{0: Carbon, 1: Carbon} the requested first and last day */
@@ -166,12 +271,11 @@ class PeriodSummaryService
     }
 
     /** Adds up the daily summaries of the period into organisation, month, unit and person buckets. */
-    private function collect(User $user, Carbon $start, Carbon $end, ?int $departmentId, bool $detail): array
+    private function collect(?array $scope, Carbon $start, Carbon $end, ?int $departmentId, bool $detail, bool $keepRows = false): array
     {
         $tz = config('attendance.timezone');
         $out = ['totals' => self::bucket(), 'months' => [], 'units' => [], 'people' => [],
-            'explained' => array_fill_keys(array_keys(AbsenceReason::REASONS), 0)];
-        $scope = $user->visibleEmployeeIds();
+            'explained' => array_fill_keys(array_keys(AbsenceReason::REASONS), 0), 'rows' => []];
         $addedOn = Employee::query()->when($scope !== null, fn ($q) => $q->whereInList('employee_id', $scope))
             ->whereNotNull('created_at')->get(['employee_id', 'created_at'])
             ->mapWithKeys(fn ($e) => [(string) $e->employee_id => $e->created_at->copy()->setTimezone($tz)->toDateString()])->all();
@@ -188,13 +292,17 @@ class PeriodSummaryService
                 continue;
             }
             foreach ($this->summaries->summarise($scope, $from, $to, $departmentId) as $row) {
-                if (array_intersect(['holiday', 'off_day'], $row['flags'])) {
-                    $out['totals']['worked_days_off']++; // worked on a public holiday or a day off: not a day due
+                if ($keepRows) {
+                    $out['rows'][$row['date']] = $row;
+                }
+                if (! $row['work_day']) {
+                    // Worked on a public holiday or a day off: not a day due (nor is a rejected clock-in).
+                    $out['totals']['worked_days_off'] += (int) ($row['events'] !== []);
 
                     continue;
                 }
                 $id = (string) $row['employee_id'];
-                if ($row['status'] === 'no_record' && isset($addedOn[$id]) && $row['date'] < $addedOn[$id]) {
+                if (self::dayKey($row) === 'unexplained' && isset($addedOn[$id]) && $row['date'] < $addedOn[$id]) {
                     continue; // not yet in the system
                 }
                 $day = $this->day($row);
@@ -218,21 +326,38 @@ class PeriodSummaryService
         return $out;
     }
 
-    /** What one daily summary row adds. */
-    private function day(array $row): array
+    /** attended, leave, explained or unexplained. */
+    public static function dayKey(array $row): string
     {
-        $key = match ($row['status']) {
+        $status = $row['status'];
+        if ($status === 'exception' && ! $row['events'] && ! ($row['computer']['used'] ?? false)) {
+            // Only a clock-in rejected at the photo check: nobody is shown to have been there.
+            $status = $row['leave'] ? 'leave' : (($row['absence']['status'] ?? null) === 'accepted' ? 'explained' : 'no_record');
+        }
+
+        return match ($status) {
             'recorded', 'exception' => 'attended',
             'leave' => 'leave',
             'explained' => 'explained',
             default => 'unexplained',
         };
+    }
+
+    /** What one daily summary row adds. */
+    private function day(array $row): array
+    {
+        $key = self::dayKey($row);
         $flags = $row['flags'];
         $late = in_array('late', $flags, true) || in_array('late_explained', $flags, true);
         $lateMinutes = 0;
         if ($late && $row['first_in'] && ($shift = $this->shifts[$row['shift'] ?? ''] ?? null)) {
             $lateMinutes = max(0, self::minutes($row['first_in']) - self::minutes($shift->start()));
         }
+
+        // Windows records no sign-out: such a day can have no clock-out of its own.
+        $computer = $key === 'attended' && self::method($row) === 'computer';
+        $noLeavingTime = $key === 'attended' && (in_array('missing_out', $flags, true)
+            || ($computer && ! in_array('official_clock_out', $flags, true)));
 
         return [
             'key' => $key,
@@ -241,13 +366,16 @@ class PeriodSummaryService
             'late_unexplained' => $key === 'attended' && in_array('late', $flags, true),
             'late_minutes' => $key === 'attended' ? $lateMinutes : 0,
             'early' => in_array('early_departure', $flags, true),
-            'no_clock_out' => $key === 'attended' && (in_array('missing_out', $flags, true) || in_array('official_clock_out', $flags, true)),
+            'can_clock_out' => $key === 'attended' && ! $computer,
+            'no_clock_out' => $key === 'attended' && ! $computer && (in_array('missing_out', $flags, true) || in_array('official_clock_out', $flags, true)),
             'official_out' => in_array('official_clock_out', $flags, true),
             'method' => $key === 'attended' ? self::method($row) : null,
-            'worked' => (int) $row['worked_minutes'],
-            'expected' => $key === 'leave' ? 0 : (int) ($row['scheduled_minutes'] ?? 0),
+            'hours_left_out' => $noLeavingTime,
+            'worked' => $noLeavingTime ? 0 : (int) $row['worked_minutes'],
+            'expected' => $key === 'leave' || $noLeavingTime ? 0 : (int) ($row['scheduled_minutes'] ?? 0),
             'in' => $key === 'attended' && $row['first_in'] ? self::minutes($row['first_in']) : null,
-            'out' => $key === 'attended' && $row['last_out'] ? self::minutes($row['last_out']) : null,
+            // Real clock-outs only: not a last sign-in, nor the official end.
+            'out' => $key === 'attended' && ! $computer && ! in_array('official_clock_out', $flags, true) && $row['last_out'] ? self::minutes($row['last_out']) : null,
         ];
     }
 
@@ -271,8 +399,8 @@ class PeriodSummaryService
     private static function bucket(): array
     {
         return ['due' => 0, 'attended' => 0, 'leave' => 0, 'explained' => 0, 'unexplained' => 0, 'pending_reason' => 0,
-            'late' => 0, 'late_unexplained' => 0, 'late_minutes' => 0, 'early_departure' => 0, 'no_clock_out' => 0, 'official_clock_out' => 0,
-            'worked_minutes' => 0, 'expected_minutes' => 0, 'worked_days_off' => 0,
+            'late' => 0, 'late_unexplained' => 0, 'late_minutes' => 0, 'early_departure' => 0, 'no_clock_out' => 0, 'clock_out_days' => 0, 'official_clock_out' => 0,
+            'worked_minutes' => 0, 'expected_minutes' => 0, 'hours_left_out' => 0, 'worked_days_off' => 0,
             'methods' => array_fill_keys(array_keys(self::METHODS), 0), 'in_sum' => 0, 'in_days' => 0, 'out_sum' => 0, 'out_days' => 0];
     }
 
@@ -286,6 +414,8 @@ class PeriodSummaryService
         $b['late_minutes'] += $d['late_minutes'];
         $b['early_departure'] += (int) $d['early'];
         $b['no_clock_out'] += (int) $d['no_clock_out'];
+        $b['clock_out_days'] += (int) $d['can_clock_out'];
+        $b['hours_left_out'] += (int) $d['hours_left_out'];
         $b['official_clock_out'] += (int) $d['official_out'];
         $b['worked_minutes'] += $d['worked'];
         $b['expected_minutes'] += $d['expected'];
@@ -314,10 +444,10 @@ class PeriodSummaryService
             'late_unexplained_rate' => self::rate($b['late_unexplained'], $b['attended']),
             'average_late_minutes' => $b['late'] ? (int) round($b['late_minutes'] / $b['late']) : null,
             'hours_rate' => self::rate($b['worked_minutes'], $b['expected_minutes']),
-            'no_clock_out_rate' => self::rate($b['no_clock_out'], $b['attended']),
+            'no_clock_out_rate' => self::rate($b['no_clock_out'], $b['clock_out_days']),
             'worked_hours' => round($b['worked_minutes'] / 60, 2),
             'expected_hours' => round($b['expected_minutes'] / 60, 2),
-            'average_hours_per_day' => $b['attended'] ? round($b['worked_minutes'] / 60 / $b['attended'], 2) : null,
+            'average_hours_per_day' => $b['attended'] > $b['hours_left_out'] ? round($b['worked_minutes'] / 60 / ($b['attended'] - $b['hours_left_out']), 2) : null,
             'usual_in' => $b['in_days'] ? self::clock((int) round($b['in_sum'] / $b['in_days'])) : null,
             'usual_out' => $b['out_days'] ? self::clock((int) round($b['out_sum'] / $b['out_days'])) : null,
         ];
@@ -356,8 +486,8 @@ class PeriodSummaryService
             'attendance_rate' => $enoughDue ? $higherIsBetter($b['attendance_rate'], $c['attendance_rate']) : null,
             'unexplained' => $enoughDue ? $lowerIsBetter($perQuarter === null ? null : round($perQuarter, 2), $c['unexplained_per_quarter']) : null,
             'late' => $enoughAttended ? $lowerIsBetter($b['late_unexplained_rate'], $c['late_rate']) : null,
-            'hours' => $enoughAttended && $b['expected_minutes'] > 0 ? $higherIsBetter($b['hours_rate'], $c['hours_rate']) : null,
-            'no_clock_out' => $enoughAttended ? $lowerIsBetter($b['no_clock_out_rate'], $c['no_clock_out_rate']) : null,
+            'hours' => $b['attended'] - $b['hours_left_out'] >= self::MIN_DAYS && $b['expected_minutes'] > 0 ? $higherIsBetter($b['hours_rate'], $c['hours_rate']) : null,
+            'no_clock_out' => $b['clock_out_days'] >= self::MIN_DAYS ? ($b['no_clock_out_rate'] <= $c['no_clock_out_rate']['good'] ? 'good' : 'watch') : null,
         ];
     }
 

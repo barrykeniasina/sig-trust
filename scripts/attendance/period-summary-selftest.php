@@ -132,6 +132,74 @@ try {
     check('one unit row with 3 staff', count($s['units']) === 1 && $s['units'][0]['staff'] === 3, json_encode(collect($s['units'])->pluck('staff', 'unit')));
     check('previous period: nothing recorded, so 0% and unexplained days', $s['previous']['totals']['attendance_rate'] === 0.0 && $s['previous']['totals']['unexplained'] >= 2, json_encode($s['previous']['totals']));
 
+    check('Ben: 5 attended days are too few to judge lateness, hours or clock-outs', $B['bands']['late'] === null && $B['bands']['hours'] === null
+        && $B['bands']['no_clock_out'] === null && $B['hours_left_out'] === 5, json_encode([$B['bands'], $B['hours_left_out']]));
+
+    // Eve comes every day on time and never clocks out: judged after 10 days, not after 9.
+    $eves = Department::create(['name' => 'Summary test no clock-out', 'kind' => 'ministry', 'active' => true, 'shift_id' => $shift->id]);
+    app(App\Services\Organisation\OrgStructure::class)->forget();
+    Employee::create(['employee_id' => 'SIG-PSR-E', 'hr_reference' => 'SIG-PSR-E', 'display_name' => 'Eve Open', 'source' => 'manual',
+        'employment_status' => 'active', 'department_id' => $eves->id]);
+    DB::table('employees')->where('employee_id', 'SIG-PSR-E')->update(['created_at' => $long->copy()->utc()]);
+    foreach ($days as $date) {
+        $clock('SIG-PSR-E', $date, 'IN', '07:55', 'card');
+    }
+    $eve = fn (string $start) => collect(app(PeriodSummaryService::class)->build($admin, $start, $to, null, $eves->id, true)['people'])->firstWhere('employee_id', 'SIG-PSR-E');
+    $E = $eve($from);
+    check('Eve, 10 days: missing clock-outs are Watch at most, never Concern', $E['bands']['no_clock_out'] === 'watch' && $E['band'] === 'watch' && $E['bands']['hours'] === null
+        && $E['bands']['attendance_rate'] === 'good', json_encode($E['bands']));
+    $E = $eve($days[1]);
+    check('Eve, 9 days: no bands yet', $E['due'] === 9 && $E['band'] === null, json_encode([$E['due'], $E['bands']]));
+
+    // Dan only signs in to a computer, once a day, on time: that must not count against him.
+    $pc = Department::create(['name' => 'Summary test computers', 'kind' => 'ministry', 'active' => true, 'shift_id' => $shift->id]);
+    app(App\Services\Organisation\OrgStructure::class)->forget();
+    Employee::create(['employee_id' => 'SIG-PSR-D', 'hr_reference' => 'SIG-PSR-D', 'display_name' => 'Dan Desktop', 'source' => 'manual',
+        'employment_status' => 'active', 'department_id' => $pc->id]);
+    DB::table('employees')->where('employee_id', 'SIG-PSR-D')->update(['created_at' => $long->copy()->utc()]);
+    foreach ($days as $date) {
+        DB::table('computer_sign_ins')->insert(['graph_id' => "psr-$date", 'employee_id' => 'SIG-PSR-D', 'app' => 'Windows Sign In', 'device' => null,
+            'occurred_at' => Carbon::parse("$date 07:50", $tz)->utc()->format('Y-m-d H:i:s.v'), 'recorded_at' => now()->format('Y-m-d H:i:s.v')]);
+    }
+    $dan = fn () => collect(app(PeriodSummaryService::class)->build($admin, $from, $to, null, $pc->id, true)['people'])->firstWhere('employee_id', 'SIG-PSR-D');
+    $D = $dan();
+    check('Dan: computer sign-ins only: Good, hours and clock-out not judged', $D['band'] === 'good' && $D['methods']['computer'] === 10
+        && $D['bands']['hours'] === null && $D['bands']['no_clock_out'] === null && $D['hours_left_out'] === 10, json_encode([$D['band'], $D['bands'], $D['hours_left_out']]));
+    $shift->forceFill(['auto_clock_out' => true])->save();
+    $D = $dan();
+    check('Dan with an official clock-out: hours Good, still no clock-out measure', $D['band'] === 'good' && $D['bands']['hours'] === 'good'
+        && $D['bands']['no_clock_out'] === null && $D['hours_left_out'] === 0, json_encode([$D['band'], $D['bands'], $D['hours_rate']]));
+    $shift->forceFill(['auto_clock_out' => false])->save();
+
+    // The CSV as downloaded: per person with the permission, per unit without it.
+    $csv = function (User $as) use ($from, $to, $unit) {
+        $request = Illuminate\Http\Request::create('/reports/summary.csv', 'GET', ['from' => $from, 'to' => $to, 'department_id' => $unit->id]);
+        app()->instance('request', $request); // this resets the request's user
+        $request->setUserResolver(fn () => $as);
+        $response = app(App\Http\Controllers\Api\AttendanceController::class)->summaryCsv($request, app(PeriodSummaryService::class));
+        ob_start();
+        $response->sendContent();
+        $text = ob_get_clean();
+        $lines = array_map(fn ($l) => str_getcsv($l, escape: ''), explode("\n", trim(preg_replace('/^\xEF\xBB\xBF/', '', $text))));
+
+        return [$text, $lines, (string) $response->headers->get('Content-Disposition')];
+    };
+    DB::table('employees')->where('employee_id', 'SIG-PSR-A')->update(['display_name' => '=Alice, "A" Steady']);
+    [$text, $lines, $name] = $csv($admin);
+    $widths = array_unique(array_map('count', $lines));
+    $rows = collect(array_slice($lines, 1))->map(fn ($l) => array_combine($lines[0], $l))->keyBy('Employee number');
+    check('CSV: UTF-8 mark for Excel and a .csv file name', str_starts_with($text, "\xEF\xBB\xBF") && str_contains($name, '.csv'), $name);
+    check('CSV: heading and 3 people, all rows the same width', count($lines) === 4 && count($widths) === 1, json_encode($widths));
+    check('CSV: values under the right headings', $rows['SIG-PSR-A']['Attendance rate %'] === '100.00' && $rows['SIG-PSR-A']['Usual first IN'] === '07:55'
+        && $rows['SIG-PSR-A']['Kiosk card days'] === '10' && $rows['SIG-PSR-B']['Overall band'] === 'Concern' && $rows['SIG-PSR-B']['Unexplained absence'] === '5'
+        && $rows['SIG-PSR-B']['Days left out of hours (no leaving time)'] === '5' && str_contains($rows['SIG-PSR-B']['Concerns'], '5 unexplained absent days'), json_encode($rows));
+    check('CSV: a name cannot run as an Excel formula', $rows['SIG-PSR-A']['Name'] === "'=Alice, \"A\" Steady", $rows['SIG-PSR-A']['Name']);
+    DB::table('role_permissions')->where('module', 'performance')->delete();
+    $noPermission = User::findOrFail($admin->id);
+    [$text, $lines] = $csv($noPermission);
+    check('CSV without the permission: units only, no names', ! $noPermission->may('performance', 'read') && $lines[0][0] === 'Unit' && count($lines) === 2
+        && ! str_contains($text, 'Ben Absent') && ! str_contains($text, 'SIG-PSR'), $text);
+
     $plain = $service->build($admin, $from, $to, null, $unit->id, false);
     check('without the performance permission: no per-person figures', $plain['people'] === [] && ! isset($plain['watch']) && ! isset($plain['band_counts']) && count($plain['units']) === 1);
 

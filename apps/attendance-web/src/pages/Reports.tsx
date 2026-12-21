@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, csvUrl, describeError, summaryCsvUrl, summaryPdfUrl } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
 import Notice from '../components/Notice';
+import { BandChip, BandTile, Change, METHOD_COLOURS, pad, pct, usePeriod, type Measures } from '../components/performance';
 import { hours, localToday, type DaySummary, type Reference } from '../types';
 
 interface Report {
@@ -207,40 +209,6 @@ function ManualEntry({ reference, onDone }: { reference: Reference; onDone: () =
   );
 }
 
-type Band = 'good' | 'watch' | 'concern' | null;
-type MeasureKey = 'attendance_rate' | 'unexplained' | 'late' | 'hours' | 'no_clock_out';
-
-interface Measures {
-  due: number;
-  attended: number;
-  leave: number;
-  explained: number;
-  unexplained: number;
-  pending_reason: number;
-  late: number;
-  late_unexplained: number;
-  early_departure: number;
-  no_clock_out: number;
-  worked_minutes: number;
-  expected_minutes: number;
-  worked_days_off: number;
-  methods: Record<string, number>;
-  attendance_rate: number | null;
-  unexplained_rate: number | null;
-  late_rate: number | null;
-  late_unexplained_rate: number | null;
-  average_late_minutes: number | null;
-  hours_rate: number | null;
-  no_clock_out_rate: number | null;
-  average_hours_per_day: number | null;
-  usual_in: string | null;
-  usual_out: string | null;
-  bands: Record<MeasureKey, Band>;
-  band: Band;
-  concerns: string[];
-  watches: string[];
-}
-
 interface Summary {
   kind: 'month' | 'quarter' | 'year' | 'custom';
   label: string;
@@ -260,77 +228,18 @@ interface Summary {
   people: (Measures & { employee_id: string; name: string; unit: string })[];
 }
 
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
-const pad = (n: number) => String(n).padStart(2, '0');
-const lastDay = (y: number, m: number) => new Date(y, m, 0).getDate();
-
-function BandChip({ band }: { band: Band }) {
-  if (!band) return <span className="band band-none" title="Fewer than 5 days: not enough to judge">—</span>;
-  return <span className={`band band-${band}`}>{band[0].toUpperCase() + band.slice(1)}</span>;
-}
-
-/** Change from the period before, in percentage points; green when it got better. */
-function Change({ now, before, higherIsBetter }: { now: number | null; before: number | null | undefined; higherIsBetter: boolean }) {
-  if (now === null || before === null || before === undefined) return null;
-  const d = Math.round((now - before) * 10) / 10;
-  if (Math.abs(d) < 0.05) return <small>same as before</small>;
-  const better = higherIsBetter ? d > 0 : d < 0;
-  return (
-    <small className={better ? 'change-up' : 'change-down'}>
-      {d > 0 ? '▲' : '▼'} {Math.abs(d).toFixed(1)} pts vs before
-    </small>
-  );
-}
-
-function BandTile({ label, value, band, children }: { label: string; value: string | number; band?: Band; children?: ReactNode }) {
-  return (
-    <div className={`tile${band === 'concern' ? ' tile-danger' : band === 'watch' ? ' tile-warn' : ''}`}>
-      <span>
-        {label} {band !== undefined && <BandChip band={band} />}
-      </span>
-      <strong>{value}</strong>
-      {children}
-    </div>
-  );
-}
-
-const METHOD_COLOURS: Record<string, string> = { card: 'm-card', wallet: 'm-wallet', computer: 'm-computer', web: 'm-web', manual: 'm-manual' };
-
 /**
  * The Summary report: an organisation's or unit's attendance for a month, quarter, year or
  * range, against the period before, with bands, the recording method mix, units and (with the
  * "Attendance performance" permission) the staff in each band and the watch list.
  */
 function SummaryReport({ departmentId, departments, onShowDays }: { departmentId: string; departments: Reference['departments']; onShowDays: (employeeId: string, from: string, to: string) => void }) {
-  const today = localToday();
-  const thisYear = Number(today.slice(0, 4));
-  const thisMonth = Number(today.slice(5, 7));
-  const [kind, setKind] = useState<'month' | 'quarter' | 'year' | 'custom'>('quarter');
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [quarter, setQuarter] = useState(`${thisYear}-${Math.ceil(thisMonth / 3)}`);
-  const [year, setYear] = useState(thisYear);
-  const [custom, setCustom] = useState({ from: localToday(-30), to: localToday(-1) });
+  const { from, to, picker } = usePeriod();
   const [unit, setUnit] = useState(departmentId);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  let from: string;
-  let to: string;
-  if (kind === 'month') {
-    const [y, m] = month.split('-').map(Number);
-    from = `${month}-01`;
-    to = `${month}-${pad(lastDay(y, m))}`;
-  } else if (kind === 'quarter') {
-    const [y, q] = quarter.split('-').map(Number);
-    from = `${y}-${pad(q * 3 - 2)}-01`;
-    to = `${y}-${pad(q * 3)}-${pad(lastDay(y, q * 3))}`;
-  } else if (kind === 'year') {
-    from = `${year}-01-01`;
-    to = `${year}-12-31`;
-  } else {
-    ({ from, to } = custom);
-  }
   const params = new URLSearchParams(Object.entries({ from, to, department_id: unit }).filter(([, v]) => v !== ''));
 
   useEffect(() => {
@@ -347,8 +256,6 @@ function SummaryReport({ departmentId, departments, onShowDays }: { departmentId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.toString()]);
 
-  const quarters: string[] = [];
-  for (let y = thisYear; y >= thisYear - 2; y--) for (let q = 4; q >= 1; q--) if (y < thisYear || q <= Math.ceil(thisMonth / 3)) quarters.push(`${y}-${q}`);
   const t = summary?.totals;
   const p = summary?.previous.totals;
   const methodTotal = summary ? summary.methods.reduce((n, m) => n + m.days, 0) : 0;
@@ -367,54 +274,7 @@ function SummaryReport({ departmentId, departments, onShowDays }: { departmentId
       <h2>Summary report</h2>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">
-        <label>
-          Period
-          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            <option value="month">Month</option>
-            <option value="quarter">Quarter</option>
-            <option value="year">Year</option>
-            <option value="custom">Choose days</option>
-          </select>
-        </label>
-        {kind === 'month' && (
-          <label>
-            Month <input type="month" value={month} min="2020-01" max={today.slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
-          </label>
-        )}
-        {kind === 'quarter' && (
-          <label>
-            Quarter
-            <select value={quarter} onChange={(e) => setQuarter(e.target.value)}>
-              {quarters.map((q) => (
-                <option key={q} value={q}>
-                  Q{q.split('-')[1]} {q.split('-')[0]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {kind === 'year' && (
-          <label>
-            Year
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-              {[thisYear, thisYear - 1, thisYear - 2].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {kind === 'custom' && (
-          <>
-            <label>
-              From <input type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })} />
-            </label>
-            <label>
-              To <input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} />
-            </label>
-          </>
-        )}
+        {picker}
         {departments.length > 0 && (
           <label>
             Unit
@@ -459,15 +319,18 @@ function SummaryReport({ departmentId, departments, onShowDays }: { departmentId
               <small>
                 {hours(t.worked_minutes)} of {hours(t.expected_minutes)}
               </small>
+              {t.hours_left_out > 0 && <small>{t.hours_left_out} days without a leaving time left out</small>}
             </BandTile>
             <BandTile label="No clock-out" value={pct(t.no_clock_out_rate)} band={t.bands.no_clock_out}>
-              <small>{t.no_clock_out} days</small>
+              <small>
+                {t.no_clock_out} of {t.clock_out_days} days (without computer sign-ins)
+              </small>
             </BandTile>
             <BandTile label="Leave / duty days" value={t.leave}>
               <small>{t.explained} explained absences</small>
             </BandTile>
             <BandTile label="Usual times" value={`${t.usual_in ?? '—'} – ${t.usual_out ?? '—'}`}>
-              <small>average first IN and last OUT</small>
+              <small>average first IN and real clock-out</small>
             </BandTile>
             <BandTile label="Days due" value={t.due}>
               <small>{t.attended} attended</small>
@@ -556,7 +419,7 @@ function SummaryReport({ departmentId, departments, onShowDays }: { departmentId
                 <BandTile label="Watch" value={summary.band_counts.watch} band={summary.band_counts.watch ? 'watch' : undefined} />
                 <BandTile label="Concern" value={summary.band_counts.concern} band={summary.band_counts.concern ? 'concern' : undefined} />
                 <BandTile label="Not enough days" value={summary.band_counts.not_enough}>
-                  <small>fewer than 5 days due or attended</small>
+                  <small>fewer than 10 days due</small>
                 </BandTile>
               </div>
               <h3>Watch list</h3>
@@ -575,7 +438,9 @@ function SummaryReport({ departmentId, departments, onShowDays }: { departmentId
                     <tbody>
                       {summary.watch.map((w) => (
                         <tr key={w.employee_id}>
-                          <td>{w.name}</td>
+                          <td>
+                            <Link to={`/reports/person/${encodeURIComponent(w.employee_id)}?from=${from}&to=${to}`}>{w.name}</Link>
+                          </td>
                           <td>{w.unit}</td>
                           <td>{pct(w.attendance_rate)}</td>
                           <td className="reason">{w.concerns.join('; ')}</td>

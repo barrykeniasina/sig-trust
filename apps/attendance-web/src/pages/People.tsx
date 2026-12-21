@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import CredentialOffer, { type Offer } from '../components/CredentialOffer';
@@ -393,6 +394,14 @@ export default function People() {
                     <>
                       <br />
                       <small>{p.email}</small>
+                    </>
+                  )}
+                  {may('performance') && (
+                    <>
+                      <br />
+                      <Link className="link small" to={`/reports/person/${encodeURIComponent(p.employee_id)}`}>
+                        Attendance
+                      </Link>
                     </>
                   )}
                   {may('people', 'update') && p.source !== 'entra' && (

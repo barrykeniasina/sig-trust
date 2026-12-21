@@ -10,6 +10,7 @@ import { AuthContext, may, type User } from './auth';
 import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
 import Reports from './pages/Reports';
+import PersonAttendance from './pages/PersonAttendance';
 import Corrections from './pages/Corrections';
 import Leave from './pages/Leave';
 import MyLeave from './pages/MyLeave';
@@ -129,6 +130,7 @@ function Portal() {
         <Routes>
           <Route path="/me" element={<Guard show={showFor('/me')}><MyAttendance /></Guard>} />
           <Route path="/my-leave" element={<Guard show={showFor('/my-leave')}><MyLeave /></Guard>} />
+          <Route path="/reports/person/:employeeId" element={<Guard show={(u) => may(u, 'performance')}><PersonAttendance /></Guard>} />
           <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
           <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
