@@ -79,6 +79,7 @@ Route::prefix('attendance/api')->group(function () {
 
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {
+            Route::get('/reports/today', [AttendanceController::class, 'today']);
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
             Route::get('/reports/attendance.csv', [AttendanceController::class, 'exportCsv']);
             Route::get('/reports/summary', [AttendanceController::class, 'summary']);

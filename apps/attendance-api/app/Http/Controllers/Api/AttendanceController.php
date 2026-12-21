@@ -34,6 +34,21 @@ class AttendanceController extends Controller
             'days' => $this->summaries->summarise([$user->employee_id], $from, $to)];
     }
 
+    public function today(Request $request)
+    {
+        $user = $request->user();
+        abort_if($user->scope() === 'own' && $user->actingFor()->isEmpty(), 403);
+        $filters = $request->validate([
+            'department_id' => 'nullable|integer|min:1',
+            'site_id' => 'nullable|integer|min:1',
+        ]);
+        $now = Carbon::now(config('attendance.timezone'));
+        $rows = $this->summaries->summarise($user->visibleEmployeeIds(), $now, $now,
+            $filters['department_id'] ?? null, $filters['site_id'] ?? null, $now);
+
+        return ['as_of' => $now->format('Y-m-d H:i:s'), 'days' => $rows];
+    }
+
     /** GET /reports/attendance: team (supervisor) or organisation (HR/admin/auditor) summary (ATT-09). */
     public function report(Request $request)
     {

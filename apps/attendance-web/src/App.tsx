@@ -9,6 +9,7 @@ import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
 import Login from './pages/Login';
 import MyAttendance from './pages/MyAttendance';
+import Today from './pages/Today';
 import Reports from './pages/Reports';
 import PersonAttendance from './pages/PersonAttendance';
 import Corrections from './pages/Corrections';
@@ -38,6 +39,7 @@ const NAV: { group: string; items: Item[] }[] = [
     items: [
       { to: '/me', label: 'My attendance', icon: CalendarCheck, show: (u) => may(u, 'self_service') },
       { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'self_service') && !!u.employee_id },
+      { to: '/today', label: 'Today', icon: Clock, show: (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length) },
       { to: '/reports', label: 'Reports', icon: BarChart3, show: (u) => may(u, 'reports') },
     ],
   },
@@ -131,6 +133,7 @@ function Portal() {
           <Route path="/me" element={<Guard show={showFor('/me')}><MyAttendance /></Guard>} />
           <Route path="/my-leave" element={<Guard show={showFor('/my-leave')}><MyLeave /></Guard>} />
           <Route path="/reports/person/:employeeId" element={<Guard show={(u) => may(u, 'performance')}><PersonAttendance /></Guard>} />
+          <Route path="/today" element={<Guard show={showFor('/today')}><Today /></Guard>} />
           <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
           <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />

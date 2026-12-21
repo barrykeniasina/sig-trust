@@ -47,6 +47,7 @@ export interface Reference {
 
 export const FLAG_LABELS: Record<string, string> = {
   late: 'Late',
+  leave_activity: 'Activity during leave or duty',
   late_explained: 'Late (reason accepted)',
   early_departure: 'Early departure',
   missing_out: 'Missing OUT',

@@ -277,6 +277,17 @@ The backup runs nightly, the sync (employee file and Entra groups) hourly, and t
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
 to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
 
+**Today (from 1.1.14).** Open Overview → Today with Reports read access and a team, organisation,
+acting or wider assignment. Choose a ministry or division, select a count or division name, then expand
+an officer's name for events. The page refreshes every minute while visible. Check the last update time if
+a refresh fails. Use Reports for earlier shifts, including overnight shifts that started yesterday.
+
+Scheduled counts active staff on working days including leave and duty. Present includes qualifying
+computer records. The live rate counts clock-ins among officers due after grace, excluding leave and duty.
+Early arrivals count as present but enter the rate only when due. Late and review counts can overlap.
+No clock-in alone does not prove absence. Event site selects people with an effective event there and
+shows their full day. Staff have no assigned event site, so no site rate is calculated.
+
 **Summary report (from 1.1.12).** On the Reports page, **Summary report** shows the attendance of everyone the
 user may see, for a month, a quarter, a year or chosen days, and one unit or all. Each measure is compared with
 the period before (the month, quarter or year before, or as many days just before):
@@ -552,6 +563,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.14-update** | Today dashboard with scoped counts, division rates and event site activity (section 9). No database change. | **Update for 1.1.13** |
 | **1.1.13-update** | One person's attendance page and PDF, and "My summary" for each officer (section 9). Summary report: computer sign-ins and missing clock-outs no longer lower the hours or put staff in Concern; a day with only a rejected photo check counts as unexplained; bands need at least 10 days (was 5). `./uat.sh start` waits until SQL Server has opened its databases (before: "The attendance database was not made") | **Update for 1.1.12** |
 | **1.1.12-update** | Summary report (was "Summary for Director / PS"): month, quarter, year or chosen days, compared with the period before. Good / Watch / Concern bands, how days were recorded, units, staff by band and a watch list (new permission "Attendance performance"). PDF and CSV for Excel (section 9) | **Update for 1.1.11** |
 | **1.1.11-update** | Fixes "Request failed (NOT_FOUND)": Disable and Enable on the People page (since 1.1.5; only Delete had a route), and restoring a deleted account under Deleted items (1.1.10). New route self-test | **Update for 1.1.10** |

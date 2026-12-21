@@ -50,13 +50,14 @@ class DailySummaryService
      * @param  list<string>|null  $employeeIds  null = all employees
      * @return list<array<string, mixed>>
      */
-    public function summarise(?array $employeeIds, Carbon $fromLocal, Carbon $toLocal, ?int $departmentId = null, ?int $siteId = null): array
+    public function summarise(?array $employeeIds, Carbon $fromLocal, Carbon $toLocal, ?int $departmentId = null, ?int $siteId = null, ?Carbon $liveAt = null): array
     {
         $tz = config('attendance.timezone');
         $from = $fromLocal->copy()->setTimezone($tz)->startOfDay();
         $to = $toLocal->copy()->setTimezone($tz)->startOfDay();
 
-        $employees = Employee::with('department')->notDeleted() // deleted by HR: not in reports
+        $employees = Employee::with('department')->notDeleted()
+            ->when($liveAt, fn ($q) => $q->where('employment_status', 'active')) // deleted by HR: not in reports
             ->when($employeeIds !== null, fn ($q) => $q->whereInList('employee_id', $employeeIds))
             // A unit includes the units below it.
             ->when($departmentId, fn ($q) => $q->whereIn('department_id', $this->org->subtreeIds($departmentId)))
@@ -74,7 +75,7 @@ class DailySummaryService
         $calendar = new WorkCalendar($this->org, $ids, $from->copy()->subDay()->toDateString(), $to->copy()->addDay()->toDateString());
         $events = AttendanceEvent::effective()
             ->whereInList('employee_id', $ids)
-            ->when($siteId, fn ($q) => $q->where('site_id', $siteId))
+            ->when($siteId && ! $liveAt, fn ($q) => $q->where('site_id', $siteId))
             ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
             ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->orderBy('occurred_at')
@@ -119,7 +120,7 @@ class DailySummaryService
             $computer[$r->employee_id.'|'.$calendar->workDateOf($employees[(string) $r->employee_id], $at)][] = $at;
         }
 
-        $leave = LeaveRecord::current()->whereInList('employee_id', $ids)
+        $leave = LeaveRecord::current()->when($liveAt, fn ($q) => $q->with('type'))->whereInList('employee_id', $ids)
             ->where('start_date', '<=', $to->toDateString())
             ->where('end_date', '>=', $from->toDateString())
             ->get()
@@ -137,6 +138,10 @@ class DailySummaryService
             foreach ($employees as $employeeId => $employee) {
                 $employeeId = (string) $employeeId;
                 $dayEvents = $events->get($employeeId.'|'.$date, collect());
+                // Sites belong to events, not staff. Select matching officers but keep their full day.
+                if ($liveAt && $siteId && ! $dayEvents->contains('site_id', $siteId)) {
+                    continue;
+                }
                 $leaveToday = ($leave->get($employeeId) ?? collect())
                     ->first(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
                 $reasons = ($absences->get($employeeId) ?? collect())
@@ -150,7 +155,13 @@ class DailySummaryService
                     continue; // day off or public holiday: nothing expected, nothing recorded
                 }
                 $shift = $calendar->scheduleFor($employee, $date);
-                $rows[] = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday, $workDay ? $absence : null, $lateReason, $computer[$employeeId.'|'.$date] ?? []);
+                $row = $this->summariseDay($employee, $date, $dayEvents->all(), $shift, $workDay ? $leaveToday : null, $tz, $workDay, $holiday, $workDay ? $absence : null, $lateReason, $computer[$employeeId.'|'.$date] ?? []);
+                if ($liveAt) {
+                    $row['department_id'] = $employee->department_id;
+                    $kind = $workDay ? $leaveToday?->type?->kind : null;
+                    $row = TodaySummary::classify($row, $shift, $kind, $liveAt);
+                }
+                $rows[] = $row;
             }
         }
 

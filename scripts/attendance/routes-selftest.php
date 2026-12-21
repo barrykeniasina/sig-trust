@@ -37,6 +37,7 @@ $expect = [
     ['GET', '/people/AB.001/performance.pdf', 'AttendanceController@personPdf', ['perm:performance,read', 'in_scope']],
     ['GET', '/me/performance', 'AttendanceController@myPerformance', ['perm:self_service,read']],
     ['GET', '/me/performance.pdf', 'AttendanceController@myPerformancePdf', ['perm:self_service,read']],
+    ['GET', '/reports/today', 'AttendanceController@today', ['perm:reports,read']],
     ['GET', '/reports/summary', 'AttendanceController@summary', ['perm:reports,read']],
     ['GET', '/reports/summary.pdf', 'AttendanceController@summaryPdf', ['perm:reports,read']],
     ['GET', '/reports/summary.csv', 'AttendanceController@summaryCsv', ['perm:reports,read']],

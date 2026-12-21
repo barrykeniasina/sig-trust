@@ -650,3 +650,12 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .hr-list { list-style: none; margin: 0 0 0.4rem; padding: 0; display: grid; gap: 0.4rem; }
 .hr-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.3rem 0; border-bottom: 1px solid var(--border, #e5e7eb); }
 .hr-list li:last-child { border-bottom: 0; }
+
+.today .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.today .tile[aria-pressed=true] { background: var(--ax-brand-soft); border-color: var(--ax-brand); }
+.today .toolbar label, .today .toolbar select { max-width: 100%; }
+.today summary { color: var(--ax-brand-hover); cursor: pointer; }
+@media (max-width: 850px) {
+  .today .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .today .toolbar label, .today .toolbar select { width: 100%; }
+}
