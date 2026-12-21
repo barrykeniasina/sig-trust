@@ -250,6 +250,8 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 | New certificate | Replace `server.crt` and `server.key` in `certs/`. With a public certificate, delete `certs/ca.crt` and `certs/ca.key`. Then `./uat.sh start` |
 | Change the employee file | Change `runtime/registry/employees.csv`, then `./uat.sh sync`. An optional `email` column holds the work email |
 | Link Microsoft accounts without an employee number | Give each staff record its work email (People page, "Add email", or the `email` column). The next sync or Microsoft sign-in links the account with the same email. Self-registered records are never linked by email |
+| Add one employee | People page, "Add employee". The work email is required (1.1.9): Microsoft sign-in and Windows sign-ins are matched to it |
+| Add the SIG ICT Services staff list | `./uat.sh seed SigIctsStaffSeeder` (1.1.9). 34 people into "SIG ICT Services Division (SIG-ICTS)", numbered `ICTS-` and their email name (for example `ICTS-FKABOLO`). Anyone whose email is already on a staff record is left as it is. Safe to run again |
 | Backup | `./uat.sh backup` |
 | Restore | `./uat.sh restore backups/<name>` |
 | Delete everything | `./uat.sh reset` (it asks for the domain first) |
@@ -504,6 +506,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.9-update** | Add employee needs the work email. New `./uat.sh seed SigIctsStaffSeeder`: the 34 SIG ICT Services staff into SIG-ICTS (section 9) | **Update for 1.1.8** |
 | **1.1.8-update** | Computer sign-ins: people linked to their Microsoft account later get their sign-ins of the last 7 days read, so earlier days are not missing (section 9). New `./uat.sh signins --days N` | **Update for 1.1.7** (0.22 GB) |
 | **1.1.7-update** | Scheduled jobs write the time of each run (and "skipped" with the reason) to their logs, and do not run during a backup. Guide: the backup is `0 14` in cron (01:00 Honiara, server clock is UTC). No new images | **Update for 1.1.6** |
 | **1.1.6-update** | Official clock-out per work schedule: the schedule's end time is the clock-out when nobody clocked out (section 9) | **Update for 1.1.5** (0.22 GB) |

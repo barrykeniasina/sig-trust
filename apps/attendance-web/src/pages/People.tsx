@@ -577,7 +577,7 @@ function AddEmployee({ onSaved }: { onSaved: (message: string) => void }) {
           ...form,
           department_id: Number(form.department_id),
           account_id: form.account_id ? Number(form.account_id) : null,
-          email: form.email || null,
+          email: form.email.trim(),
         },
       });
       setForm(EMPTY);
@@ -648,8 +648,8 @@ function AddEmployee({ onSaved }: { onSaved: (message: string) => void }) {
             <input value={form.division} onChange={set('division')} maxLength={200} />
           </label>
           <label>
-            Email (optional)
-            <input type="email" value={form.email} onChange={set('email')} maxLength={254} />
+            Work email
+            <input type="email" value={form.email} onChange={set('email')} required maxLength={254} placeholder="name@sig.gov.sb" />
             {fieldError('email')}
           </label>
           <div className="wide">

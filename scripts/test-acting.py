@@ -46,7 +46,7 @@ def main():
     for number, name, where in [('SIG-ACT-001', 'Test Acting Team Member', unit), ('SIG-ACT-002', 'Test Stand-in', ministry),
                                 ('SIG-ACT-003', 'Test Away Supervisor', unit)]:
         if number not in known:
-            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': where})
+            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': where, 'email': f'{number.lower()}@test.invalid'})
             check(f'{number} created', status == 201, f'{status} {out}')
         else:
             hr.call('PUT', f'/people/{number}/placement', {'unit_id': where, 'supervisor_id': None})

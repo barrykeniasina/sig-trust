@@ -9,6 +9,7 @@
 #   ./uat.sh sync          Read the employee file again; Entra ID and Outlook too, when they are on
 #   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
 #   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
+#   ./uat.sh seed NAME     Add a prepared staff list, e.g. ./uat.sh seed SigIctsStaffSeeder (safe to run again)
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
 #   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
@@ -309,6 +310,13 @@ signins() {
   dc exec -T attendance-api php artisan attendance:signin-sync "${args[@]}" < /dev/null
 }
 
+# A prepared staff list from the package (database/seeders). It adds only people not there yet.
+seed() {
+  [[ ${1:-} =~ ^[A-Z][A-Za-z0-9]*Seeder$ && $1 != DatabaseSeeder ]] || die 'Use: ./uat.sh seed NAME, for example ./uat.sh seed SigIctsStaffSeeder'
+  load_settings
+  dc exec -T attendance-api php artisan db:seed --class="Database\\Seeders\\$1" --force < /dev/null
+}
+
 # ---------------------------------------------------------------- backup and restore
 volume() { echo "${COMPOSE_PROJECT:-sig-trust-uat}_$1"; }
 helper() { docker run --rm -i --network none --pull never --entrypoint sh "$@"; }
@@ -363,7 +371,7 @@ reset() {
 }
 
 case "${1:-}" in
-  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;;
+  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;; seed) shift; seed "$@" ;;
   logs) load_settings; shift; dc logs --tail 200 "$@" ;;
   stop) load_settings; dc stop ;;
   backup) backup ;; restore) shift; restore "$@" ;; reset) reset ;;

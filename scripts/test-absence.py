@@ -113,7 +113,7 @@ def main():
     known = {e['employee_id'] for e in body.get('employees', [])}
     for number, name in [('SIG-ABS-001', 'Test Absent Officer'), ('SIG-ABS-002', 'Test Absence Supervisor')]:
         if number not in known:
-            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': unit})
+            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': unit, 'email': f'{number.lower()}@test.invalid'})
             check(f'{number} created', status == 201, f'{status} {out}')
         else:
             hr.call('PUT', f'/people/{number}/placement', {'unit_id': unit, 'supervisor_id': None})

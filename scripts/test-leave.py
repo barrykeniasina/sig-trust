@@ -62,7 +62,7 @@ def main():
     known = {e['employee_id'] for e in ref['employees']}
     for (number, name), unit in zip(PEOPLE.items(), [with_sup, no_sup]):
         if number not in known:
-            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': unit})
+            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': unit, 'email': f'{number.lower()}@test.invalid'})
             check(f'{number} created', status == 201, f'{status} {out}')
     status, users = admin.call('GET', '/users')
     names = {u['username'] for u in users['users']}

@@ -87,15 +87,16 @@ class PeopleController extends Controller
             'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('active', true)],
             'division' => 'nullable|string|max:200',
             'organisation' => 'nullable|string|max:200',
-            'email' => 'nullable|email:rfc|max:254',
+            'email' => 'required|email:rfc|max:254',
             'account_id' => ['nullable', 'integer', Rule::exists('users', 'id')->whereNull('employee_id')],
         ], [
+            'email.required' => 'Enter the work email: Microsoft sign-in and Windows sign-ins are matched to it.',
             'employee_id.unique' => 'An employee with this number already exists.',
             'employee_id.regex' => 'Use letters, numbers, dot, dash or underscore only.',
             'account_id.exists' => 'That account is already linked to an employee.',
         ]);
-        $data['email'] = isset($data['email']) ? strtolower(trim($data['email'])) : null;
-        if ($data['email'] !== null && self::emailTaken($data['email'])) {
+        $data['email'] = strtolower(trim($data['email']));
+        if (self::emailTaken($data['email'])) {
             return response()->json(['error' => 'VALIDATION_FAILED', 'errors' => ['email' => ['Another employee has this email already.']]], 422);
         }
         $actor = $request->user();
@@ -114,7 +115,7 @@ class PeopleController extends Controller
                 'department_id' => $data['department_id'],
                 'division' => $data['division'] ?? null ?: null,
                 'organisation' => $data['organisation'] ?? null ?: null,
-                'email' => $data['email'] ?? null,
+                'email' => $data['email'],
                 'employment_status' => 'active',
                 'source' => 'manual',
             ]);

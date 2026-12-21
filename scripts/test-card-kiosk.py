@@ -63,7 +63,7 @@ def face_checks(hr, registry):
     suffix = secrets.token_hex(3).upper()
     employee = f'SIG-CARD-F{suffix}'
     hr.call('POST', '/people', {'employee_id': employee, 'display_name': f'Face Check {suffix}',
-                                'department_id': office_id(registry)})
+                                'department_id': office_id(registry), 'email': f'{employee.lower()}@test.invalid'})
     status, body = hr.call('POST', f'/people/{employee}/photo', {'photo': jpeg_data_url(same)})
     check('HR takes a photo with a face: a face template is made', status == 201 and body.get('face') == 'found', (status, body))
     _, people = hr.call('GET', '/people')
@@ -110,7 +110,7 @@ def main():
     suffix = secrets.token_hex(3).upper()
     employee = f'SIG-CARD-{suffix}'
     status, _ = hr.call('POST', '/people', {'employee_id': employee, 'display_name': f'Card Holder {suffix}',
-                                            'department_id': office_id(registry)})
+                                            'department_id': office_id(registry), 'email': f'{employee.lower()}@test.invalid'})
     check('HR adds an employee', status == 201, status)
     status, _ = hr.call('POST', f'/people/{employee}/photo', {'photo': ident.png_data_url(seed=7)})
     check('HR takes their photo', status == 201, status)

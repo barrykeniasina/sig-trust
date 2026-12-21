@@ -147,7 +147,7 @@ def main():
     known = {e['employee_id'] for e in ref['employees']}
     for number, name in [('SIG-ORGT-001', 'Test Night Guard'), ('SIG-ORGT-002', 'Test Four-Day Officer'), ('SIG-ORGT-003', 'Test Team Leader')]:
         if number not in known:
-            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': division})
+            status, out = hr.call('POST', '/people', {'employee_id': number, 'display_name': name, 'department_id': division, 'email': f'{number.lower()}@test.invalid'})
             check(f'{number} created', status == 201, f'{status} {out}')
     for number, body in [
         ('SIG-ORGT-001', {'unit_id': unit, 'position_title': 'Night Security Officer', 'supervisor_id': 'SIG-ORGT-003', 'schedule_id': None, 'effective_from': '2026-01-01'}),
