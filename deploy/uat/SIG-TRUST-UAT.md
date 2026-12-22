@@ -69,7 +69,8 @@ Ask the DNS administrator for these 3 names. All of them point to the internal I
 
 | Name | Use | Who opens it |
 |---|---|---|
-| `sigtime-<domain>` | SIG TAMS | Staff computers, kiosk tablets |
+| `sigtams-<domain>` | SIG TAMS (from 1.1.20; `ATTENDANCE_NAME` in uat.env) | Staff computers, kiosk tablets |
+| `sigtime-<domain>` | Old SIG TAMS name: the API still answers (kiosk tablets set up with it), pages move to `sigtams-<domain>` | Kiosk tablets set up before 1.1.20 |
 | `issuer-<domain>` | Credential issuer, `did:web:issuer-<domain>` | Staff phones (wallet) |
 | `verify-<domain>` | Verifier, `did:web:verify-<domain>:v1:verify` | Staff phones (wallet) |
 
@@ -77,10 +78,18 @@ A record for only `<domain>` is not enough. The names have a dash, not a dot, be
 certificate for `*.sig.gov.sb` is valid for them. Check it from a staff computer:
 
 ```bash
-nslookup sigtime-uat.sig.gov.sb
+nslookup sigtams-uat.sig.gov.sb
 ```
 
 Phones and tablets must use the government DNS (the office Wi-Fi). On mobile data these names do not work.
+
+**Moving from `sigtime-` to `sigtams-` (1.1.20).** Before installing 1.1.20: (1) DNS record `sigtams-uat.sig.gov.sb`
+to the server's address on all DNS servers, and `nslookup` above answers; (2) in the Entra app registration,
+Authentication, add the redirect URI `https://sigtams-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback`
+(keep the `sigtime-` one). The `*.sig.gov.sb` certificate already covers the new name. After the update, old
+bookmarks and links open the new address, and everyone signs in once more. Kiosk tablets keep working on the old
+name; set them up with the new name when convenient. If the DNS record or redirect URI is not ready, add
+`ATTENDANCE_NAME=sigtime` to `uat.env` before `./uat.sh start` (the address stays as it was), and remove it later.
 
 ## 3. Certificate
 
@@ -196,7 +205,7 @@ Then, from a staff computer:
 
 | Step | Expected result |
 |---|---|
-| Open `https://sigtime-<domain>` | The sign-in page, with no certificate warning |
+| Open `https://sigtams-<domain>` | The sign-in page, with no certificate warning |
 | Sign in as `officer1` and request leave | The request waits for the supervisor |
 | Sign in as `supervisor1`, then `hr1`, and approve it | The leave is approved, and the balance of `officer1` is lower |
 | As `admin`: Administration, Kiosk terminals, register a terminal | A QR code to set up the tablet |
@@ -605,7 +614,7 @@ server.
 | Package 1.1.1 on the server | To do: the copy stopped, because the build computer lost its connection to the server |
 | Docker on the server | To do: needs `sudo` on the server (section 17) |
 | SIG Digital Trust on the server | To do |
-| DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers |
+| DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers. **For 1.1.20: `sigtams-uat.sig.gov.sb` to `192.168.4.87` on all 3 DNS servers** |
 | Certificate | To do: the `*.sig.gov.sb` certificate, with the approval of its owner |
 | Wallet app | To do: build it after the domain is final |
 
@@ -630,7 +639,7 @@ server.
 | The server is the issuer | Credentials do not depend on another computer |
 | Install completely offline | The server has no internet access |
 | Use `10.250.220.0` to `10.250.239.255` for containers, the same as CRVS | The standard Docker addresses are in use on the office network. The range is reserved already for the CRVS server |
-| Use names with a dash (`sigtime-uat...`), not a dot | A certificate for `*.sig.gov.sb` covers one level of names only |
+| Use names with a dash (`sigtams-uat...`), not a dot | A certificate for `*.sig.gov.sb` covers one level of names only |
 | SQL Server memory 2 GB | The server has 8 GB |
 | HR officers issue credentials in SIG TAMS; the issuer portal is only on the server | Each issue has a named person in the audit log |
 | Separate database logins for each part, never `sa` or `postgres` | A fault in one part cannot change the data of another |
@@ -702,6 +711,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.20-update** | SIG TAMS moves to `https://sigtams-<domain>` (was `sigtime-<domain>`). The old name keeps the API for kiosk tablets and sends browsers to the new name; `./uat.sh status` checks both. **Before installing:** DNS record `sigtams-uat.sig.gov.sb` → `192.168.4.87`, and redirect URI `https://sigtams-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback` added to the Entra app registration (keep the old one). Not ready yet: add `ATTENDANCE_NAME=sigtime` to uat.env. Everyone signs in once again. No database change | **Update for 1.1.19** |
 | **1.1.19-update** | My attendance opens on **My summary** for the current year. Day by day: **P** present at the kiosk or in person, **C** (lighter green) present by computer sign-in only (a kiosk record always wins), **R** leave asked for and waiting, **V** also on approved leave still to come; the same letters in the PDF. Summary report: **Officer** filter (with Attendance performance) shows one officer's summary and PDF for the same dates. **Clock in with QR** in My attendance (My days): officers show, print or save their card's QR; with no photo on record they take one with the camera (once), then create their QR. Kiosk clock-ins against a photo the officer took go to review until HR confirms it on the People page (section 9). Adds the photo source `self_service` | **Update for 1.1.18** |
 | **1.1.18-update** | Outlook leave reconciliation: officers apply, link a request or explain from My leave; Reconciliation filter, clarification requests and change review in Reports; status in Today, PDF and CSV (section 9). Duplicate submissions are blocked per officer; the Outlook writer runs once per record. Adds `outlook_notices` and `outlook_notice_links`. Renamed **SIG TAMS** with the new logo (the address `sigtime-<DOMAIN>` stays). Summary report on its own page with From and To dates, and unaccounted hours (days). Daily reports up to 366 days | **Update for 1.1.17** |
 | **1.1.17-update** | Scheduled Outlook automatic replies in Today and Reports, estimated returns, daily review and exports (section 9). Uses `MailboxSettings.Read`. | **Update for 1.1.16** |

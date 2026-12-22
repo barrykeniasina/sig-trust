@@ -31,8 +31,14 @@ die()  { printf '\033[31mERROR\033[0m %s\n' "$*" >&2; exit 1; }
 load_env() {
   set -a; . ./uat.env; set +a
   [[ ${DOMAIN:-} =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "DOMAIN in uat.env is not a valid domain: ${DOMAIN:-empty}"
+  # SIG TAMS answers at sigtams-<DOMAIN> from 1.1.20; ATTENDANCE_NAME=sigtime keeps the old name.
+  ATTENDANCE_NAME=${ATTENDANCE_NAME:-sigtams}
+  [[ $ATTENDANCE_NAME =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "ATTENDANCE_NAME in uat.env is not a valid name: $ATTENDANCE_NAME"
   # A dash, not a dot: a certificate for *.sig.gov.sb covers one level of names only.
-  export ATTENDANCE_HOST=sigtime-$DOMAIN ISSUER_HOST=issuer-$DOMAIN VERIFY_HOST=verify-$DOMAIN
+  export ATTENDANCE_HOST=$ATTENDANCE_NAME-$DOMAIN ISSUER_HOST=issuer-$DOMAIN VERIFY_HOST=verify-$DOMAIN
+  # The old name stays for kiosk tablets (API) and moves browsers on; a name that never matches when unchanged.
+  OLD_ATTENDANCE_HOST=sigtime-$DOMAIN; [[ $OLD_ATTENDANCE_HOST != "$ATTENDANCE_HOST" ]] || OLD_ATTENDANCE_HOST=old-name.invalid
+  export OLD_ATTENDANCE_HOST
 }
 load_settings() {
   [[ -f uat.env && -f $RT/secrets.env ]] || die 'Run "./uat.sh init" first.'
@@ -86,7 +92,7 @@ render() {
   local f out
   while IFS= read -r f; do
     out=$RT/${f#templates/}; mkdir -p "$(dirname "$out")"
-    sed -e "s/@@ATTENDANCE_HOST@@/$ATTENDANCE_HOST/g" -e "s/@@ISSUER_HOST@@/$ISSUER_HOST/g" -e "s/@@VERIFY_HOST@@/$VERIFY_HOST/g" "$f" > "$out.new"
+    sed -e "s/@@OLD_ATTENDANCE_HOST@@/$OLD_ATTENDANCE_HOST/g" -e "s/@@ATTENDANCE_HOST@@/$ATTENDANCE_HOST/g" -e "s/@@ISSUER_HOST@@/$ISSUER_HOST/g" -e "s/@@VERIFY_HOST@@/$VERIFY_HOST/g" "$f" > "$out.new"
     mv "$out.new" "$out"
   done < <(find templates -type f)
 }
@@ -118,24 +124,38 @@ Next: put the certificate in certs/server.crt and certs/server.key (see SIG-TRUS
 }
 
 # ---------------------------------------------------------------- certificate
+# A server certificate from the test CA (certs/ca.key) for all the names.
+test_server_cert() {
+  openssl req -new -newkey rsa:2048 -nodes -keyout certs/server.key -out certs/server.csr -subj "/C=SB/O=SIG UAT/CN=$ATTENDANCE_HOST" 2>/dev/null
+  openssl x509 -req -in certs/server.csr -CA certs/ca.crt -CAkey certs/ca.key -CAcreateserial -days 365 -out certs/server.crt \
+    -extfile <(printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:%s,DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid\n' "$ATTENDANCE_HOST" "$OLD_ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST") 2>/dev/null
+  rm -f certs/server.csr certs/ca.srl
+}
 make_test_ca() {
   load_settings
   [[ ! -f certs/server.crt ]] || die 'certs/server.crt exists already.'
   openssl req -x509 -newkey rsa:3072 -nodes -days 365 -keyout certs/ca.key -out certs/ca.crt -subj '/C=SB/O=SIG UAT/CN=SIG UAT test CA' \
     -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2>/dev/null
-  openssl req -new -newkey rsa:2048 -nodes -keyout certs/server.key -out certs/server.csr -subj "/C=SB/O=SIG UAT/CN=$ATTENDANCE_HOST" 2>/dev/null
-  openssl x509 -req -in certs/server.csr -CA certs/ca.crt -CAkey certs/ca.key -CAcreateserial -days 365 -out certs/server.crt \
-    -extfile <(printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid\n' "$ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST") 2>/dev/null
-  rm -f certs/server.csr certs/ca.srl
+  test_server_cert
   ok 'Made certs/ca.crt and certs/server.crt. Computers must trust certs/ca.crt. Phones and tablets do not accept it.'
 }
 install_certificate() {
   [[ -f certs/server.crt && -f certs/server.key ]] || die 'No certificate. Put it in certs/ (see SIG-TRUST-UAT.md, section 3), or run "./uat.sh make-test-ca".'
+  # A test certificate made before the name sigtams- (1.1.20): make it again from the same test CA,
+  # so computers that trust certs/ca.crt keep trusting the server.
+  if [[ -f certs/ca.key && -f certs/ca.crt ]] && ! openssl x509 -in certs/server.crt -noout -checkhost "$ATTENDANCE_HOST" | grep -q 'does match' \
+     && openssl verify -CAfile certs/ca.crt certs/server.crt >/dev/null 2>&1; then
+    test_server_cert
+    ok "Test certificate made again for $ATTENDANCE_HOST (same test CA)"
+  fi
   cmp -s <(openssl x509 -in certs/server.crt -noout -pubkey) <(openssl pkey -in certs/server.key -pubout) || die 'certs/server.key does not belong to certs/server.crt. The server certificate must come first in the file.'
   local h
   for h in "$ATTENDANCE_HOST" "$ISSUER_HOST" "$VERIFY_HOST"; do
     openssl x509 -in certs/server.crt -noout -checkhost "$h" | grep -q 'does match' || die "The certificate is not valid for $h. Use the *.${DOMAIN#*.} certificate, or one with the three names."
   done
+  if [[ $OLD_ATTENDANCE_HOST != *.invalid ]] && ! openssl x509 -in certs/server.crt -noout -checkhost "$OLD_ATTENDANCE_HOST" | grep -q 'does match'; then
+    echo "  NOTE  The certificate is not valid for the old name $OLD_ATTENDANCE_HOST: kiosk tablets set up with it stop working. Set them up with $ATTENDANCE_HOST."
+  fi
   openssl x509 -in certs/server.crt -noout -checkend 0 >/dev/null || die 'The certificate has expired.'
   openssl x509 -in certs/server.crt -noout -checkend 2592000 >/dev/null || echo '  NOTE  The certificate expires in less than 30 days.'
   # Phones do not fetch a missing intermediate certificate, so check the chain like they do.
@@ -251,6 +271,15 @@ status() {
     code=$(web "$host" "$path" -o /dev/null -w '%{http_code}' || true)
     if [[ $code == "$want" ]]; then ok "$name"; else bad "$name (HTTP $code): https://$host$path"; fails=$((fails + 1)); fi
   done
+  # The old name (before 1.1.20): the API for kiosk tablets, and pages moved to the new name.
+  # Only with a gateway that has the old name (1.1.20 on), and a certificate for it.
+  if [[ $OLD_ATTENDANCE_HOST != *.invalid ]] && grep -q "server_name $OLD_ATTENDANCE_HOST;" $RT/gateway/default.conf 2>/dev/null \
+     && openssl x509 -in certs/server.crt -noout -checkhost "$OLD_ATTENDANCE_HOST" 2>/dev/null | grep -q 'does match'; then
+    code=$(web "$OLD_ATTENDANCE_HOST" /attendance/api/healthz -o /dev/null -w '%{http_code}' || true)
+    if [[ $code == 200 ]]; then ok "Old address for kiosk tablets ($OLD_ATTENDANCE_HOST)"; else bad "Old address for kiosk tablets (HTTP $code)"; fails=$((fails + 1)); fi
+    code=$(web "$OLD_ATTENDANCE_HOST" /attendance/ -o /dev/null -w '%{http_code} %{redirect_url}' || true)
+    if [[ $code == "301 https://$ATTENDANCE_HOST/attendance/" ]]; then ok "Old address moves browsers to $ATTENDANCE_HOST"; else bad "Old address does not move browsers on ($code)"; fails=$((fails + 1)); fi
+  fi
   if web "$ISSUER_HOST" /.well-known/did.json | grep -q "\"did:web:$ISSUER_HOST\""; then ok "The issuer is did:web:$ISSUER_HOST"; else bad 'The issuer DID is wrong'; fails=$((fails + 1)); fi
   step 'Closed addresses (must give 404)'
   for c in "$ISSUER_HOST|/v1/certify/credential-configurations" "$ISSUER_HOST|/v1/certify/pre-authorized-data" "$ISSUER_HOST|/v1/certify/ledger-search" \

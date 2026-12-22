@@ -223,7 +223,7 @@ cat VERSION
 ./uat.sh status
 ```
 
-In a browser, at `https://sigtime-uat.sig.gov.sb`:
+In a browser, at `https://sigtams-uat.sig.gov.sb` (`sigtime-uat` before 1.1.20):
 
 - [ ] Sign in with a Microsoft account, and with a local account.
 - [ ] Reports opens and shows today's clock-ins.
