@@ -186,7 +186,8 @@ load_images() {
       done
     done < images/IMAGES
   fi
-  for i in $(dc config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing+=("$i"); done
+  # --profile tools: also the images of the parts run only on demand (backup-upload).
+  for i in $(dc --profile tools config --images | sort -u); do docker image inspect "$i" >/dev/null 2>&1 || missing+=("$i"); done
   if ((${#missing[@]})); then
     # An update package has no images: it needs the images of the version before.
     [[ -f $f ]] || die "Images are missing (${missing[*]}), and this package has no $f. Use the -offline package. Nothing changed."
