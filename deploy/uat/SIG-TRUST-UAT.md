@@ -287,7 +287,29 @@ time. As `sigtrust`, add the lines one at a time:
 The backup runs nightly, the sync (employee file and Entra groups) hourly, and the Windows sign-in read every
 15 minutes. Check them with `crontab -l` and `tail backups/signins.log`. From 1.1.7, each run writes a line with its
 date and time, including "skipped" and the reason. A sync or sign-in read does not run during a backup: it waits up
-to 10 minutes, then skips. The script does not delete old backups, so check the free disk space.
+to 10 minutes, then skips. `./uat.sh backup` alone does not delete old backups, so check the free disk space.
+
+**Backups to the Windows file share (from 1.1.21).** Each night the server backs up and copies the backup to
+`\\192.168.5.229\sql-backup\sig-tams` as one file, `sig-tams-<date>-<time>.tar`. It keeps the newest 30 there and
+the newest 7 in `backups/` on the server (only names of that form; other files are left alone). The backups are
+**not encrypted**: they hold all records and keys, so only the people who look after backups may read that folder.
+As `sigtrust`, once:
+
+```
+./uat.sh backup-share      # asks for the share, the Windows domain, user name and password; tests them
+./uat.sh backup-upload     # a first backup and copy now (SIG TAMS stops for about a minute)
+./uat.sh backup-schedule   # every day at 02:00 Honiara time; replaces the 01:00 backup line above
+```
+
+Use a Windows account that can only write to that folder. The password is typed on the server and kept in
+`backup-share.cred`, which only `sigtrust` can read; it is never in a backup. Do not send it in e-mail or chat.
+After a new password: `./uat.sh backup-share` again. `./uat.sh status` says when the last copy was made, and warns
+when it is more than 2 days old; the details are in `backups/backup.log`. A copy is written under a temporary name and
+checked for size, so a backup on the share is always complete. If the copy fails, the backup stays in `backups/`.
+
+To restore from the share: copy the file to `backups/` on the server, then
+`tar -xf backups/sig-tams-<date>-<time>.tar -C backups` and `./uat.sh restore backups/<date>-<time>`. On a new server,
+run `./uat.sh backup-share` again afterwards.
 
 ### Outlook leave reconciliation (1.1.18)
 
@@ -711,6 +733,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.21-update** | Nightly backup to the Windows file share `\\192.168.5.229\sql-backup\sig-tams` (section 9): `./uat.sh backup-share`, `backup-upload`, `backup-schedule`; 02:00 Honiara time, 30 kept on the share and 7 on the server, not encrypted. New small image `sig-backup-upload` (smbclient; the server has no SMB tools). `status` shows the last copy. No database change | **Update for 1.1.20** |
 | **1.1.20-update** | SIG TAMS moves to `https://sigtams-<domain>` (was `sigtime-<domain>`). The old name keeps the API for kiosk tablets and sends browsers to the new name; `./uat.sh status` checks both. **Before installing:** DNS record `sigtams-uat.sig.gov.sb` → `192.168.4.87`, and redirect URI `https://sigtams-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback` added to the Entra app registration (keep the old one). Not ready yet: add `ATTENDANCE_NAME=sigtime` to uat.env. Everyone signs in once again. No database change | **Update for 1.1.19** |
 | **1.1.19-update** | My attendance opens on **My summary** for the current year. Day by day: **P** present at the kiosk or in person, **C** (lighter green) present by computer sign-in only (a kiosk record always wins), **R** leave asked for and waiting, **V** also on approved leave still to come; the same letters in the PDF. Summary report: **Officer** filter (with Attendance performance) shows one officer's summary and PDF for the same dates. **Clock in with QR** in My attendance (My days): officers show, print or save their card's QR; with no photo on record they take one with the camera (once), then create their QR. Kiosk clock-ins against a photo the officer took go to review until HR confirms it on the People page (section 9). Adds the photo source `self_service` | **Update for 1.1.18** |
 | **1.1.18-update** | Outlook leave reconciliation: officers apply, link a request or explain from My leave; Reconciliation filter, clarification requests and change review in Reports; status in Today, PDF and CSV (section 9). Duplicate submissions are blocked per officer; the Outlook writer runs once per record. Adds `outlook_notices` and `outlook_notice_links`. Renamed **SIG TAMS** with the new logo (the address `sigtime-<DOMAIN>` stays). Summary report on its own page with From and To dates, and unaccounted hours (days). Daily reports up to 366 days | **Update for 1.1.17** |

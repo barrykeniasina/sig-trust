@@ -45,6 +45,7 @@ IMAGES = {  # application images: name -> (context, extra arguments)
     'sig-attendance-web': ('apps/attendance-web', ['--build-arg', 'ENV_NAME=UAT']),
     'sig-face-service': ('apps/face-service', ['--build-context', 'core=apps/kiosk-app/src',
                                                '--build-context', 'models=.local/face-models/out']),
+    'sig-backup-upload': ('deploy/uat/backup-upload', []),
 }
 
 

@@ -313,6 +313,12 @@ services:
       timeout: 3s
       retries: 10
 
+  # Not a service: ./uat.sh backup-upload runs this image for a moment to copy a backup to the
+  # Windows file share (1.1.21). Listed here so the package carries it; the profile keeps it stopped.
+  backup-upload:
+    image: sig-backup-upload:uat-${VERSION:?}
+    profiles: [tools]
+
 volumes:
   postgres:
   redis:

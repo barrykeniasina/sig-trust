@@ -13,6 +13,9 @@
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
 #   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
+#   ./uat.sh backup-share  Set the Windows file share for backups and its account (asks; tests it)
+#   ./uat.sh backup-upload Back up, then copy the backup to the file share and remove old ones
+#   ./uat.sh backup-schedule   Run backup-upload every day at 02:00 Honiara time (cron)
 #   ./uat.sh restore DIR   Replace all data and keys with a backup
 #   ./uat.sh reset         Delete ALL data and keys (it asks first)
 set -euo pipefail
@@ -297,6 +300,13 @@ status() {
   if [[ -z $nets ]]; then bad 'The container addresses are not known'; fails=$((fails + 1))
   elif grep -qE '(^| )172\.(1[6-9]|2[0-9]|3[01])\.' <<<"$nets"; then bad "Container addresses: $nets. 172.16-31.x.x is in use on the office network"; fails=$((fails + 1))
   else ok "Container addresses: $nets"; fi
+  # Backups on the file share (1.1.21): a reminder when the last copy is more than 2 days old.
+  if [[ -n ${BACKUP_SHARE:-} ]]; then
+    local last; last=$(cat backups/.last-upload 2>/dev/null || echo 0)
+    if (( $(date -u +%s) - last > 2 * 86400 )); then
+      echo "  NOTE  No backup was copied to the file share in the last 2 days. See: tail backups/backup.log"
+    else ok "Last backup copied to the file share $(( ($(date -u +%s) - last) / 3600 )) hours ago"; fi
+  fi
   echo; if ((fails)); then bad "$fails checks failed"; return 1; fi
   echo "All checks passed. Open https://$ATTENDANCE_HOST"
 }
@@ -368,7 +378,7 @@ backup() {
   exec 9>"$RT/.backup.lock"
   flock -x -w 1800 9 || die 'A scheduled job has been running for 30 minutes: try again later.'
   stamp backup
-  local dir v; dir=backups/$(date +%Y%m%d-%H%M%S)
+  local dir v; dir=backups/$(date +%Y%m%d-%H%M%S); BACKUP_DIR=$dir
   for v in $VOLUMES; do docker volume inspect "$(volume "$v")" >/dev/null 2>&1 || die "Docker volume not found: $(volume "$v")"; done
   mkdir "$dir"
   step 'Backup (the system stops for a short time)'
@@ -382,8 +392,87 @@ backup() {
   cp VERSION "$dir/VERSION"
   (cd "$dir" && sha256sum -- *.tar.gz VERSION > SHA256SUMS)
   trap - EXIT
-  step 'Start again'; up; status
+  step 'Start again'; up
+  # backup-upload: a failed check after the backup is reported, but the copy is still made.
+  status || [[ -n ${BACKUP_SOFT_CHECKS:-} ]]
   echo; ok "$dir ($(du -sh "$dir" | cut -f1)). It has ALL records and keys. Copy it to a safe place, not on this server."
+}
+# ---------------------------------------------------------------- backups on a Windows file share (1.1.21)
+# Settings: BACKUP_SHARE in uat.env (//host/share/folder) and the account in backup-share.cred (only
+# sigtrust can read it; not inside backups). smbclient runs from the small sig-backup-upload image.
+SHARE_CRED=backup-share.cred
+KEEP_HERE=7 KEEP_SHARE=30
+share_settings() {
+  local p=${BACKUP_SHARE:-} rest
+  [[ -n $p && -f $SHARE_CRED ]] || die 'No file share set. Run "./uat.sh backup-share" first.'
+  p=${p//\\//}; p=${p#//}
+  SHARE_HOST=${p%%/*}; rest=${p#*/}; SHARE_NAME=${rest%%/*}; SHARE_DIR=
+  [[ $rest != */* ]] || SHARE_DIR=${rest#*/}; SHARE_DIR=${SHARE_DIR%/}
+  [[ $SHARE_HOST =~ ^[A-Za-z0-9._-]+$ && $SHARE_NAME =~ ^[A-Za-z0-9._\$-]+$ && $SHARE_DIR =~ ^[A-Za-z0-9._/\ -]*$ ]] \
+    || die "BACKUP_SHARE in uat.env is not a share path like //192.168.5.229/sql-backup/sig-tams: $BACKUP_SHARE"
+  SHARE_SHOWN="\\\\$SHARE_HOST\\$SHARE_NAME${SHARE_DIR:+\\${SHARE_DIR//\//\\}}"
+  docker image inspect "sig-backup-upload:uat-$VERSION" >/dev/null 2>&1 || die 'The upload tool is not loaded: run "./uat.sh start" once after the update.'
+}
+# smb [-v mount ...] "commands": run smbclient commands in the share folder. No input, no password on the command line.
+smb() {
+  local mounts=(); while [[ ${1:-} == -v ]]; do mounts+=("$1" "$2"); shift 2; done
+  docker run --rm --network host --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/$SHARE_CRED:/cred:ro" "${mounts[@]}" \
+    "sig-backup-upload:uat-$VERSION" "//$SHARE_HOST/$SHARE_NAME" -A /cred -c "${SHARE_DIR:+cd \"$SHARE_DIR\"; }$1" < /dev/null
+}
+backup_share() {
+  need_docker; load_settings
+  local path domain user pass def=${BACKUP_SHARE:-//192.168.5.229/sql-backup/sig-tams} new
+  read -rp "File share [$def]: " path; path=${path:-$def}; path=${path//\\//}
+  read -rp 'Windows domain of the account (empty if the account is on that computer): ' domain
+  read -rp 'User name: ' user
+  read -rsp 'Password (not shown): ' pass; echo
+  [[ -n $user && -n $pass ]] || die 'User name and password are needed. Nothing changed.'
+  [[ $user$domain$pass != *$'\n'* ]] || die 'Line breaks are not allowed. Nothing changed.'
+  new=$SHARE_CRED.new
+  { echo "username = $user"; echo "password = $pass"; [[ -z $domain ]] || echo "domain = $domain"; } > "$new"; chmod 600 "$new"
+  pass=
+  BACKUP_SHARE=$path; SHARE_CRED=$new; share_settings
+  step "Test $SHARE_SHOWN"
+  # The folder is made when it is not there; a test file is written and removed again.
+  local folder=$SHARE_DIR
+  if [[ -n $folder ]]; then SHARE_DIR= smb "mkdir \"$folder\"" >/dev/null 2>&1 || true; SHARE_DIR=$folder; fi
+  echo "SIG TAMS backup test $(date -u)" > backups/.share-test
+  smb -v "$PWD/backups/.share-test:/data/test:ro" 'put /data/test sig-tams-share-test.txt; del sig-tams-share-test.txt' \
+    || { rm -f "$new" backups/.share-test; die 'The file share did not accept the account or the folder. Nothing changed. Check the path, user name and password.'; }
+  rm -f backups/.share-test; mv "$new" backup-share.cred; SHARE_CRED=backup-share.cred
+  sed -i '/^BACKUP_SHARE=/d' uat.env; echo "BACKUP_SHARE=$path" >> uat.env
+  ok "The file share works: $SHARE_SHOWN. Next: ./uat.sh backup-upload (a first copy), then ./uat.sh backup-schedule"
+}
+backup_upload() {
+  need_docker; load_settings; share_settings
+  BACKUP_DIR=; BACKUP_SOFT_CHECKS=1 backup
+  [[ -n $BACKUP_DIR && -f $BACKUP_DIR/SHA256SUMS ]] || die 'The backup was not made.'
+  local base name file size there old
+  base=$(basename "$BACKUP_DIR"); name=sig-tams-$base.tar; file=backups/$name
+  tar -C backups -cf "$file" "$base"; size=$(stat -c %s "$file")
+  stamp "copy $name to $SHARE_SHOWN"
+  # Written under a temporary name first: the share never has half a backup under the real name.
+  smb -v "$PWD/$file:/data/$name:ro" "put /data/$name $name.part; rename $name.part $name" >/dev/null \
+    || { rm -f "$file"; die "The copy to $SHARE_SHOWN failed. The backup is still in $BACKUP_DIR."; }
+  there=$(smb "ls $name" 2>/dev/null | awk -v n="$name" '$1 == n {print $3}')
+  [[ $there == "$size" ]] || { rm -f "$file"; die "The copy on the share has the wrong size ($there, not $size). The backup is still in $BACKUP_DIR."; }
+  rm -f "$file"; date -u +%s > backups/.last-upload
+  ok "$name on $SHARE_SHOWN ($((size / 1048576)) MB)"
+  # Keep the newest KEEP_SHARE on the share (only files with this name pattern) and KEEP_HERE here.
+  for old in $(smb 'ls sig-tams-*.tar' 2>/dev/null | awk '{print $1}' | grep -E '^sig-tams-[0-9]{8}-[0-9]{6}\.tar$' | sort | head -n -$KEEP_SHARE); do
+    smb "del $old" >/dev/null 2>&1 && ok "removed $old from the share (more than $KEEP_SHARE)"
+  done
+  for old in $(find backups -mindepth 1 -maxdepth 1 -type d -regextype egrep -regex 'backups/[0-9]{8}-[0-9]{6}' | sort | head -n -$KEEP_HERE); do
+    rm -rf -- "$old" && ok "removed $old from this server (more than $KEEP_HERE)"
+  done
+}
+backup_schedule() {
+  load_settings; share_settings
+  # The server clock is UTC: 02:00 Honiara (UTC+11, no summer time) is 15:00 UTC. It replaces any
+  # other backup line, so there is one backup a night.
+  { crontab -l 2>/dev/null | grep -v 'uat.sh backup' || true
+    echo "0 15 * * * cd $PWD && ./uat.sh backup-upload >> backups/backup.log 2>&1"; } | crontab -
+  ok 'Every day at 02:00 Honiara time (15:00 on the server clock). Check: crontab -l, and tail backups/backup.log'
 }
 restore() {
   local dir=${1:-} v answer
@@ -416,6 +505,6 @@ case "${1:-}" in
   init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;; seed) shift; seed "$@" ;;
   logs) load_settings; shift; dc logs --tail 200 "$@" ;;
   stop) load_settings; dc stop ;;
-  backup) backup ;; restore) shift; restore "$@" ;; reset) reset ;;
+  backup) backup ;; backup-share) backup_share ;; backup-upload) backup_upload ;; backup-schedule) backup_schedule ;; restore) shift; restore "$@" ;; reset) reset ;;
   *) sed -n '2,/^set -e/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; [[ -z ${1:-} ]] || exit 2 ;;
 esac
