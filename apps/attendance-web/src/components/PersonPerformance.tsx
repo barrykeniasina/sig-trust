@@ -7,14 +7,16 @@ import DaysTable from './DaysTable';
 import Notice from './Notice';
 import { BandChip, BandTile, Change, METHOD_COLOURS, pct, usePeriod, type Measures } from './performance';
 
-type Code = 'P' | 'L' | 'A' | 'E' | 'V' | 'H' | 'W' | '';
+type Code = 'P' | 'C' | 'L' | 'A' | 'E' | 'V' | 'R' | 'H' | 'W' | '';
 
 const CODES: Record<Exclude<Code, ''>, string> = {
-  P: 'Present',
+  P: 'Present (kiosk or in person)',
+  C: 'Present by computer sign-in only',
   L: 'Late, no reason',
   A: 'Unexplained absence',
   E: 'Explained absence',
   V: 'Leave or duty',
+  R: 'Leave requested, waiting for a decision',
   H: 'Public holiday',
   W: 'Worked on a day off',
 };
@@ -47,9 +49,15 @@ const list = (rows: { label: string; days: number }[]) => (rows.length ? rows.ma
  * One person's attendance for a period: bands and reasons, the five measures, a calendar, the last
  * 12 months, usual times, leave and reasons. own: the signed-in person's page (corrections).
  */
-export default function PersonPerformance({ path, own = false, from: firstFrom = null, to: firstTo = null }: { path: string; own?: boolean; from?: string | null; to?: string | null }) {
+export default function PersonPerformance({ path, own = false, from: firstFrom = null, to: firstTo = null, fixed }: {
+  path: string; own?: boolean; from?: string | null; to?: string | null;
+  /** Dates chosen by the page around it (Summary report): no period picker of its own. */
+  fixed?: { from: string; to: string };
+}) {
   const { may } = useAuth();
-  const { from, to, picker } = usePeriod(firstFrom, firstTo);
+  const period = usePeriod(firstFrom, firstTo);
+  const { from, to } = fixed ?? period;
+  const picker = fixed ? null : period.picker;
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);

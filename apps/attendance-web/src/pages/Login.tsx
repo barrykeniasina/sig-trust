@@ -45,6 +45,9 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
     <div className="login">
       <div className="card login-card">
         <img src={LOGO_URL} alt="SIG TAMS" className="login-logo" />
+                  <p className="login-links">
+            SIG Time and Attendance Management System (TAMS) is a web application that allows SIG members to record their attendance at SIG events. It is intended for use by SIG members only. If you are not a SIG member, please contact the SIG administrator to request an account.
+          </p>
         <h1>Sign in</h1>
         <Notice kind="error">{error}</Notice>
         {options.entra && (

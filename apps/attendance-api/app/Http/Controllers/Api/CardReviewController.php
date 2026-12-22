@@ -30,8 +30,9 @@ class CardReviewController extends Controller
             ->where('review', $status)
             ->orderBy($status === 'needs_review' ? 'occurred_at' : 'reviewed_at', $status === 'needs_review' ? 'asc' : 'desc')
             ->limit(100)->get();
-        $withPhoto = EmployeePhoto::whereIn('employee_id', $rows->pluck('employee_id')->unique()->values())
-            ->where('status', 'approved')->pluck('employee_id')->flip();
+        $reference = EmployeePhoto::whereIn('employee_id', $rows->pluck('employee_id')->unique()->values())
+            ->where('status', 'approved')->get(['employee_id', 'source', 'reviewed_at'])->keyBy('employee_id');
+        $withPhoto = $reference->map(fn () => true);
 
         return ['clock_ins' => $rows->map(fn (CardClockIn $c) => [
             'id' => strtolower($c->id),
@@ -47,6 +48,8 @@ class CardReviewController extends Controller
             'face_score' => $c->face_score,
             'clock_skew_seconds' => $c->clock_skew_seconds,
             'has_reference_photo' => $withPhoto->has($c->employee_id),
+            // The officer's own photo, not yet confirmed by HR (1.1.19).
+            'reference_self_provided' => MyIdentityController::unconfirmed($reference->get($c->employee_id)),
             'own' => $request->user()->employee_id === $c->employee_id,
             'server_face_result' => $c->server_face_result,
             'server_face_score' => $c->server_face_score !== null ? (float) $c->server_face_score : null,

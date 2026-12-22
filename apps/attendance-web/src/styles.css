@@ -401,6 +401,8 @@ td.reason { max-width: 22rem; }
 .cal-grid .cal-A, .cal-legend .cal-A { background: var(--ax-negative-soft); border-color: var(--ax-negative-border); color: var(--ax-negative-strong); }
 .cal-grid .cal-E, .cal-legend .cal-E { background: var(--ax-info-soft); border-color: var(--ax-info-border); color: var(--ax-info-strong); }
 .cal-grid .cal-V, .cal-legend .cal-V { background: #ebe4f8; border-color: #cdbdec; color: #5b3a9b; }
+.cal-grid .cal-C, .cal-legend .cal-C { background: #f1faf4; border-color: #b9e0c7; color: #4f9a6c; }
+.cal-grid .cal-R, .cal-legend .cal-R { background: #f7f3fc; border-color: #d9cdef; border-style: dashed; color: #7a62a8; }
 .cal-grid .cal-H, .cal-legend .cal-H { background: var(--ax-neutral-soft); border-color: var(--ax-neutral-border); color: var(--ax-text-muted); }
 .cal-grid .cal-W, .cal-legend .cal-W { background: #dff3f5; border-color: #a9dbe0; color: #0b6470; }
 .method-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 0.4rem 0; background: var(--ax-neutral-soft); }
@@ -561,6 +563,12 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .camera-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .file-fallback { font-weight: 400; font-size: 12px; color: var(--ax-text-muted); }
 .file-fallback input { display: block; margin-top: 0.2rem; }
+/* Clock in with QR (1.1.19) */
+.qr-clock h3 { margin: var(--ax-space-4, 1rem) 0 0.5rem; font-size: 1rem; }
+.qr-photo { display: flex; gap: 1rem; align-items: flex-start; }
+.qr-photo p { margin: 0 0 0.5rem; }
+.thumb-large { width: 7.5rem; height: 7.5rem; object-fit: cover; border-radius: var(--ax-radius-sm); background: var(--ax-surface-sunken); box-shadow: 0 0 0 1px var(--ax-border); flex: none; }
+.qr-camera { max-width: 22rem; }
 .thumb { width: 3rem; height: 3rem; object-fit: cover; border-radius: var(--ax-radius-sm); background: var(--ax-surface-sunken); display: block; box-shadow: 0 0 0 1px var(--ax-border); }
 .photo-panel { border: 1px solid var(--ax-border); border-radius: var(--ax-radius-lg); padding: 16px 20px; margin: 0 0 20px; background: var(--ax-surface); box-shadow: var(--ax-shadow-2); }
 .photo-compare { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }

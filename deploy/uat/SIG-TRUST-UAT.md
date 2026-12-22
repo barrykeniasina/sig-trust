@@ -254,6 +254,8 @@ ssh -L 9443:127.0.0.1:9443 <user>@<server>
 | Add one employee | People page, "Add employee". The work email is required (1.1.9): Microsoft sign-in and Windows sign-ins are matched to it |
 | Add the SIG ICT Services staff list | `./uat.sh seed SigIctsStaffSeeder` (1.1.9). 34 people into "SIG ICT Services Division (SIG-ICTS)", numbered `ICTS-` and their email name (for example `ICTS-FKABOLO`). Anyone whose email is already on a staff record is left as it is. Safe to run again |
 | Attendance summary for any dates | **Summary report** in the menu (its own page from 1.1.18; before, a panel on the Reports page). Choose **From** and **To**, up to 366 days (**This year so far** fills in the year). It shows **Unaccounted hours**, with the same in working days in brackets: the scheduled hours of unexplained absent days, plus time short of the schedule on days with a known leaving time. Download it as a PDF or for Excel (CSV) |
+| Officer's own QR and photo | My attendance, **My days**, **Clock in with QR** (1.1.19). An officer with a card sees **Show my QR** (print, save image). With no photo on record they take one with the camera; they cannot change it afterwards. Without a card they can **Create my QR** (one only: a lost card is replaced by HR on the People page, which stops the old QR). People shows **Taken by officer**: open **Review** and **Confirm: this is them** with the officer in front of you, or **Reject** (they can then take a new one). Until confirmed, their kiosk clock-ins appear under Corrections and photo checks |
+| One officer in the Summary report | **Summary report**, choose the **Unit** (optional) and then the **Officer** (1.1.19; needs Attendance performance). The page shows that officer's summary and day-by-day letters for the same From and To dates, with **Download PDF**. Choose **All officers** to go back |
 | A whole year of daily attendance | Reports page, From and To up to 366 days (was 62). The page shows the first 1,000 officer-days. **Export CSV** has every row. A PDF holds at most 3,000 rows: choose a unit or officer for larger reports |
 | Backup | `./uat.sh backup` |
 | Restore | `./uat.sh restore backups/<name>` |
@@ -463,6 +465,11 @@ People page. It shows the bands and reasons, a calendar with a letter for each d
 leave and reasons by category, and a PDF. It needs the "Attendance performance" permission, and only people in the
 user's scope open. Each view and download is in the audit log. Every officer sees the same page about themselves
 under My attendance, **My summary**, and can explain a day or request a correction there.
+
+**From 1.1.19:** My attendance opens on My summary with Period **Year** and the current year. The calendar letters
+are **P** (kiosk or in person), **C** (lighter green: computer sign-in only; a kiosk or in-person record on the same
+day always counts first), **R** (leave asked for, waiting for a decision) and **V** (approved leave or duty, also on
+days still to come). The Summary report has an **Officer** filter that opens the same page for one officer.
 
 **Official clock-out (from 1.1.6).** HR officers and administrators set this for each work schedule on the
 Schedules page with the box **Official clock-out**. When someone clocks in and does not clock out, the end of the
@@ -695,6 +702,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.19-update** | My attendance opens on **My summary** for the current year. Day by day: **P** present at the kiosk or in person, **C** (lighter green) present by computer sign-in only (a kiosk record always wins), **R** leave asked for and waiting, **V** also on approved leave still to come; the same letters in the PDF. Summary report: **Officer** filter (with Attendance performance) shows one officer's summary and PDF for the same dates. **Clock in with QR** in My attendance (My days): officers show, print or save their card's QR; with no photo on record they take one with the camera (once), then create their QR. Kiosk clock-ins against a photo the officer took go to review until HR confirms it on the People page (section 9). Adds the photo source `self_service` | **Update for 1.1.18** |
 | **1.1.18-update** | Outlook leave reconciliation: officers apply, link a request or explain from My leave; Reconciliation filter, clarification requests and change review in Reports; status in Today, PDF and CSV (section 9). Duplicate submissions are blocked per officer; the Outlook writer runs once per record. Adds `outlook_notices` and `outlook_notice_links`. Renamed **SIG TAMS** with the new logo (the address `sigtime-<DOMAIN>` stays). Summary report on its own page with From and To dates, and unaccounted hours (days). Daily reports up to 366 days | **Update for 1.1.17** |
 | **1.1.17-update** | Scheduled Outlook automatic replies in Today and Reports, estimated returns, daily review and exports (section 9). Uses `MailboxSettings.Read`. | **Update for 1.1.16** |
 | **1.1.16-update** | Outlook history, date and activity filters, daily PDF and CSV, audited confirmation by day (section 9). Adds `outlook_report_days`. | **Update for 1.1.15** |

@@ -21,7 +21,7 @@ interface Person {
   entra_linked: boolean;
   account: { username: string; auth_source: string } | null;
   /** face: the approved photo has a usable face for the kiosk's face check (null: not computed yet). */
-  photo: { approved: boolean; pending: boolean; face: 'found' | 'not_found' | null };
+  photo: { approved: boolean; pending: boolean; self_provided?: boolean; face: 'found' | 'not_found' | null };
   card: { card_id: string; number: string; expires_on: string } | null;
 }
 interface Registration {
@@ -457,6 +457,10 @@ export default function People() {
                         <span className="status status-pending">To confirm</span>
                       ) : !p.photo.approved ? (
                         <span className="status status-inactive">No photo</span>
+                      ) : p.photo.self_provided ? (
+                        <span className="status status-pending" title="Taken by the officer in My attendance. Their kiosk clock-ins go to review until you confirm it with them in person">
+                          Taken by officer
+                        </span>
                       ) : p.photo.face === 'not_found' ? (
                         <span className="status status-exception" title="The kiosk cannot check this person's face: retake the photo, facing the camera">
                           No face found
@@ -464,7 +468,7 @@ export default function People() {
                       ) : null}
                       <br />
                       <button className="secondary small" disabled={!!busy || p.employment_status !== 'active'} onClick={() => { setPhotoFor(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                        {p.photo.pending ? 'Review' : p.photo.approved ? 'Retake' : 'Take photo'}
+                        {p.photo.pending || p.photo.self_provided ? 'Review' : p.photo.approved ? 'Retake' : 'Take photo'}
                       </button>
                     </div>
                   </div>
@@ -746,7 +750,17 @@ function PhotoPanel({ person, version, own, onDone, onClose }: {
           {person.photo.approved && (
             <figure>
               <img className="camera-frame" src={`${base}?v=${version}`} alt="Current photo" />
-              <figcaption>Current photo (approved)</figcaption>
+              <figcaption>{person.photo.self_provided ? 'Taken by the officer in My attendance, not yet confirmed' : 'Current photo (approved)'}</figcaption>
+              {person.photo.self_provided && !person.photo.pending && (
+                <div className="camera-actions">
+                  <button className="primary" disabled={busy} onClick={() => decide('approve')}>
+                    Confirm: this is them
+                  </button>
+                  <button className="danger" disabled={busy} onClick={() => decide('reject')}>
+                    Reject
+                  </button>
+                </div>
+              )}
             </figure>
           )}
           {person.photo.pending && (

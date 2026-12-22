@@ -10,6 +10,7 @@ use App\Models\AttendanceEvent;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveRecord;
+use App\Models\LeaveRequest;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Attendance\PeriodSummaryService;
@@ -108,6 +109,38 @@ try {
 
     $year = $service->person($sam, 'Tester', null, null, (int) $to->year);
     check('a whole year has every day', count($year['calendar']) === $to->daysInYear && $year['kind'] === 'year', (string) count($year['calendar']));
+
+    // 1.1.19: C for a day made by computer sign-ins only (the kiosk wins on a day with both), R for leave
+    // asked for and waiting, V for approved leave on days still to come.
+    $signIn = fn (string $date, string $time, string $key) => DB::table('computer_sign_ins')->insert(['graph_id' => 'snapshot-'.$key,
+        'employee_id' => 'SIG-SNP-1', 'occurred_at' => Carbon::parse("$date $time", $tz)->utc()->format('Y-m-d H:i:s.v'), 'app' => 'Windows sign-in',
+        'recorded_at' => now()->format('Y-m-d H:i:s.v')]);
+    $signIn($on(4), '07:58', 'a');
+    $signIn($on(4), '16:01', 'b');
+    $signIn($on(0), '07:40', 'c'); // the same day as a kiosk record
+    $annualType = DB::table('leave_types')->orderBy('id')->value('id');
+    LeaveRequest::create(['employee_id' => 'SIG-SNP-1', 'leave_type_id' => $annualType, 'start_date' => $on(10), 'end_date' => $on(10),
+        'days' => 1, 'status' => 'pending_supervisor', 'requested_by' => $by]);
+    $monday = Carbon::now($tz)->startOfDay()->startOfWeek()->addWeek();
+    LeaveRecord::withoutEvents(fn () => LeaveRecord::create(['employee_id' => 'SIG-SNP-1', 'start_date' => $monday->toDateString(),
+        'end_date' => $monday->copy()->addDays(6)->toDateString(), 'category' => 'annual_leave', 'approval_reference' => 'self-test-future', 'created_by' => $by, 'days' => 5]));
+    LeaveRequest::create(['employee_id' => 'SIG-SNP-1', 'leave_type_id' => $annualType, 'start_date' => $monday->copy()->addWeek()->toDateString(),
+        'end_date' => $monday->copy()->addWeek()->addDay()->toDateString(), 'days' => 2, 'status' => 'pending_hr', 'requested_by' => $by]);
+    $ahead = collect($service->person($sam, 'Tester', $on(0), $monday->copy()->addDays(13)->toDateString(), null)['calendar'])->pluck('code', 'date');
+    check('kiosk wins over computer sign-ins: P', $ahead[$on(0)] === 'P', (string) $ahead[$on(0)]);
+    check('computer sign-ins only: C', $ahead[$on(4)] === 'C', (string) $ahead[$on(4)]);
+    check('leave asked for on an absent day: R', $ahead[$on(10)] === 'R', (string) $ahead[$on(10)]);
+    $future = fn (int $d) => $ahead[$monday->copy()->addDays($d)->toDateString()];
+    // A public holiday in the week still shows H (New Year's Day falls in the next week at the end of December).
+    $holidays = DB::table('public_holidays')->pluck('holiday_date')->map(fn ($d) => substr((string) $d, 0, 10))->all();
+    $expect = fn (int $d, string $code) => in_array($monday->copy()->addDays($d)->toDateString(), $holidays, true) ? 'H' : ($d % 7 >= 5 ? '' : $code);
+    $want = fn (array $days, string $code) => implode('', array_map(fn ($d) => $expect($d, $code) === '' ? '.' : $expect($d, $code), $days));
+    $got = fn (array $days) => implode('', array_map(fn ($d) => $future($d) === '' ? '.' : $future($d), $days));
+    check('approved leave still to come: V on working days only', $got(range(0, 6)) === $want(range(0, 6), 'V'), $got(range(0, 6)).' want '.$want(range(0, 6), 'V'));
+    check('leave asked for, still to come: R', $got([7, 8]) === $want([7, 8], 'R') && $future(9) !== 'R', $got([7, 8, 9]));
+    DB::table('computer_sign_ins')->where('graph_id', 'like', 'snapshot-%')->delete();
+    LeaveRequest::where('employee_id', 'SIG-SNP-1')->delete();
+    LeaveRecord::where('approval_reference', 'self-test-future')->delete();
 
     // PDF
     $html = PersonPdf::html($s);

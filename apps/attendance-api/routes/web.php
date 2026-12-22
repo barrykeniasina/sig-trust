@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
 use App\Http\Controllers\Api\LeaveController;
+use App\Http\Controllers\Api\MyIdentityController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\EntraGroupController;
@@ -56,11 +57,17 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/me/performance.pdf', [AttendanceController::class, 'myPerformancePdf']);
             Route::get('/me/leave', [LeaveController::class, 'mine']);
             Route::get('/leave/days', [LeaveController::class, 'preview']);
+            // Clock in with QR (1.1.19): my photo and my QR card.
+            Route::get('/me/identity', [MyIdentityController::class, 'show']);
+            Route::get('/me/identity/photo', [MyIdentityController::class, 'photo']);
+            Route::get('/me/identity/card', [MyIdentityController::class, 'card']);
         });
         Route::middleware('perm:self_service,create')->group(function () {
             Route::post('/corrections', [CorrectionController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
             Route::post('/me/leave-requests', [LeaveController::class, 'store']);
+            Route::middleware('throttle:credential-offer')->post('/me/identity/photo', [MyIdentityController::class, 'storePhoto']);
+            Route::middleware('throttle:credential-offer')->post('/me/identity/card', [MyIdentityController::class, 'storeCard']);
         });
         // Own or team corrections (the list is limited to what the user may see).
         Route::middleware('role')->get('/corrections', [CorrectionController::class, 'index']);

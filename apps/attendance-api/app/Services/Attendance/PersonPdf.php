@@ -14,10 +14,12 @@ final class PersonPdf
     /** Calendar letters: code => [meaning, background, text colour]. */
     public const CODES = [
         'P' => ['present', '#e3f3ea', '#1d7a46'],
+        'C' => ['present by computer sign-in', '#f1faf4', '#4f9a6c'],
         'L' => ['late, no reason', '#fff3d6', '#8a5a00'],
         'A' => ['unexplained absence', '#fde4e1', '#b3261e'],
         'E' => ['explained absence', '#e1ecf9', '#1f4f8b'],
         'V' => ['leave or duty', '#ebe4f8', '#5b3a9b'],
+        'R' => ['leave requested, waiting', '#f5f1fb', '#7a62a8'],
         'H' => ['public holiday', '#e9edf1', '#4b5a68'],
         'W' => ['worked on a day off', '#dff3f5', '#0b6470'],
     ];

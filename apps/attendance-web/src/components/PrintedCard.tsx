@@ -43,14 +43,21 @@ export default function PrintedCard({
   card,
   photoUrl,
   variant = 'card',
+  own = false,
   onClose,
 }: {
   card: PrintableCard;
   photoUrl: string;
   variant?: 'card' | 'qr';
+  /** The officer's own QR in My attendance: wording for them, and a picture to save. */
+  own?: boolean;
   onClose: () => void;
 }) {
   const qr = useQr(card.token);
+  const [png, setPng] = useState('');
+  useEffect(() => {
+    if (own) QRCode.toDataURL(card.token, { errorCorrectionLevel: 'M', margin: 4, width: 720 }).then(setPng);
+  }, [own, card.token]);
 
   return (
     <section className="photo-panel" aria-label={`QR card for ${card.display_name}`}>
@@ -58,9 +65,9 @@ export default function PrintedCard({
         {variant === 'qr' ? 'QR code' : 'QR card'}: {card.display_name}
       </h2>
       <p className="hint">
-        Card {card.number}, valid until {card.expires_on}. Printing a new card cancels the previous one. The QR holds a signed card
-        number, not personal details.
-        {variant === 'qr' &&
+        Card {card.number}, valid until {card.expires_on}.{own ? '' : ' Printing a new card cancels the previous one.'} The QR holds a signed
+        card number, not personal details.
+        {variant === 'qr' && !own &&
           ' The person can take a photo of this code with their phone and show it to the kiosk camera (screen brightness up), or print it. It works like their card: cancelling the card stops it too.'}
       </p>
       {variant === 'qr' ? (
@@ -103,6 +110,11 @@ export default function PrintedCard({
         <button className="primary" onClick={() => window.print()} disabled={!qr}>
           {variant === 'qr' ? 'Print QR code' : 'Print card'}
         </button>
+        {own && png && (
+          <a className="button secondary" href={png} download={`sig-qr-${card.number.replace(/\s+/g, '')}.png`}>
+            Save image
+          </a>
+        )}
         <button className="secondary" onClick={onClose}>
           Close
         </button>

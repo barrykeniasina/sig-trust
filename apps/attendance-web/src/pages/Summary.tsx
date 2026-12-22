@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, describeError, summaryCsvUrl, summaryPdfUrl } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
+import PersonPerformance from '../components/PersonPerformance';
 import { BandChip, BandTile, Change, METHOD_COLOURS, pct, unaccounted, type Measures } from '../components/performance';
 import { hours, localToday, type Reference } from '../types';
 
@@ -31,18 +32,34 @@ interface Summary {
  * units and (with the "Attendance performance" permission) the staff in each band and the watch list.
  */
 export default function SummaryReport() {
-  const { user } = useAuth();
+  const { user, may } = useAuth();
   const navigate = useNavigate();
   const [search] = useSearchParams();
   const [from, setFrom] = useState(search.get('from') ?? localToday().slice(0, 8) + '01');
   const [to, setTo] = useState(search.get('to') ?? localToday());
   const [departments, setDepartments] = useState<Reference['departments']>([]);
+  const [employees, setEmployees] = useState<Reference['employees']>([]);
+  // Drill down to one officer: their own summary for the same dates (needs "Attendance performance").
+  const [officer, setOfficer] = useState(search.get('employee_id') ?? '');
+  const canDrill = may('performance');
   useEffect(() => {
-    if (user.scope !== 'team') api<Reference>('/reference').then((r) => setDepartments(r.departments)).catch(() => undefined);
+    api<Reference>('/reference').then((r) => {
+      if (user.scope !== 'team') setDepartments(r.departments);
+      setEmployees(r.employees);
+    }).catch(() => undefined);
   }, [user.scope]);
   const days = from && to ? (Date.parse(to) - Date.parse(from)) / 86400000 + 1 : 0;
   const tooLong = days > 366;
   const [unit, setUnit] = useState(search.get('department_id') ?? '');
+  const inUnit = (departmentId: number | null) => {
+    if (!unit) return true;
+    for (let id = departmentId, seen = 0; id !== null && id !== undefined && seen < 50; seen++) {
+      if (String(id) === unit) return true;
+      id = departments.find((d) => d.id === id)?.parent_id ?? null;
+    }
+    return false;
+  };
+  const officers = employees.filter((e) => inUnit(e.department_id)).sort((a, b) => a.display_name.localeCompare(b.display_name));
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,7 +67,7 @@ export default function SummaryReport() {
   const params = new URLSearchParams(Object.entries({ from, to, department_id: unit }).filter(([, v]) => v !== ''));
 
   useEffect(() => {
-    if (tooLong || !from || !to || from > to) {
+    if (officer || tooLong || !from || !to || from > to) {
       setSummary(null);
       return;
     }
@@ -65,7 +82,7 @@ export default function SummaryReport() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.toString()]);
+  }, [params.toString(), officer]);
 
   const t = summary?.totals;
   const p = summary?.previous.totals;
@@ -93,7 +110,7 @@ export default function SummaryReport() {
         {departments.length > 0 && (
           <label>
             Unit
-            <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+            <select value={unit} onChange={(e) => { setUnit(e.target.value); setOfficer(''); }}>
               <option value="">All in my scope</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -103,15 +120,33 @@ export default function SummaryReport() {
             </select>
           </label>
         )}
+        {canDrill && officers.length > 0 && (
+          <label>
+            Officer
+            <select value={officer} onChange={(e) => setOfficer(e.target.value)}>
+              <option value="">All officers</option>
+              {officers.map((e) => (
+                <option key={e.employee_id} value={e.employee_id}>
+                  {e.display_name} ({e.employee_id})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!officer && <>
         <a className="button primary" href={summaryPdfUrl(params)}>
           Download PDF
         </a>
         <a className="button secondary" href={summaryCsvUrl(params)}>
           Download for Excel (CSV)
         </a>
+        </>}
       </div>
-      {loading && <p className="hint">Working out the summary…</p>}
-      {summary && t && p && !loading && (
+      {officer && !tooLong && from && to && from <= to && (
+        <PersonPerformance key={`${officer}|${from}|${to}`} path={`/people/${encodeURIComponent(officer)}/performance`} fixed={{ from, to }} />
+      )}
+      {!officer && loading && <p className="hint">Working out the summary…</p>}
+      {!officer && summary && t && p && !loading && (
         <>
           <p className="hint">
             <strong>{summary.label}</strong> · {summary.organisation} · {summary.to ? `${summary.from} to ${summary.to}` : 'no days yet'} · {summary.staff} staff ·

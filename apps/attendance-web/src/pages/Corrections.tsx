@@ -163,6 +163,7 @@ interface CardClockIn {
   server_face_score: number | null;
   clock_skew_seconds: number | null;
   has_reference_photo: boolean;
+  reference_self_provided?: boolean;
   own: boolean;
   review: string;
   reviewed_by: string | null;
@@ -301,7 +302,15 @@ function CardReviews() {
                   </td>
                   <td>
                     {c.has_reference_photo ? (
-                      <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/reference-photo`} alt="Approved photo" loading="lazy" />
+                      <>
+                        <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/reference-photo`} alt="Approved photo" loading="lazy" />
+                        {c.reference_self_provided && (
+                          <small>
+                            <br />
+                            Taken by the officer, not yet confirmed by HR
+                          </small>
+                        )}
+                      </>
                     ) : (
                       <small>No approved photo</small>
                     )}

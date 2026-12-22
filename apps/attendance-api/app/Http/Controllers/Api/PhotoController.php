@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\DB;
  * Employee photos for the face check at the kiosk (HR and administrators).
  *
  * A photo the officer took when registering is "pending" until HR confirms it with the
- * officer in front of them. A photo HR takes in person is approved at once. Nobody can
+ * officer in front of them. A photo the officer took in My attendance (1.1.19) is used at once
+ * but stays "self-provided" until HR confirms it the same way. A photo HR takes in person
+ * is approved at once. Nobody can
  * take or confirm their own photo. Only the image itself is ever returned, never cached.
  */
 class PhotoController extends Controller
@@ -93,9 +95,18 @@ class PhotoController extends Controller
 
         $result = DB::transaction(function () use ($employeeId, $data, $who) {
             $photo = EmployeePhoto::lockForUpdate()->where('employee_id', $employeeId)->where('status', 'pending')
-                ->orderByDesc('id')->first();
+                ->orderByDesc('id')->first()
+                // Or the photo the officer took themselves, not yet confirmed.
+                ?? EmployeePhoto::lockForUpdate()->where('employee_id', $employeeId)->where('status', 'approved')
+                    ->where('source', 'self_service')->whereNull('reviewed_at')->first();
             if (! $photo) {
                 return response()->json(['error' => 'NO_PHOTO'], 404);
+            }
+            if ($photo->status === 'approved' && $data['decision'] === 'approve') {
+                $photo->fill(['reviewed_by' => $who, 'reviewed_at' => now(), 'review_note' => $data['note'] ?? null])->save();
+                Audit::record($who, 'photo.confirmed', 'employee:'.$employeeId, ['photo' => $photo->id]);
+
+                return ['status' => 'approved', 'face' => $photo->face_model === null ? 'unavailable' : ($photo->face_model === 'none' ? 'not_found' : 'found')];
             }
             if ($data['decision'] === 'reject') {
                 PhotoStore::discard($photo, 'rejected', $who, $data['note'] ?? null);

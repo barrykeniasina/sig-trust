@@ -23,11 +23,13 @@ function toJpeg(source: CanvasImageSource, width: number, height: number, mirror
 /**
  * Takes a face photo with the device camera, or from a file when there is no camera
  * (or permission is refused). Calls onChange with a JPEG data URL, or '' after "Retake".
+ * liveOnly: no file choice, so the photo is of the person at the camera (officer self-service).
  */
-export default function CameraCapture({ value, onChange, facing = 'user' }: {
+export default function CameraCapture({ value, onChange, facing = 'user', liveOnly = false }: {
   value: string;
   onChange: (dataUrl: string) => void;
   facing?: 'user' | 'environment';
+  liveOnly?: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -58,8 +60,8 @@ export default function CameraCapture({ value, onChange, facing = 'user' }: {
       setState('unavailable');
       setError(
         e instanceof DOMException && e.name === 'NotAllowedError'
-          ? 'Camera permission was refused. Allow the camera in the browser, or choose a photo file below.'
-          : 'No camera was found. Choose a photo file below.',
+          ? `Camera permission was refused. Allow the camera in the browser${liveOnly ? ' and try again' : ', or choose a photo file below'}.`
+          : liveOnly ? 'No camera was found. Use a phone or a computer with a camera.' : 'No camera was found. Choose a photo file below.',
       );
     }
   }
@@ -138,10 +140,18 @@ export default function CameraCapture({ value, onChange, facing = 'user' }: {
             Open camera
           </button>
         ) : null}
-        <label className="file-fallback">
-          {state === 'unavailable' ? 'Choose a photo' : 'Or choose a photo file'}
-          <input type="file" accept="image/jpeg,image/png" capture={facing} onChange={(e) => fromFile(e.target.files?.[0])} />
-        </label>
+        {liveOnly ? (
+          state === 'unavailable' && (
+            <button type="button" className="secondary" onClick={start}>
+              Try the camera again
+            </button>
+          )
+        ) : (
+          <label className="file-fallback">
+            {state === 'unavailable' ? 'Choose a photo' : 'Or choose a photo file'}
+            <input type="file" accept="image/jpeg,image/png" capture={facing} onChange={(e) => fromFile(e.target.files?.[0])} />
+          </label>
+        )}
       </div>
     </div>
   );

@@ -186,13 +186,21 @@ class PeriodSummaryService
     }
 
     /**
-     * Every day of the period with one letter: P present, L late without a reason, A unexplained
-     * absence, E explained absence, V leave or duty, H public holiday, W worked on a day off or
-     * holiday; empty: not due (day off, before the person was added, today or later).
+     * Every day of the period with one letter: P present (kiosk, wallet, web or manual record),
+     * C present by computer sign-in only (secondary: a kiosk record always wins), L late without a
+     * reason, A unexplained absence, E explained absence, V leave or duty (approved, also on days
+     * still to come), R leave requested and waiting for a decision, H public holiday, W worked on a
+     * day off or holiday; empty: not due (day off, before the person was added, today or later).
      */
     private function calendar(Employee $employee, Carbon $start, Carbon $end, Carbon $last, ?string $added, array $rows): array
     {
-        $work = new WorkCalendar(app(OrgStructure::class), [(string) $employee->employee_id], $start->toDateString(), $end->toDateString());
+        $id = (string) $employee->employee_id;
+        $work = new WorkCalendar(app(OrgStructure::class), [$id], $start->toDateString(), $end->toDateString());
+        $covers = fn ($items) => fn (string $date) => $items->contains(fn ($l) => $l->start_date->toDateString() <= $date && $l->end_date->toDateString() >= $date);
+        $approved = $covers(LeaveRecord::current()->where('employee_id', $id)
+            ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())->get());
+        $requested = $covers(LeaveRequest::where('employee_id', $id)->whereIn('status', LeaveRequest::PENDING)
+            ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())->get());
         $days = [];
         for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
             $date = $d->toDateString();
@@ -201,12 +209,16 @@ class PeriodSummaryService
             $code = match (true) {
                 $row !== null && ! $row['work_day'] => $row['events'] ? 'W' : ($holiday ? 'H' : ''),
                 $row !== null => match (self::dayKey($row)) {
-                    'attended' => in_array('late', $row['flags'], true) ? 'L' : 'P',
+                    'attended' => in_array('late', $row['flags'], true) ? 'L' : (self::method($row) === 'computer' ? 'C' : 'P'),
                     'leave' => 'V',
                     'explained' => 'E',
-                    default => $added !== null && $date < $added ? '' : 'A',
+                    default => $added !== null && $date < $added ? '' : ($requested($date) ? 'R' : 'A'),
                 },
-                default => $holiday ? 'H' : '',
+                $holiday !== null => 'H',
+                // Today and later: leave already approved or asked for, on working days.
+                $work->isWorkDay($employee, $date) && $approved($date) => 'V',
+                $work->isWorkDay($employee, $date) && $requested($date) => 'R',
+                default => '',
             };
             $days[] = ['date' => $date, 'code' => $code, 'holiday' => $holiday, 'after' => $d->gt($last), 'row' => $code === '' ? null : $row];
         }

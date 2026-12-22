@@ -27,7 +27,7 @@ class PeopleController extends Controller
     {
         $accounts = User::whereNotNull('employee_id')->whereNull('deleted_at')->get(['employee_id', 'username', 'auth_source'])->keyBy('employee_id');
         $photos = EmployeePhoto::whereNotNull('employee_id')->whereIn('status', ['approved', 'pending'])
-            ->get(['employee_id', 'status', 'face_model'])->groupBy('employee_id');
+            ->get(['employee_id', 'status', 'source', 'reviewed_at', 'face_model'])->groupBy('employee_id');
         $cards = EmployeeCard::where('status', 'active')->get()->keyBy('employee_id');
         $tz = config('attendance.timezone');
 
@@ -48,6 +48,8 @@ class PeopleController extends Controller
             'photo' => [
                 'approved' => (bool) $photos->get($e->employee_id)?->contains('status', 'approved'),
                 'pending' => (bool) $photos->get($e->employee_id)?->contains('status', 'pending'),
+                // Taken by the officer in My attendance, not yet confirmed by HR (1.1.19).
+                'self_provided' => MyIdentityController::unconfirmed($photos->get($e->employee_id)?->firstWhere('status', 'approved')),
                 // Face check: found (template made), not_found (no usable face: retake the
                 // photo), or null (not computed yet).
                 'face' => match ($photos->get($e->employee_id)?->firstWhere('status', 'approved')?->face_model) {

@@ -5,6 +5,7 @@ namespace App\Services\Attendance;
 use App\Models\AttendanceEvent;
 use App\Models\CardClockIn;
 use App\Models\EmployeeCard;
+use App\Models\EmployeePhoto;
 use App\Models\Terminal;
 use App\Services\Cards\CardRejected;
 use App\Services\Cards\CardTokens;
@@ -99,7 +100,10 @@ final class CardClockInService
         $server = $this->faces->check($jpeg, $card->employee_id);
         $base += ['server_face_result' => $server['result'] ?? null, 'server_face_score' => $server['score'] ?? null];
         $face = $server['result'] ?? $item['face_result'];
-        $needsReview = $face !== 'match' || ($skew !== null && abs($skew) > self::CLOCK_TOLERANCE);
+        // A photo the officer took themselves counts only once HR has confirmed it (1.1.19).
+        $unconfirmed = EmployeePhoto::where('employee_id', $card->employee_id)->where('status', 'approved')
+            ->where('source', 'self_service')->whereNull('reviewed_at')->exists();
+        $needsReview = $face !== 'match' || $unconfirmed || ($skew !== null && abs($skew) > self::CLOCK_TOLERANCE);
 
         return DB::transaction(function () use ($base, $card, $terminal, $at, $now, $jpeg, $needsReview) {
             $employeeId = $card->employee_id;
