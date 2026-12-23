@@ -84,7 +84,10 @@ Attendance is safe without these, because SIG TAMS checks employment at every cl
 - **Signing key:**
   - Production needs its own key, kept safely with a backup. A lost key means no more updates.
   - The development key is for development and UAT only.
-- **iPhone:** Inji supports iOS, but it needs an Apple Developer account in SIG's name.
+- **iPhone (agreed 23 December 2026):** no iPhone app for now.
+  - iPhone users clock in with the kiosk, their printed QR card from My attendance, or Windows sign-in. None of these needs the wallet.
+  - iPhones cannot install apps from a website. An iPhone app later needs an Apple Developer account in SIG's name (with a D-U-N-S number), a Mac with Xcode, and iOS branding.
+  - Later routes, if wanted: TestFlight for a pilot; an unlisted App Store app, or a custom app through Apple Business Manager, for production.
 
 ## Phase 1: rename and lock-down (agreed)
 
@@ -189,3 +192,4 @@ Items 1 and 2 are server changes: they reach the UAT server with the next SIG TA
 | 7 | Credential display name: "SIG Employee Credential", issuer "SIG Identity Issuer" | Agreed (23 December 2026) |
 | 8 | Officer's confirmed photo on the card, cropped to the face | Agreed (23 December 2026) |
 | 9 | The wallet accepts only the SIG Employee Credential | Agreed (23 December 2026) |
+| 10 | No iPhone app for now: iPhone users use the kiosk, printed QR card or Windows sign-in | Agreed (23 December 2026) |
