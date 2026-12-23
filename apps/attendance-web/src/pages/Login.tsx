@@ -19,9 +19,15 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
   });
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState<Options>({ entra: false, self_registration: false });
+  const [loaded, setLoaded] = useState(false);
+  // With Microsoft sign-in, the username and password fields are behind a link.
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
-    api<Options>('/auth/options').then(setOptions).catch(() => undefined);
+    api<Options>('/auth/options')
+      .then(setOptions)
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
     // Drop ?sso_error from the address bar so a reload does not repeat the message.
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
   }, []);
@@ -46,7 +52,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
       <div className="card login-card">
         <img src={LOGO_URL} alt="SIG TAMS" className="login-logo" />
                   <p className="login-links">
-            SIG Time and Attendance Management System (TAMS) is a web application that allows SIG members to record their attendance at SIG events. It is intended for use by SIG members only. If you are not a SIG member, please contact the SIG administrator to request an account.
+            SIG Time and Attendance Management System (TAMS)
           </p>
         <h1>Sign in</h1>
         <Notice kind="error">{error}</Notice>
@@ -55,22 +61,33 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
             <a className="microsoft" href="/attendance/api/v1/auth/entra/redirect">
               <MicrosoftLogo /> Sign in with Microsoft
             </a>
-            <div className="sso-divider">or use a username and password</div>
+            {!showPassword && (
+              <p className="login-links">
+                <button type="button" className="link" onClick={() => setShowPassword(true)}>
+                  Sign in with a username and password
+                </button>
+              </p>
+            )}
           </>
         )}
-        <form onSubmit={submit}>
-          <label>
-            Username
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus={!options.entra} />
-          </label>
-          <label>
-            Password
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </label>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
+        {loaded && (!options.entra || showPassword) && (
+          <>
+          {options.entra && <div className="sso-divider">or use a username and password</div>}
+          <form onSubmit={submit}>
+            <label>
+              Username
+              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
+            </label>
+            <label>
+              Password
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+            </label>
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+          </>
+        )}
         {options.self_registration && (
           <p className="login-links">
             No account and no government Microsoft account? <Link to="/register">Request an account</Link>
