@@ -8,11 +8,14 @@ use Illuminate\Support\Facades\Http;
 /**
  * Creates single-use SIG Employee Credential offers in Inji Certify (pre-authorized
  * code flow) for employees from any source: registry, Entra ID or self-registration.
- * Only the approved minimal claims are sent; the transaction code is returned to the
+ * Only the approved minimal claims are sent, plus the officer's confirmed photo cropped to
+ * the face (CredentialPhoto); the transaction code is returned to the
  * caller for display and is never stored or logged.
  */
 class CredentialOfferService
 {
+    public function __construct(private CredentialPhoto $photo) {}
+
     /** @return array{employee_id: string, full_name: string, organisation: string, division: string, department: string} */
     public function claimsFor(Employee $employee): array
     {
@@ -37,6 +40,12 @@ class CredentialOfferService
     public function create(Employee $employee): array
     {
         $claims = $this->claimsFor($employee);
+        // The officer's confirmed photo, cropped to the face, for the card in SIG Identity.
+        // Selectively disclosed: kiosks never ask for it (KioskShareFields).
+        $face = $this->photo->for($employee);
+        if ($face !== null) {
+            $claims['face'] = $face;
+        }
         $expiresIn = max(60, min(900, config('attendance.credential.offer_ttl')));
         $txCode = sprintf('%06d', random_int(0, 999999));
         try {

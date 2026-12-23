@@ -32,6 +32,9 @@ APP_ID = f'sb.gov.sig.identity.{WALLET_ENV}'
 VERSION = '0.22.1-sig.6'
 VERSION_CODE = 6
 TAGLINE = 'For Solomon Islands Government staff'
+# The one card the wallet accepts for now (docs/sig-identity-implementation.md).
+CREDENTIAL_TYPE = os.environ.get('SIG_CREDENTIAL_CONFIG_ID') or f'SIGEmployeeCredential_sd_jwt_{WALLET_ENV}'
+CREDENTIAL_VCT = os.environ.get('SIG_CREDENTIAL_VCT') or f'urn:sig:vct:employee-credential:{WALLET_ENV}:1'
 PALETTE = {  # upstream colour -> SIG colour (case-insensitive)
     'FF5300': '005CB9', 'FB5103': '005CB9', 'EE8123': '005CB9',
     '5B03AD': '188434', '951F6F': '0B2A5E',
@@ -247,6 +250,52 @@ export function assertSigVerifierRequest(link: string): void {
 export function assertSigVerifier(clientId?: string): void {
   if (!isSigVerifier(clientId)) throw verifierRefused();
 }
+
+// The one card SIG Identity holds for now: the SIG Employee Credential (its configuration ID
+// at the issuer, and its SD-JWT type as a fallback when the ID is not reported).
+const SIG_CREDENTIAL_TYPES: string[] = __TYPES__;
+const SIG_CREDENTIAL_VCTS: string[] = __VCTS__;
+export const SIG_CREDENTIAL_NOT_ALLOWED = 'SIG_CREDENTIAL_NOT_ALLOWED';
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+function base64UrlToText(input: string): string {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const ch of input.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '')) {
+    const v = B64.indexOf(ch);
+    if (v < 0) return '';
+    value = (value << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode((value >> bits) & 0xff);
+    }
+  }
+  return out;
+}
+
+function sdJwtType(credential: any): string {
+  let token: any = credential;
+  for (let i = 0; i < 3 && token && typeof token !== 'string'; i++) {
+    token = token.credential;
+  }
+  if (typeof token !== 'string') return '';
+  try {
+    return String(JSON.parse(base64UrlToText(token.split('~')[0].split('.')[1] ?? ''))?.vct ?? '');
+  } catch {
+    return '';
+  }
+}
+
+export function assertSigCredential(configurationId?: string, credential?: any): void {
+  const id = String(configurationId ?? '').trim();
+  const allowed = id
+    ? SIG_CREDENTIAL_TYPES.includes(id)
+    : credential !== undefined && SIG_CREDENTIAL_VCTS.includes(sdJwtType(credential));
+  if (!allowed) throw new Error(SIG_CREDENTIAL_NOT_ALLOWED);
+}
 """
 
 
@@ -255,7 +304,9 @@ def lock_down(root: Path, host: str):
     verifiers = sig_verifiers()
     (root / 'shared/sigLock.ts').write_text(SIG_LOCK_TS
                                             .replace('__ISSUER_ORIGIN__', json.dumps(issuer_origin(host)))
-                                            .replace('__VERIFIERS__', json.dumps(verifiers)))
+                                            .replace('__VERIFIERS__', json.dumps(verifiers))
+                                            .replace('__TYPES__', json.dumps([CREDENTIAL_TYPE]))
+                                            .replace('__VCTS__', json.dumps([CREDENTIAL_VCT])))
 
     # 1. SIG issuer only. (a) The offer QR, before anything is fetched. (b) The issuer the
     # offer names, when the wallet asks whether to trust it: anyone else is refused
@@ -264,7 +315,7 @@ def lock_down(root: Path, host: str):
     service = root / 'machines/Issuers/IssuersService.ts'
     replace_once(service, "import {NativeModules} from 'react-native';\n",
                  "import {NativeModules} from 'react-native';\n"
-                 "import {assertSigCredentialOffer, assertSigIssuer, isSigIssuer} from '../../shared/sigLock';\n")
+                 "import {assertSigCredential, assertSigCredentialOffer, assertSigIssuer, isSigIssuer} from '../../shared/sigLock';\n")
     replace_once(service,
                  "      const trustedIssuersList = await CACHED_API.fetchIssuers();\n"
                  "      return trustedIssuersList;",
@@ -283,6 +334,22 @@ def lock_down(root: Path, host: str):
                  "          return;\n"
                  "        }\n"
                  "        const issuerDisplayObject = issuerDisplay as displayType[];\n")
+    # (e) Only the SIG Employee Credential: checked before it is stored.
+    replace_once(service,
+                 "          signPresentation,\n"
+                 "        );\n"
+                 "      return credentialResponse;\n",
+                 "          signPresentation,\n"
+                 "        );\n"
+                 "      assertSigCredential(\n"
+                 "        credentialResponse?.credentialConfigurationId,\n"
+                 "        credentialResponse?.credential,\n"
+                 "      );\n"
+                 "      return credentialResponse;\n")
+    replace_once(service,
+                 "    downloadCredential: (context: any) => async (sendBack: any) => {\n",
+                 "    downloadCredential: (context: any) => async (sendBack: any) => {\n"
+                 "      assertSigCredential(context.selectedCredentialType?.id);\n")
     replace_once(service, "    constructProof: async (context: any) => {\n",
                  "    constructProof: async (context: any) => {\n"
                  "      assertSigIssuer(context.credentialOfferCredentialIssuer);\n")
@@ -294,18 +361,25 @@ def lock_down(root: Path, host: str):
                  "        if (String(error).includes('SIG_ISSUER_NOT_ALLOWED')) {\n"
                  "          return 'sigIssuerNotAllowed';\n"
                  "        }\n"
+                 "        if (String(error).includes('SIG_CREDENTIAL_NOT_ALLOWED')) {\n"
+                 "          return 'sigCredentialNotAllowed';\n"
+                 "        }\n"
                  "        if (error.includes(NO_INTERNET)) {")
     screen = root / 'screens/Issuers/IssuersScreen.tsx'
     replace_once(screen, "  const getImage = () => {\n    if (isGenericError()) {",
                  "  const getImage = () => {\n"
-                 "    if (controller.errorMessageType === 'sigIssuerNotAllowed') {\n"
+                 "    if (\n"
+                 "      controller.errorMessageType === 'sigIssuerNotAllowed' ||\n"
+                 "      controller.errorMessageType === 'sigCredentialNotAllowed'\n"
+                 "    ) {\n"
                  "      return SvgImage.ErrorOccurred();\n"
                  "    }\n"
                  "    if (isGenericError()) {")
     replace_once(screen,
                  "          controller.errorMessageType != ErrorMessage.TECHNICAL_DIFFICULTIES &&\n",
                  "          controller.errorMessageType != ErrorMessage.TECHNICAL_DIFFICULTIES &&\n"
-                 "          controller.errorMessageType != 'sigIssuerNotAllowed' &&\n")
+                 "          controller.errorMessageType != 'sigIssuerNotAllowed' &&\n"
+                 "          controller.errorMessageType != 'sigCredentialNotAllowed' &&\n")
 
     # 2. SIG verifiers only: refused before the request is fetched, and again on the
     # verified verifier ID. Covers scanned QR codes, deep links and presentation during
@@ -580,6 +654,10 @@ def main(root: Path, brand: Path):
         'message': f'{BRAND} only accepts credentials from the Solomon Islands Government. '
                    'Ask HR for a new SIG credential QR code.',
     }
+    texts['IssuersScreen']['errors']['sigCredentialNotAllowed'] = {
+        'title': 'Not the SIG Employee Credential',
+        'message': f'{BRAND} only holds the SIG Employee Credential. This card was not added.',
+    }
     refused = {
         'title': 'Not a SIG service',
         'message': f'{BRAND} only shares your credential with Solomon Islands Government services. '
@@ -589,7 +667,7 @@ def main(root: Path, brand: Path):
         texts[ns].setdefault('errors', {})['sigVerifierNotAllowed'] = refused
     locale.write_text(json.dumps(texts, indent=2, ensure_ascii=False) + '\n')
     print(f'Branded {root}: flavor sig ({APP_ID}) {VERSION}, settings server {host}, {changed} files recoloured, '
-          f'locked to issuer {issuer_origin(host)} and verifiers {sig_verifiers()}')
+          f'locked to issuer {issuer_origin(host)}, verifiers {sig_verifiers()} and card {CREDENTIAL_TYPE}')
 
 
 if __name__ == '__main__':

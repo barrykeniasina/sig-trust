@@ -117,7 +117,7 @@ All changes are made in `scripts/wallet/apply-sig-branding.py` and the build scr
 3. **Cloud backup off.** The backup and restore screens and settings are removed or hidden.
 4. **Bluetooth sharing off.** The face-to-face share and receive screens are removed or hidden.
 5. **Usage data off.** Any telemetry or analytics upstream sends is disabled. The settings server already points at SIG, not MOSIP's servers.
-6. **One credential type.** Only the SIG staff credential can be added. The SIG settings server keeps serving SIG-only issuer and verifier lists.
+6. **One credential type.** Only the SIG Employee Credential can be added: the wallet checks the card's configuration ID (and its SD-JWT type when the ID is not reported) before the card is stored, and refuses any other card with "SIG Identity only holds the SIG Employee Credential". The SIG settings server keeps serving SIG-only issuer and verifier lists.
 7. **Unlock.** The app requires the phone's PIN, pattern or fingerprint to open. This is Inji's own app lock, kept on.
 
 Each lock is enforced in the app's code, not only by what the settings server serves. A tampered or impersonated settings server cannot widen it.
@@ -125,7 +125,7 @@ Each lock is enforced in the app's code, not only by what the settings server se
 ### 1.3 Checks before release
 
 - **Build:** the APK builds, installs next to other apps, and shows "SIG Identity" on the home screen and in the app.
-- **SIG issuer:** a credential offer QR from the SIG issuer adds the Office Digital ID.
+- **SIG issuer:** a credential offer QR from the SIG issuer adds the SIG Employee Credential, issued by "SIG Identity Issuer", with the officer's photo on the card.
 - **Other issuers:** an offer from another issuer is refused, with the message.
 - **SIG kiosk:** clock-in and clock-out still work in one tap.
 - **Other verifiers:** an OpenID4VP request from a non-SIG verifier is refused, and nothing is shown or sent.
@@ -144,10 +144,24 @@ These checks are run on a real Android phone against the UAT server.
   The output is `dist/SIG-Identity-0.22.1-sig.6-uat.apk` and its checksum.
 - Updated UAT guide (section 7) and officer guide text.
 
+### 1.5 Added on 23 December 2026
+
+Requested after the first build, and part of phase 1:
+
+1. **Names without the environment.** On the UAT server the wallet shows the issuer as **SIG Identity Issuer** and the card as **SIG Employee Credential** (they were "SIG Trust Issuer (UAT)" and "SIG Employee Credential (UAT)"). Development keeps "(Development)". Cards already in a wallet keep the old names until they are issued again.
+2. **The officer's photo on the card.** SIG TAMS adds the photo on the officer's record to the credential (the `face` claim), which SIG Identity shows on the card:
+   - Only a confirmed photo: taken or approved by HR. A photo the officer took of themselves is used once HR confirms it.
+   - Cropped to the head and face (3:4 portrait, as the wallet's photo box, no shoulders), using the face position from the face service, and made small: 240 x 320 JPEG, about 10-20 KB.
+   - No photo when no face is found or the face service cannot be reached: the card shows the wallet's plain profile icon, and the credential is still issued.
+   - Selectively disclosed: kiosks never ask for it (it is not one of the fields an admin can choose to share).
+   - Certify's access token carries the claims, so a card with a photo makes a token of about 30 KB. The gateway (nginx `large_client_header_buffers`) and Certify (`server.max-http-request-header-size`) allow 64 KB headers; with the defaults (8 KB) the wallet's download would be refused.
+3. **Only this one card.** See 1.2 item 6.
+
+Items 1 and 2 are server changes: they reach the UAT server with the next SIG TAMS update.
+
 ### Not in phase 1
 
-- Renaming the credential. It stays **Office Digital ID**; a change of name, for example to "SIG Staff Credential", is an issuer setting and can come with phase 2.
-- Changes to the issuer, verifier or SIG TAMS, apart from text that names the wallet.
+- Changes to the verifier, apart from text that names the wallet.
 - Intune distribution, a production signing key and the iPhone app.
 
 ## Phase 2: identity use (proposed, not agreed)
@@ -159,9 +173,8 @@ These checks are run on a real Android phone against the UAT server.
    - First confirm that Inji Certify 0.14 supports this.
 2. **Expiry and re-issue:** set a validity period (for example 1–2 years), with re-issue on transfer, promotion or a change of name.
 3. **Identity fields:** agree the fields shown for identity checks, for example photo, name, ministry, position and employee number. Use only HR-confirmed photos.
-4. **Credential name:** decide the credential's display name.
-5. **Lost-phone process:** how officers report a lost phone, and how HR revokes and re-issues.
-6. **Production distribution:** Intune-managed Google Play, a production signing key, and optionally iPhone.
+4. **Lost-phone process:** how officers report a lost phone, and how HR revokes and re-issues.
+5. **Production distribution:** Intune-managed Google Play, a production signing key, and optionally iPhone.
 
 ## Decisions
 
@@ -173,4 +186,6 @@ These checks are run on a real Android phone against the UAT server.
 | 4 | UAT wallet as an APK. Intune for production | Agreed for UAT; production in phase 2 |
 | 5 | Revocation before identity use goes live | Proposed (phase 2) |
 | 6 | Identity fields, and HR-confirmed photos only | Proposed (phase 2) |
-| 7 | Credential display name | Open (phase 2) |
+| 7 | Credential display name: "SIG Employee Credential", issuer "SIG Identity Issuer" | Agreed (23 December 2026) |
+| 8 | Officer's confirmed photo on the card, cropped to the face | Agreed (23 December 2026) |
+| 9 | The wallet accepts only the SIG Employee Credential | Agreed (23 December 2026) |

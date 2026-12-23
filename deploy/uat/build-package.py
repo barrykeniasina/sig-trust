@@ -87,9 +87,10 @@ def files():
         copy(ROOT / 'deploy/branding' / name, OUT / 'app/branding' / name)
     for source in (ROOT / 'deploy/wallet-config').glob('*.json'):
         write(OUT / 'templates/wallet-config' / source.name, mark(source.read_text()))
-    # Credential type: the development definition under UAT names, with its template inside.
+    # Credential type: the development definition under UAT names (shown to officers as
+    # "SIG Employee Credential", without an environment), with its template inside.
     definition = json.loads(mark((CONFIG / 'credentials/sig-employee-sd-jwt.json').read_text())
-                            .replace('sd_jwt_dev', 'sd_jwt_uat').replace(':dev:1', ':uat:1').replace('(Development)', '(UAT)'))
+                            .replace('sd_jwt_dev', 'sd_jwt_uat').replace(':dev:1', ':uat:1').replace(' (Development)', ''))
     template = CONFIG / 'credentials' / definition.pop('vcTemplateFile')
     definition['vcTemplate'] = base64.b64encode(template.read_bytes()).decode()
     write(OUT / 'templates/config/credentials/sig-employee-sd-jwt.json', json.dumps(definition, indent=2) + '\n')

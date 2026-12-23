@@ -191,5 +191,25 @@ if isinstance(cred, dict) and 'credential' in cred:
         values[name] = value
 check('special characters survive templating', values == tricky, values or cred)
 
+
+# --- Officer photo: the card picture in SIG Identity (about 20 KB, as CredentialPhoto) -----
+face = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8' + bytes(range(256)) * 60 + b'\xff\xd9').decode()
+with_face = {**claims, 'face': face}
+_, offer = fetch_offer(siglib.create_offer(with_face))
+_, tok = token(offer['grants']['urn:ietf:params:oauth:grant-type:pre-authorized_code']['pre-authorized_code'])
+_, cred = siglib.request('POST', credential_endpoint, {
+    'format': 'vc+sd-jwt', 'vct': vct,
+    'proof': {'proof_type': 'jwt', 'jwt': holder.proof(issuer_id, tok.get('c_nonce', ''))}},
+    token=tok.get('access_token'))
+values = {}
+if isinstance(cred, dict) and 'credential' in cred:
+    issuer_part = cred['credential'].split('~')[0]
+    for disclosure in [p for p in cred['credential'].split('~') if p][1:]:
+        _, name, value = json.loads(siglib.b64url_decode(disclosure))
+        values[name] = value
+    check('photo not in the clear payload', face[40:80] not in issuer_part)
+check('photo issued as a selectively disclosed claim', values == with_face,
+      {k: (v[:40] + '...' if isinstance(v, str) and len(v) > 40 else v) for k, v in values.items()} or cred)
+
 print(f'\n{"All checks passed" if not failures else f"{len(failures)} check(s) failed"}')
 raise SystemExit(1 if failures else 0)
