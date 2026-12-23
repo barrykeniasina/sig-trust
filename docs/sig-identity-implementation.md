@@ -5,6 +5,7 @@
 | Phase | Status | Outcome |
 |---|---|---|
 | 1. Rename and lock-down | **Agreed, to build** | A wallet named **SIG Identity** that works only with SIG: it holds only the SIG staff credential and shares it only with SIG verifiers. |
+| Android download page | Proposed, not agreed | Staff install SIG Identity from a "Get SIG Identity" page on SIG TAMS, found by a QR code in My attendance. |
 | 2. Identity use | Proposed, not agreed | The credential can be trusted as staff identity: it can be revoked, it expires, and it carries an HR-confirmed photo. |
 
 The wallet is for **SIG staff only**, for two uses: clocking in and out, and showing who you are.
@@ -167,6 +168,66 @@ Items 1 and 2 are server changes: they reach the UAT server with the next SIG TA
 - Changes to the verifier, apart from text that names the wallet.
 - Intune distribution, a production signing key and the iPhone app.
 
+## Android download page (proposed, not agreed)
+
+Staff do not get SIG Identity from the Play Store. Until Intune is in place (decision 4), they need a simple, trusted way to install the APK themselves. This section proposes a **"Get SIG Identity"** page served by SIG TAMS.
+
+### Where it lives
+
+- **Address:** `https://<SIG TAMS host>/get`, for example `https://sigtams-uat.sig.gov.sb/get`. The address is short so it can be typed or printed on a poster.
+- **No sign-in needed** to open the page or download the APK. The APK holds no secrets, only the SIG issuer and verifier addresses. The server is on the SIG network, so the page cannot be reached from the internet.
+- **From the SIG TAMS server only:** the APK is served by the SIG TAMS gateway, never from a file share or a chat message. Staff learn one rule: *install SIG Identity only from the SIG TAMS address*.
+
+### What the page shows
+
+The page checks what device opened it:
+
+- **Android phone:**
+  - A large **Download SIG Identity** button with the version, the size and the date.
+  - Three short steps with pictures:
+    1. Allow your browser to install apps ("Install unknown apps"), once.
+    2. If Play Protect warns about an unknown app, choose **Install anyway**.
+    3. Open SIG Identity, set the app lock, then add your card from My attendance.
+  - The SHA-256 checksum, for IT staff.
+- **iPhone:** a note that there is no iPhone app yet. It shows how to clock in with the kiosk, the printed QR card or Windows sign-in (decision 10).
+- **Computer:** a QR code of the page address, to scan with the phone.
+
+### How staff find it
+
+- **My attendance:** the SIG Identity card section shows "Don't have SIG Identity? Scan to install", with the QR code of `/get`, next to the card offer QR.
+- **Kiosk:** a small "Get SIG Identity" QR on the idle screen. This needs a kiosk app update.
+- **Poster:** a printable A4 page with the QR code and the address, for notice boards and HR induction.
+
+### The APK
+
+- **Smaller download:** build for 64-bit Android phones only (`arm64-v8a`). The universal APK is about 190 MB; a 64-bit-only APK should be roughly a third of that (to be measured). Almost all phones sold since 2019 are 64-bit. Older 32-bit phones use the kiosk or printed QR card instead.
+- **Delivered with SIG TAMS updates:** the UAT server is offline, so the APK travels in the update package, as the other images do. An update carries the APK only when the wallet version changes; otherwise the one already on the server stays.
+- **Served correctly:** type `application/vnd.android.package-archive`, a fixed file name (`SIG-Identity.apk`), and a small `version.json` (version, size, date, checksum) that the page reads.
+- **Same signing key every release.** Android installs an update over the old app only when the key matches, and cards stay in the wallet. A different key means uninstalling, which loses the cards. A production key is needed before rollout beyond UAT.
+
+### Updates
+
+- **First release:** staff open `/get` again and install over the old version; their cards stay.
+- **Later (optional):** SIG Identity reads `version.json` on opening and shows "A new version of SIG Identity is available", linking to `/get`. This needs a wallet change.
+
+### Settings
+
+- An admin setting, **Offer SIG Identity download**, on by default in UAT. Turn it off once Intune installs the app; the page then says to get SIG Identity from Company Portal.
+
+### Checks before release
+
+- **Android:** an Android phone on the SIG network opens `/get` from the My attendance QR, downloads and installs SIG Identity, and adds the card.
+- **Upgrade:** installing a newer APK over the old one keeps the card.
+- **iPhone and computer:** an iPhone sees the iPhone note; a computer sees the QR code.
+- **Setting off:** the page shows the Company Portal message and the APK is not served.
+- **Offline update:** the update package installs the APK on an offline server, and the checksum on the page matches.
+
+### Open questions
+
+1. Should the page need sign-in? The proposal is no, so a phone can open it straight from a QR code.
+2. Is dropping 32-bit phones acceptable? The proposal is yes, with the kiosk and printed QR card as fallbacks.
+3. Is the in-app update notice wanted now or later?
+
 ## Phase 2: identity use (proposed, not agreed)
 
 1. **Revocation:**
@@ -193,3 +254,4 @@ Items 1 and 2 are server changes: they reach the UAT server with the next SIG TA
 | 8 | Officer's confirmed photo on the card, cropped to the face | Agreed (23 December 2026) |
 | 9 | The wallet accepts only the SIG Employee Credential | Agreed (23 December 2026) |
 | 10 | No iPhone app for now: iPhone users use the kiosk, printed QR card or Windows sign-in | Agreed (23 December 2026) |
+| 11 | "Get SIG Identity" Android download page at `/get` on SIG TAMS, 64-bit APK in the update package | Proposed |
