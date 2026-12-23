@@ -226,12 +226,21 @@ Test accounts (with `TEST_ACCOUNTS=yes`; the passwords are in `./uat.sh users`):
 
 **Tablet:** install `SIG-Kiosk-<version>.apk` and scan the QR code of the terminal.
 
-**Phones:** install the **UAT** wallet, `SIG-Trust-Wallet-<version>-uat.apk`. One wallet app works with one
+**Phones:** install the **UAT** wallet, `SIG-Identity-<version>-uat.apk`. One wallet app works with one
 server only, because the issuer name is built into the app. Build it for this server on the build computer:
 
 ```bash
 WALLET_ENV=uat SIG_ISSUER_URL=https://issuer-<domain> SIG_VERIFY_DID=did:web:verify-<domain>:v1:verify scripts/build-wallet-apk.sh
 ```
+
+The wallet is **SIG Identity** (from 0.22.1-sig.6; it was SIG Trust Wallet). It is for SIG staff only:
+
+- It accepts credentials only from this server's issuer, and shares only with this server's verifier.
+  To allow another SIG verifier, add its client ID to the build in `SIG_EXTRA_VERIFIERS` (comma-separated).
+- Bluetooth sharing, QR login, cloud backup and editable servers are removed.
+
+A phone that had SIG Trust Wallet installs SIG Identity as a new app and gets its credential issued again.
+The plan is in `docs/sig-identity-implementation.md`.
 
 ## 8. Firewall and the issuer portal
 
@@ -638,7 +647,7 @@ server.
 | SIG Digital Trust on the server | To do |
 | DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers. **For 1.1.20: `sigtams-uat.sig.gov.sb` to `192.168.4.87` on all 3 DNS servers** |
 | Certificate | To do: the `*.sig.gov.sb` certificate, with the approval of its owner |
-| Wallet app | To do: build it after the domain is final |
+| Wallet app | SIG Identity UAT wallet (`SIG-Identity-0.22.1-sig.6-uat.apk`): to be tested on a phone |
 
 ## 13. The UAT server
 

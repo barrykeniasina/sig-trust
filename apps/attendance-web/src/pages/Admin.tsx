@@ -533,7 +533,7 @@ function SharedFieldsSettings({ onError }: { onError: (m: string) => void }) {
     <section className="card">
       <h2>Fields shared at the kiosk</h2>
       <p>
-        When an officer scans the kiosk code, SIG Trust Wallet shares these fields from their Office Digital ID automatically, with no
+        When an officer scans the kiosk code, SIG Identity shares these fields from their Office Digital ID automatically, with no
         prompts, and the clock-in or clock-out is recorded. Nothing else on the card is shared. Employee ID is always required.
       </p>
       <form onSubmit={save}>

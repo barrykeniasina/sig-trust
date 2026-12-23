@@ -31,7 +31,7 @@ export default function CredentialOffer({ offer, onClose }: { offer: Offer; onCl
       ) : (
         <>
           <ol className="offer-steps">
-            <li>Open <strong>SIG Trust Wallet</strong> on the phone and tap <strong>+</strong> (add card), then scan this code.</li>
+            <li>Open <strong>SIG Identity</strong> on the phone and tap <strong>+</strong> (add card), then scan this code.</li>
             <li>
               When the wallet asks for the <strong>transaction code</strong>, enter the one-time code below (not the employee
               number). Each new offer has a new code.

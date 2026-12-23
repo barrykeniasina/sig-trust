@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the SIG Trust Wallet APK (Inji Wallet v0.22.1 + SIG branding) in Docker.
-# Output: dist/SIG-Trust-Wallet-<version>.apk, signed with a local development key in
+# Build the SIG Identity wallet APK (Inji Wallet v0.22.1 + SIG branding and lock-down) in Docker.
+# Output: dist/SIG-Identity-<version>[-<env>].apk, signed with a local development key in
 # .local/wallet-signing/ (keep it: Android only installs updates signed by the same key).
 #
 # For another environment (a separate app, next to the development one):
@@ -58,9 +58,9 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
     export RELEASE_KEYSTORE_ALIAS=sigtrustwallet RELEASE_KEYSTORE_PASSWORD=\$(cat /run/sign-password)
     cd android && ./gradlew --no-daemon --max-workers=$workers -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.compiler.execution.strategy=in-process :app:assembleSigRelease -PreactNativeArchitectures=$archs"
 
-apk="$(find "$work/android/app/build/outputs/apk/sig/release" -name 'SIG-Trust-Wallet_universal.apk' | head -1)"
+apk="$(find "$work/android/app/build/outputs/apk/sig/release" -name 'SIG-Identity_universal.apk' | head -1)"
 [[ -n "$apk" ]] || { echo "universal APK not found" >&2; exit 1; }
 version="$(python3 -c "import re;print(re.search(r'VERSION = .(.+?).$', open('scripts/wallet/apply-sig-branding.py').read(), re.M).group(1))")"
-out="SIG-Trust-Wallet-$version${WALLET_ENV:+-$WALLET_ENV}.apk"
+out="SIG-Identity-$version${WALLET_ENV:+-$WALLET_ENV}.apk"
 cp "$apk" "dist/$out"
 sha256sum "dist/$out" | tee "dist/$out.sha256"

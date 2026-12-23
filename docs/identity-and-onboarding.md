@@ -1,6 +1,6 @@
 # Identity and onboarding: who can clock in
 
-Officers clock in with a SIG Employee Credential in SIG Trust Wallet. The kiosk accepts
+Officers clock in with a SIG Employee Credential in SIG Identity. The kiosk accepts
 the credential only if the employee number in it belongs to an **active** employee in
 the attendance database. Employees come from three sources; each also gives the officer
 a portal account (to see their attendance and get their credential).
@@ -152,7 +152,7 @@ The one-time code is shown, never stored or logged; a wrong code uses up the off
 
 ## Clocking in: one-tap sharing
 
-The officer taps IN or OUT on the kiosk and scans its code with SIG Trust Wallet
+The officer taps IN or OUT on the kiosk and scans its code with SIG Identity
 (0.22.1-sig.5 or later). The wallet shares straight away: no verifier-trust prompt, no
 card list, no field ticks, no confirmation. The kiosk records the event as soon as the
 presentation verifies.

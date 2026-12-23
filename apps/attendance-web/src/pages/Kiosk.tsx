@@ -5,7 +5,7 @@ import { api, ApiError } from '../api';
 import { LOGO_URL } from '../branding';
 
 // Registered office kiosk (plan sections 6 and 10). The officer chooses IN or OUT,
-// scans the short-lived QR with SIG Trust Wallet and consents in the wallet. The
+// scans the short-lived QR with SIG Identity and consents in the wallet. The
 // kiosk shows a minimal confirmation, then clears it.
 
 const TOKEN_KEY = 'sig-attendance-terminal-token';
@@ -157,7 +157,7 @@ export default function Kiosk() {
         {screen.kind === 'idle' && (
           <>
             <h1>Clock in or out</h1>
-            <p className="kiosk-lead">Choose IN or OUT, then scan the code with SIG Trust Wallet.</p>
+            <p className="kiosk-lead">Choose IN or OUT, then scan the code with SIG Identity.</p>
             <div className="kiosk-actions">
               <button className="kiosk-in" onClick={() => start('IN')}>
                 IN
@@ -177,7 +177,7 @@ export default function Kiosk() {
             <h1>
               Clock <span className={screen.action === 'IN' ? 'text-in' : 'text-out'}>{screen.action}</span>
             </h1>
-            <p className="kiosk-lead">Open SIG Trust Wallet and scan this code. Your attendance is recorded automatically.</p>
+            <p className="kiosk-lead">Open SIG Identity and scan this code. Your attendance is recorded automatically.</p>
             <img className="kiosk-qr" src={screen.qr} alt="Presentation request QR code" />
             <Countdown seconds={Math.max(0, Math.ceil((screen.expiresAt - now) / 1000))} />
             <button className="secondary" onClick={reset}>

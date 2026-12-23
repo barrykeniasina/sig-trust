@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Apply SIG Trust Wallet branding to a *copy* of Inji Wallet v0.22.1.
+"""Turn a *copy* of Inji Wallet v0.22.1 into SIG Identity, the wallet for SIG staff.
 
 Usage: apply-sig-branding.py <wallet-copy-dir> <branding-dir>
 Never run against upstream/inji-wallet (the pinned checkout stays unmodified).
-Changes: Android flavor `sig` (app name "SIG Trust Wallet", own application ID),
+Plan: docs/sig-identity-implementation.md.
+Changes: Android flavor `sig` (app name "SIG Identity", own application ID),
 launcher icons, splash, in-app logos, orange/purple palette -> SIG blue/green,
-and "Inji" in English UI text. Upstream licence and notice files are kept.
+and "Inji" in English UI text. Upstream licence and notice files are kept, and About
+still credits Inji Wallet and MOSIP.
+Lock-down (strictly SIG): credentials only from the SIG issuer, sharing only with SIG
+verifiers, no Bluetooth sharing or receiving, no QR login, no cloud backup, no editable
+servers, no telemetry. Each lock is in the app's code, not only in the settings server.
 Backend: the wallet settings server (MIMOTO_HOST, normally MOSIP's QA servers) is the
 SIG issuer host, which serves /v1/mimoto/{allProperties,issuers,verifiers} itself
 (deploy/wallet-config/). The "Add card" screen always offers "Scan QR code", because SIG
@@ -21,9 +26,12 @@ from pathlib import Path
 
 # WALLET_ENV=uat builds a separate app that can be installed next to the development one.
 WALLET_ENV = os.environ.get('WALLET_ENV', 'dev')
-APP_NAME = 'SIG Trust Wallet' + ('' if WALLET_ENV == 'dev' else f' {WALLET_ENV.upper()}')
-APP_ID = f'sb.gov.sig.trustwallet.{WALLET_ENV}'
-VERSION = '0.22.1-sig.5'
+BRAND = 'SIG Identity'  # in the app's text
+APP_NAME = BRAND + ('' if WALLET_ENV == 'dev' else f' {WALLET_ENV.upper()}')  # under the icon
+APP_ID = f'sb.gov.sig.identity.{WALLET_ENV}'
+VERSION = '0.22.1-sig.6'
+VERSION_CODE = 6
+TAGLINE = 'For Solomon Islands Government staff'
 PALETTE = {  # upstream colour -> SIG colour (case-insensitive)
     'FF5300': '005CB9', 'FB5103': '005CB9', 'EE8123': '005CB9',
     '5B03AD': '188434', '951F6F': '0B2A5E',
@@ -44,6 +52,13 @@ def embedded_svg(png: Path, width, height, box=None):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
             f'width="{width}" height="{height}" viewBox="0 0 {width} {height}">'
             f'<image x="{x}" y="{y}" width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/></svg>\n')
+
+
+def png_size(path: Path):
+    data = path.read_bytes()[:24]
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise SystemExit(f'{path}: not a PNG')
+    return int.from_bytes(data[16:20], 'big'), int.from_bytes(data[20:24], 'big')
 
 
 def settings_host():
@@ -70,7 +85,21 @@ def sig_auto_share_verifiers():
     raise SystemExit('SIG_VERIFY_DID missing from .env: the wallet would not know the kiosk verifier')
 
 
-SIG_AUTO_SHARE_TS = """// SIG Trust Wallet: one-tap attendance sharing (added by apply-sig-branding.py).
+def sig_verifiers():
+    """All SIG verifiers the wallet may share with: the attendance verifier, plus any in
+    SIG_EXTRA_VERIFIERS (comma-separated client IDs, e.g. a staff identity check)."""
+    extra = [v.strip() for v in os.environ.get('SIG_EXTRA_VERIFIERS', '').split(',') if v.strip()]
+    return list(dict.fromkeys(sig_auto_share_verifiers() + extra))
+
+
+def issuer_origin(url):
+    m = re.match(r'^https://([A-Za-z0-9.-]+)(?::443)?(?:[/?#]|$)', url.strip())
+    if not m:
+        raise SystemExit(f'SIG_ISSUER_URL must be an https address on the default port: {url!r}')
+    return 'https://' + m.group(1).lower()
+
+
+SIG_AUTO_SHARE_TS = """// SIG Identity: one-tap attendance sharing (added by apply-sig-branding.py).
 // Only requests from the SIG attendance verifier are shared automatically; every other
 // verifier goes through the normal consent screens.
 import {VCMetadata} from './VCMetadata';
@@ -123,6 +152,239 @@ export function sigAutoShareSelection(context: any): {
   };
 }
 """
+
+
+SIG_LOCK_TS = """// SIG Identity lock-down (added by apply-sig-branding.py): strictly SIG.
+// Credentials only from the SIG issuer; sharing only with SIG verifiers. Set at build time,
+// so a different or tampered settings server cannot widen it.
+const SIG_ISSUER_ORIGIN: string = __ISSUER_ORIGIN__;
+const SIG_VERIFIERS: string[] = __VERIFIERS__;
+
+export const SIG_ISSUER_NOT_ALLOWED = 'SIG_ISSUER_NOT_ALLOWED';
+export const SIG_VERIFIER_NOT_ALLOWED = 'SIG_VERIFIER_NOT_ALLOWED';
+
+// "https://host" (lower case) for an https URL on the default port, otherwise ''.
+// No user info ("https://sig@other"), no other port, no other scheme.
+export function sigOriginOf(url?: string): string {
+  const m = /^https:\\/\\/([A-Za-z0-9.-]+)(?::443)?(?=[\\/?#]|$)/.exec(
+    String(url ?? '').trim(),
+  );
+  return m ? 'https://' + m[1].toLowerCase() : '';
+}
+
+export function isSigIssuer(url?: string): boolean {
+  const origin = sigOriginOf(url);
+  return origin !== '' && origin === SIG_ISSUER_ORIGIN;
+}
+
+export function assertSigIssuer(url?: string): void {
+  if (!isSigIssuer(url)) throw new Error(SIG_ISSUER_NOT_ALLOWED);
+}
+
+function queryParams(link: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const q = String(link ?? '').indexOf('?');
+  const query = q >= 0 ? String(link).slice(q + 1) : String(link ?? '');
+  query.split('#')[0].split('&').forEach(pair => {
+    const i = pair.indexOf('=');
+    if (i <= 0) return;
+    try {
+      out[decodeURIComponent(pair.slice(0, i))] = decodeURIComponent(
+        pair.slice(i + 1).replace(/\\+/g, ' '),
+      );
+    } catch {
+      // malformed: left out, so the checks below refuse it
+    }
+  });
+  return out;
+}
+
+// A credential offer QR: openid-credential-offer://?credential_offer_uri=<url> or
+// ?credential_offer=<json>. Checked before the wallet contacts anyone.
+export function assertSigCredentialOffer(qr: string): void {
+  const params = queryParams(qr);
+  if (params.credential_offer_uri) {
+    assertSigIssuer(params.credential_offer_uri);
+    return;
+  }
+  if (params.credential_offer) {
+    let offer: any = null;
+    try {
+      offer = JSON.parse(params.credential_offer);
+    } catch {
+      offer = null;
+    }
+    assertSigIssuer(offer?.credential_issuer);
+    return;
+  }
+  throw new Error(SIG_ISSUER_NOT_ALLOWED);
+}
+
+function bareVerifierId(clientId?: string): string {
+  return String(clientId ?? '')
+    .trim()
+    .replace(/^decentralized_identifier:/, '');
+}
+
+export function isSigVerifier(clientId?: string): boolean {
+  const id = bareVerifierId(clientId);
+  return id !== '' && SIG_VERIFIERS.includes(id);
+}
+
+function verifierRefused(): Error {
+  const error: any = new Error(SIG_VERIFIER_NOT_ALLOWED);
+  error.code = SIG_VERIFIER_NOT_ALLOWED;
+  error.userInfo = SIG_VERIFIER_NOT_ALLOWED;
+  return error;
+}
+
+// An OpenID4VP request (openid4vp://authorize?client_id=...): checked before the wallet
+// fetches the request, and again on the verifier ID the request was verified against.
+export function assertSigVerifierRequest(link: string): void {
+  if (!isSigVerifier(queryParams(link).client_id)) throw verifierRefused();
+}
+
+export function assertSigVerifier(clientId?: string): void {
+  if (!isSigVerifier(clientId)) throw verifierRefused();
+}
+"""
+
+
+def lock_down(root: Path, host: str):
+    """Strictly SIG (docs/sig-identity-implementation.md, phase 1 section 1.2)."""
+    verifiers = sig_verifiers()
+    (root / 'shared/sigLock.ts').write_text(SIG_LOCK_TS
+                                            .replace('__ISSUER_ORIGIN__', json.dumps(issuer_origin(host)))
+                                            .replace('__VERIFIERS__', json.dumps(verifiers)))
+
+    # 1. SIG issuer only. (a) The offer QR, before anything is fetched. (b) The issuer the
+    # offer names, when the wallet asks whether to trust it: anyone else is refused
+    # (consent "no"), even if trusted earlier. (c) No proof is signed for anyone else.
+    # (d) The issuer list only keeps SIG issuers.
+    service = root / 'machines/Issuers/IssuersService.ts'
+    replace_once(service, "import {NativeModules} from 'react-native';\n",
+                 "import {NativeModules} from 'react-native';\n"
+                 "import {assertSigCredentialOffer, assertSigIssuer, isSigIssuer} from '../../shared/sigLock';\n")
+    replace_once(service,
+                 "      const trustedIssuersList = await CACHED_API.fetchIssuers();\n"
+                 "      return trustedIssuersList;",
+                 "      const trustedIssuersList = await CACHED_API.fetchIssuers();\n"
+                 "      return (trustedIssuersList ?? []).filter((issuer: any) =>\n"
+                 "        isSigIssuer(issuer?.credential_issuer_host),\n"
+                 "      );")
+    replace_once(service,
+                 "    downloadCredentialFromOffer: (context: any) => async (sendBack: any) => {\n",
+                 "    downloadCredentialFromOffer: (context: any) => async (sendBack: any) => {\n"
+                 "      assertSigCredentialOffer(context.qrData);\n")
+    replace_once(service,
+                 "        const issuerDisplayObject = issuerDisplay as displayType[];\n",
+                 "        if (!isSigIssuer(credentialIssuer)) {\n"
+                 "          await VciClient.getInstance().sendIssuerConsent(false);\n"
+                 "          return;\n"
+                 "        }\n"
+                 "        const issuerDisplayObject = issuerDisplay as displayType[];\n")
+    replace_once(service, "    constructProof: async (context: any) => {\n",
+                 "    constructProof: async (context: any) => {\n"
+                 "      assertSigIssuer(context.credentialOfferCredentialIssuer);\n")
+    replace_once(service, "    constructAndSendProofForTrustedIssuers: async (context: any) => {\n",
+                 "    constructAndSendProofForTrustedIssuers: async (context: any) => {\n"
+                 "      assertSigIssuer(context.selectedIssuer?.credential_issuer_host);\n")
+    replace_once(root / 'machines/Issuers/IssuersActions.ts',
+                 "        if (error.includes(NO_INTERNET)) {",
+                 "        if (String(error).includes('SIG_ISSUER_NOT_ALLOWED')) {\n"
+                 "          return 'sigIssuerNotAllowed';\n"
+                 "        }\n"
+                 "        if (error.includes(NO_INTERNET)) {")
+    screen = root / 'screens/Issuers/IssuersScreen.tsx'
+    replace_once(screen, "  const getImage = () => {\n    if (isGenericError()) {",
+                 "  const getImage = () => {\n"
+                 "    if (controller.errorMessageType === 'sigIssuerNotAllowed') {\n"
+                 "      return SvgImage.ErrorOccurred();\n"
+                 "    }\n"
+                 "    if (isGenericError()) {")
+    replace_once(screen,
+                 "          controller.errorMessageType != ErrorMessage.TECHNICAL_DIFFICULTIES &&\n",
+                 "          controller.errorMessageType != ErrorMessage.TECHNICAL_DIFFICULTIES &&\n"
+                 "          controller.errorMessageType != 'sigIssuerNotAllowed' &&\n")
+
+    # 2. SIG verifiers only: refused before the request is fetched, and again on the
+    # verified verifier ID. Covers scanned QR codes, deep links and presentation during
+    # issuance (all go through getAuthenticationResponse).
+    ovp = root / 'machines/openID4VP/openID4VPServices.ts'
+    replace_once(ovp,
+                 "    getAuthenticationResponse: (context: any) => async () => {\n"
+                 "      return await OpenID4VP.authenticateVerifier(\n"
+                 "        context.urlEncodedAuthorizationRequest,\n"
+                 "        context.trustedVerifiers,\n"
+                 "      );\n"
+                 "    },",
+                 "    getAuthenticationResponse: (context: any) => async () => {\n"
+                 "      assertSigVerifierRequest(context.urlEncodedAuthorizationRequest);\n"
+                 "      const response: any = await OpenID4VP.authenticateVerifier(\n"
+                 "        context.urlEncodedAuthorizationRequest,\n"
+                 "        context.trustedVerifiers,\n"
+                 "      );\n"
+                 "      assertSigVerifier(response?.client_id);\n"
+                 "      return response;\n"
+                 "    },")
+    replace_once(ovp, "import {NativeModules} from 'react-native';\n",
+                 "import {NativeModules} from 'react-native';\n"
+                 "import {assertSigVerifier, assertSigVerifierRequest} from '../../shared/sigLock';\n")
+    replace_once(root / 'shared/hooks/useOvpErrorModal.ts',
+                 "    } else if (\n      error.includes('Verifier authentication was unsuccessful') ||",
+                 "    } else if (error.includes('SIG_VERIFIER_NOT_ALLOWED')) {\n"
+                 "      setErrorModal({\n"
+                 "        show: true,\n"
+                 "        title: t('errors.sigVerifierNotAllowed.title'),\n"
+                 "        message: t('errors.sigVerifierNotAllowed.message'),\n"
+                 "        additionalMessage,\n"
+                 "        showRetryButton: false,\n"
+                 "      });\n"
+                 "      generateAndStoreLogMessage('VERIFIER_AUTHENTICATION_FAILED');\n"
+                 "    } else if (\n      error.includes('Verifier authentication was unsuccessful') ||")
+
+    # 3. No Bluetooth sharing and no QR login: such QR codes are invalid, and the Share tab
+    # goes straight to the QR scanner without asking for Bluetooth or nearby-device access.
+    guards = root / 'machines/bleShare/scan/scanGuards.ts'
+    replace_once(guards, "    isOpenIdQr: (_context, event) => event.params.startsWith('OPENID4VP://'),",
+                 "    isOpenIdQr: (_context, event) => false, // SIG Identity: no Bluetooth sharing")
+    replace_once(guards, "    isQrLogin: (context, event) => {\n",
+                 "    isQrLogin: (context, event) => {\n      return false; // SIG Identity: no QR login\n")
+    replace_once(root / 'machines/bleShare/scan/scanMachine.ts',
+                 "            START_PERMISSION_CHECK: [\n"
+                 "              {\n"
+                 "                cond: 'isFlowTypeDeepLink',\n"
+                 "                target: '#scan.checkFaceAuthConsent',\n"
+                 "              },",
+                 "            START_PERMISSION_CHECK: [\n"
+                 "              {\n"
+                 "                // SIG Identity: online sharing only, no Bluetooth permissions needed.\n"
+                 "                target: '#scan.checkFaceAuthConsent',\n"
+                 "              },")
+    settings = root / 'screens/Settings/SettingScreen.tsx'
+    # The "Receive card" (Bluetooth) section: hidden on every platform.
+    replace_once(settings, "          style={{display: Platform.OS !== 'ios' ? 'flex' : 'none'}}",
+                 "          style={{display: 'none'}}")
+
+    # 4. No cloud backup or restore: the setting and the banner are removed, so no Google
+    # Drive or iCloud account can be linked.
+    replace_once(settings, '          <DataBackupAndRestore />\n', '')
+    replace_once(root / 'components/BannerNotificationContainer.tsx',
+                 '      <BackupAndRestoreBannerNotification />\n', '')
+
+    # 5. No editable servers, and no telemetry (upstream has the calls commented out; the
+    # build stops if a later upstream turns them on).
+    env_file = root / '.env'
+    env_text = env_file.read_text()
+    for key, value in (('CREDENTIAL_REGISTRY_EDIT', 'false'), ('OBSRV_HOST', host)):
+        env_text, n = re.subn(rf'^{key}\s*=.*$', f'{key}={value}', env_text, flags=re.M)
+        if n != 1:
+            raise SystemExit(f'{env_file}: {key} not found')
+    env_file.write_text(env_text)
+    telemetry = (root / 'shared/telemetry/TelemetryUtils.js').read_text()
+    if re.search(r'^\s*telemetry\.\w+\(', telemetry, re.M):
+        raise SystemExit('Inji telemetry is switched on upstream: switch it off for SIG Identity')
+    return verifiers
 
 
 def main(root: Path, brand: Path):
@@ -219,19 +481,21 @@ def main(root: Path, brand: Path):
                  '      {controller.issuers.length > 0 && (\n        <Column style={Theme.IssuersScreenStyles.issuerListOuterContainer}>',
                  '      {(\n        <Column style={Theme.IssuersScreenStyles.issuerListOuterContainer}>')
 
+    lock_down(root, host)
+
     # Android flavor, app name and output file name
     gradle = root / 'android/app/build.gradle'
     replace_once(gradle, '    productFlavors {\n', f'''    productFlavors {{
         sig {{
             applicationId "{APP_ID}"
-            versionCode 5
+            versionCode {VERSION_CODE}
             versionName "{VERSION}"
             dimension "inji"
             resValue "string", "app_name", "{APP_NAME}"
         }}
 ''')
     replace_once(gradle, 'outputFileName = "Inji_${architecture}.apk"',
-                 'outputFileName = "SIG-Trust-Wallet_${architecture}.apk"')
+                 'outputFileName = "SIG-Identity_${architecture}.apk"')
     app_json = root / 'app.json'
     data = json.loads(app_json.read_text())
     data['displayName'] = APP_NAME
@@ -253,9 +517,30 @@ def main(root: Path, brand: Path):
         target = root / 'assets/images/png' / splash
         if target.exists():
             shutil.copyfile(brand / 'splash.png', target)
-    (root / 'assets/InjiHomeLogo.svg').write_text(embedded_svg(brand / 'home-logo.png', 1243, 628))
+    # The SIG Identity logo is square: the header, welcome and intro logos use its own size
+    # (it scales to fit each box), and the home header shows it as a 48 dp square.
+    home_w, home_h = png_size(brand / 'home-logo.png')
+    (root / 'assets/InjiHomeLogo.svg').write_text(embedded_svg(brand / 'home-logo.png', home_w, home_h))
     (root / 'assets/InjiLogo.svg').write_text(embedded_svg(brand / 'small-logo.png', 64, 55, (4.5, 0, 55, 55)))
-    (root / 'assets/Inji_Home_Logo.svg').write_text(embedded_svg(brand / 'home-logo.png', 105.65, 40.549))
+    (root / 'assets/Inji_Home_Logo.svg').write_text(embedded_svg(brand / 'home-logo.png', home_w, home_h))
+    theme = root / 'components/ui/themes/DefaultTheme.ts'
+    replace_once(theme, '''    injiLogo: {
+      width: 191.58,
+      height: 84,
+    },
+    injiHomeLogo: {
+      marginLeft: -30,
+      marginTop: -12,
+      marginBottom: isAndroid() ? -30 : 0,
+    },''', '''    injiLogo: {
+      width: 48,
+      height: 48,
+    },
+    injiHomeLogo: {
+      marginLeft: 4,
+      marginTop: 0,
+      marginBottom: 0,
+    },''')
     (root / 'assets/Inji_Logo.svg').write_text(embedded_svg(brand / 'small-logo.png', 42, 42))
     shutil.copyfile(brand / 'icon-1024.png', root / 'android/app/src/main/ic_launcher-playstore.png')
 
@@ -279,11 +564,32 @@ def main(root: Path, brand: Path):
         if isinstance(value, list):
             return [rename(v) for v in value]
         if isinstance(value, str):
-            return re.sub(r'\bInji\b', APP_NAME, value.replace('Inji Wallet', APP_NAME))
+            return re.sub(r'\bInji\b', BRAND, value.replace('Inji Wallet', BRAND))
         return value
     locale = root / 'locales/en.json'
     locale.write_text(json.dumps(rename(json.loads(locale.read_text())), indent=2, ensure_ascii=False) + '\n')
-    print(f'Branded {root}: flavor sig ({APP_ID}) {VERSION}, settings server {host}, {changed} files recoloured')
+    texts = json.loads(locale.read_text())
+    about = texts['AboutInji']
+    about['aboutDetails'] = (f'{BRAND} holds your Solomon Islands Government staff credential on this phone. '
+                             'Use it to clock in and out at SIG kiosks and to show who you are to SIG services. '
+                             'It only accepts credentials from the Solomon Islands Government and only shares them '
+                             f'with SIG services. {TAGLINE}.')
+    about['poweredBy'] = 'Built on Inji Wallet, a MOSIP product'
+    texts['IssuersScreen']['errors']['sigIssuerNotAllowed'] = {
+        'title': 'Not a SIG credential',
+        'message': f'{BRAND} only accepts credentials from the Solomon Islands Government. '
+                   'Ask HR for a new SIG credential QR code.',
+    }
+    refused = {
+        'title': 'Not a SIG service',
+        'message': f'{BRAND} only shares your credential with Solomon Islands Government services. '
+                   'Nothing was shared.',
+    }
+    for ns in ('SendVPScreen', 'ScanScreen'):
+        texts[ns].setdefault('errors', {})['sigVerifierNotAllowed'] = refused
+    locale.write_text(json.dumps(texts, indent=2, ensure_ascii=False) + '\n')
+    print(f'Branded {root}: flavor sig ({APP_ID}) {VERSION}, settings server {host}, {changed} files recoloured, '
+          f'locked to issuer {issuer_origin(host)} and verifiers {sig_verifiers()}')
 
 
 if __name__ == '__main__':

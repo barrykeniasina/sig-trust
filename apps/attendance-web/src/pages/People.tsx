@@ -367,7 +367,7 @@ export default function People() {
         <h2>Employees</h2>
         <p className="hint">
           From the HR registry file, Entra ID and approved self-registrations. Issue a credential while the officer is present: they
-          scan the QR code with SIG Trust Wallet and enter the one-time code.
+          scan the QR code with SIG Identity and enter the one-time code.
         </p>
         <input className="filter" placeholder="Filter by name, number, department or email" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <table>

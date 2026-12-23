@@ -2,7 +2,7 @@
 //
 // Officers tap IN or OUT, then either show their printed QR card to the camera (works
 // offline: the card is checked on the tablet, a photo is taken, the clock-in is queued in
-// SQLite and sent when the network is back) or use SIG Trust Wallet (online only).
+// SQLite and sent when the network is back) or use SIG Identity (online only).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -293,7 +293,7 @@ function ScanCard({ action, online, onCard, onRefused, onWallet, onCancel }: {
       )}
       <Text style={styles.hint}>Hold the card about 20 cm from the camera.</Text>
       <View style={styles.row}>
-        {online && <Button label="Use SIG Trust Wallet instead" kind="secondary" onPress={onWallet} />}
+        {online && <Button label="Use SIG Identity instead" kind="secondary" onPress={onWallet} />}
         <Button label="Cancel" kind="secondary" onPress={onCancel} />
       </View>
     </View>
@@ -433,7 +433,7 @@ function Refused({ message, onClose }: { message: string; onClose: () => void })
   );
 }
 
-/** Clock-in with SIG Trust Wallet: the same verifier session as the web kiosk (online only). */
+/** Clock-in with SIG Identity: the same verifier session as the web kiosk (online only). */
 function Wallet({ settings, action, onClose }: { settings: Settings; action: Action; onClose: () => void }) {
   const [session, setSession] = useState<{ id: string; qr: string } | null>(null);
   const [state, setState] = useState<any>(null);
@@ -492,7 +492,7 @@ function Wallet({ settings, action, onClose }: { settings: Settings; action: Act
   }
   return (
     <View style={styles.center}>
-      <Text style={styles.title}>Clock {action}: scan with SIG Trust Wallet</Text>
+      <Text style={styles.title}>Clock {action}: scan with SIG Identity</Text>
       {session ? (
         <View style={styles.qrBox}>
           <QRCode value={session.qr} size={Math.min(width, height) * 0.5} quietZone={12} />

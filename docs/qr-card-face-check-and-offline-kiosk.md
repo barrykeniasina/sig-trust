@@ -4,7 +4,7 @@ Status: agreed 2026-12-10. Stages 1 to 3 are built; face matching (from stage 5)
 
 ## Goal
 
-Officers without a phone, or without SIG Trust Wallet, can clock in with a **printed QR
+Officers without a phone, or without SIG Identity, can clock in with a **printed QR
 card**. Because anyone holding the card (or a copy of it) could show it, a card clock-in
 also takes a **photo** of the person, which the kiosk compares with their approved photo.
 The kiosk becomes an **Android tablet app** (React Native, SQLite) that keeps working
@@ -77,7 +77,7 @@ with `scripts/build-kiosk-apk.sh`, output `dist/SIG-Kiosk-<version>.apk`):
   The tablet checks the card itself (signature, dates, refused list), takes a photo after a
   3-second countdown, writes the clock-in to SQLite and shows "Clocked IN". It is sent at
   once when online, otherwise as soon as the network is back (every 15 seconds).
-  **Use SIG Trust Wallet instead** shows the wallet QR as on the web kiosk (online only).
+  **Use SIG Identity instead** shows the wallet QR as on the web kiosk (online only).
 - **Hidden settings**: hold the title for 3 seconds: connection, last contact, clock
   difference, clock-ins waiting, card keys, Sync now, Unregister.
 - Photos leave the tablet once the server has them; sent records are kept a week.

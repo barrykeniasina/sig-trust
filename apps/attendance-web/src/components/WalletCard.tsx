@@ -3,7 +3,7 @@ import { api, describeError } from '../api';
 import CredentialOffer, { type Offer } from './CredentialOffer';
 import Notice from './Notice';
 
-/** Officer self-service: put the SIG Employee Credential into SIG Trust Wallet. */
+/** Officer self-service: put the SIG Employee Credential into SIG Identity. */
 export default function WalletCard() {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [error, setError] = useState('');
@@ -25,7 +25,7 @@ export default function WalletCard() {
     <section className="card">
       <h2>Clock in with your phone</h2>
       <p>
-        Add your SIG Employee Credential to <strong>SIG Trust Wallet</strong>, then scan the code on the attendance kiosk to clock in
+        Add your SIG Employee Credential to <strong>SIG Identity</strong>, then scan the code on the attendance kiosk to clock in
         and out. Open this page on a computer so you can scan the code with your phone.
       </p>
       <Notice kind="error">{error}</Notice>

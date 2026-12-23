@@ -99,7 +99,7 @@ All changes are made in `scripts/wallet/apply-sig-branding.py` and the build scr
 | APK file | `SIG-Trust-Wallet-<version>-<env>.apk` | `SIG-Identity-<version>-<env>.apk` |
 | Version | 0.22.1-sig.5 | 0.22.1-sig.6 |
 | Text shown in the app | "Inji" / "SIG Trust Wallet" | "SIG Identity". The splash and About screens add "For Solomon Islands Government staff" |
-| Logo, icon, colours | SIG Trust | Kept unless new artwork is supplied. A "SIG Identity" wordmark can be swapped in through `deploy/branding/wallet/` |
+| Logo, icon, splash | SIG Trust | The SIG Identity logo (`branding/sig-identity.png`). `scripts/wallet/make-wallet-icons.py` makes the launcher icons (standard, round and adaptive), store icon, splash and in-app logos in `deploy/branding/wallet/`. The home header shows the logo as a 48 dp square |
 
 **References elsewhere** to "SIG Trust Wallet" are updated to "SIG Identity". These include the SIG TAMS *Administration* page text, the UAT guide, the officer guide and `docs/identity-and-onboarding.md`. The signing key alias and file locations stay the same, so the development key can still sign the new app.
 

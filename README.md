@@ -62,7 +62,7 @@ so the real ministries hold only real staff. The kiosk asks once for a terminal 
 use `ATTENDANCE_DEV_TERMINAL_TOKEN`, or register a terminal under Administration.
 
 Clock-in: the officer taps IN or OUT, scans the 60-second QR (`openid4vp://`, signed
-request from Inji Verify) with SIG Trust Wallet and consents. The API retrieves the
+request from Inji Verify) with SIG Identity and consents. The API retrieves the
 result from Inji Verify on the internal network, then **re-verifies the presentation
 itself**: issuer key pinned to the issuer DID, holder key binding, session nonce,
 audience, expiry, disclosures, then current employment in the registry. It consumes
@@ -214,7 +214,7 @@ used. The registry contains two clearly synthetic records (one active, one
 inactive). The offer and credential-configuration APIs are unauthenticated
 upstream and must stay on loopback.
 
-SIG Trust Wallet (Inji Wallet v0.22.1, React Native, SIG branding) is built by
+SIG Identity (Inji Wallet v0.22.1, React Native, SIG branding) is built by
 `scripts/build-wallet-apk.sh` into `dist/` (Android, development-signed). It does not use
 MOSIP's servers: its settings server (`MIMOTO_HOST`) is `https://trust-issuer.support-si.quest`,
 where the gateway serves the three settings files the wallet needs from

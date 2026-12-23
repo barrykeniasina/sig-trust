@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Which credential fields the kiosk asks the wallet to share at clock-in/out.
  *
- * The SIG Trust Wallet shares exactly these fields automatically (no field picker), so
+ * SIG Identity shares exactly these fields automatically (no field picker), so
  * this list is the whole disclosure. Employee ID is always included: attendance is
  * recorded against it. Only claims every SIG employee credential carries are offered,
  * because the wallet treats every requested field as required.

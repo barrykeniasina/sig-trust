@@ -139,7 +139,7 @@ WALLET_ENV=uat SIG_ISSUER_URL=https://issuer-uat.sig.gov.sb \
   SIG_VERIFY_DID=did:web:verify-uat.sig.gov.sb:v1:verify scripts/build-wallet-apk.sh
 ```
 
-Result: `dist/SIG-Trust-Wallet-<version>-uat.apk`. Install it on the phones (USB or a shared folder; allow
+Result: `dist/SIG-Identity-<version>-uat.apk`. Install it on the phones (USB or a shared folder; allow
 "Install unknown apps"). Phones must be on the office Wi-Fi with the MoF DNS.
 Keep `.local/wallet-signing/` and `.local/kiosk-signing/`: Android installs updates only with the same key.
 

@@ -56,7 +56,7 @@ for port, host in ((9080, 'trust-issuer.support-si.quest'), (9081, 'trust-verify
             raise SystemExit(f'FAIL {host} origin :{port}{path} returned {status}')
         print(f'PASS {status} origin {host}{path} refused', flush=True)
 
-# SIG Trust Wallet settings ("Mimoto" subset) on the issuer origin only.
+# SIG Identity settings ("Mimoto" subset) on the issuer origin only.
 for path, allowed in (('/v1/mimoto/allProperties', True), ('/v1/mimoto/issuers', True),
                       ('/v1/mimoto/verifiers', True), ('/v1/mimoto/credentialshare/download', False)):
     status, raw = siglib.request_origin(9080, 'trust-issuer.support-si.quest', path)

@@ -113,7 +113,7 @@ Development MVP built and verified on 9 December 2026 (`scripts/test-attendance.
 - [x] Officer, supervisor (department), HR, admin and auditor roles; corrections with
   separate approval and void/add records; manual entries; leave and duty; reports and
   CSV export; terminals, sites and accounts; redacted audit trail.
-- [ ] Real-device test with SIG Trust Wallet (Inji Wallet SD-JWT presentation).
+- [ ] Real-device test with SIG Identity (Inji Wallet SD-JWT presentation).
 - [x] Organisation structure and work schedules (11 December 2026,
   `scripts/test-org-schedules.py`, 46 checks): units in a tree (ministry > division >
   unit) with a province and a default schedule; each person's unit, position, supervisor

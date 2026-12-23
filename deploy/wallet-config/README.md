@@ -1,6 +1,6 @@
-# SIG Trust Wallet settings ("Mimoto" subset)
+# SIG Identity settings ("Mimoto" subset)
 
-Inji Wallet reads its settings from a Mimoto server (`MIMOTO_HOST`). SIG Trust Wallet uses
+Inji Wallet reads its settings from a Mimoto server (`MIMOTO_HOST`). SIG Identity uses
 `https://trust-issuer.support-si.quest`, where the gateway serves these files read-only:
 
 | Wallet call | File |

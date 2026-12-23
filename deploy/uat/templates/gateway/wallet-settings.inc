@@ -1,4 +1,4 @@
-# SIG Trust Wallet settings.
+# SIG Identity settings.
 location ~ ^/v1/mimoto/(allProperties|issuers|verifiers)$ {
     default_type application/json;
     add_header Cache-Control "no-cache" always;
