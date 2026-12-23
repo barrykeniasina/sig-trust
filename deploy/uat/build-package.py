@@ -9,6 +9,11 @@
                                                    # that changed since 1.1.1, no Docker. The server re-tags
                                                    # the images it has (images/IMAGES lists every image ID)
     python3 deploy/uat/build-package.py --no-images   # settings and scripts only, without images and Docker
+    python3 deploy/uat/build-package.py --update-from 1.1.22 --wallet
+                                                   # with the SIG Identity APK (dist/SIG-Identity-<version>-uat.apk)
+                                                   # for the "Get SIG Identity" page. Only when the wallet changed:
+                                                   # the server keeps the APK of an earlier update. A full package
+                                                   # always has it, when it is built.
 
 The package has everything: the settings, uat.sh, the guide, all Docker images (images/), and Docker for
 Ubuntu 24.04 with its dependencies (docker/, a small apt repository). The server needs no internet access.
@@ -16,6 +21,7 @@ Change deploy/uat/VERSION for every release: the application images are tagged w
 No password, key or .env file of this computer goes into the package; the build stops if it finds one.
 """
 import base64
+import datetime
 import gzip
 import hashlib
 import json
@@ -96,6 +102,29 @@ def files():
     write(OUT / 'templates/config/credentials/sig-employee-sd-jwt.json', json.dumps(definition, indent=2) + '\n')
 
 
+def wallet(include, required):
+    """app/wallet/ for the "Get SIG Identity" page: always the folder (so it belongs to the server
+    user, not to Docker), and the SIG Identity APK with wallet.json when include."""
+    folder = OUT / 'app/wallet'
+    write(folder / 'README.txt', 'The SIG Identity APK for https://<SIG TAMS host>/get, from a SIG TAMS update '
+          '(build-package.py --wallet).\nThe page and its download read this folder: no restart is needed.\n')
+    if not include:
+        return
+    branding = (ROOT / 'scripts/wallet/apply-sig-branding.py').read_text()
+    version = re.search(r"^VERSION = '(.+?)'", branding, re.M).group(1)
+    source = ROOT / f'dist/SIG-Identity-{version}-uat.apk'
+    if not source.exists():
+        if required:
+            sys.exit(f'{source.relative_to(ROOT)} is missing. Build it: WALLET_ENV=uat ... scripts/build-wallet-apk.sh')
+        return print(f'   no SIG Identity APK in the package ({source.relative_to(ROOT)} is missing)')
+    copy(source, folder / 'SIG-Identity.apk')
+    (folder / 'SIG-Identity.apk').chmod(0o644)
+    info = {'version': version, 'size': source.stat().st_size, 'sha256': sha256(source),
+            'date': datetime.date.fromtimestamp(source.stat().st_mtime).isoformat()}
+    write(folder / 'wallet.json', json.dumps(info, indent=2) + '\n')
+    print(f"   SIG Identity {version}: {info['size'] / 1e6:.0f} MB, sha256 {info['sha256']}")
+
+
 def check():
     """No secrets of this computer, no development addresses, and only known markers."""
     secrets = [line.split('=', 1)[1] for line in (ROOT / '.env').read_text().splitlines()
@@ -110,7 +139,8 @@ def check():
             sys.exit(f'Secret of this computer in the package: {path}')
         if 'support-si.quest' in text:
             sys.exit(f'Development address in the package: {path}')
-        unknown = set(re.findall(r'@@([A-Z_]+)@@', text)) - {'NAME', 'ATTENDANCE_HOST', 'OLD_ATTENDANCE_HOST', 'ISSUER_HOST', 'VERIFY_HOST'}
+        # Markers are filled in in text files only; an APK's compressed bytes can look like one.
+        unknown = set() if path.suffix == '.apk' else set(re.findall(r'@@([A-Z_]+)@@', text)) - {'NAME', 'ATTENDANCE_HOST', 'OLD_ATTENDANCE_HOST', 'ISSUER_HOST', 'VERIFY_HOST'}
         if unknown:
             sys.exit(f'Unknown marker {unknown} in {path}')
 
@@ -200,6 +230,7 @@ def main():
     images_too = '--no-images' not in sys.argv[1:]
     update_from = sys.argv[sys.argv.index('--update-from') + 1] if '--update-from' in sys.argv[1:-1] else None
     files()
+    wallet('--wallet' in sys.argv[1:] or not update_from, '--wallet' in sys.argv[1:])
     for name in ('uat.sh', 'install-server.sh'):
         (OUT / name).chmod(0o755)
     commit = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=ROOT, capture_output=True, text=True).stdout.strip()

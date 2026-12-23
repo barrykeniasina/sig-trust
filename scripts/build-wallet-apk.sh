@@ -16,7 +16,9 @@ cd "$root"
 image=sig-wallet-builder:0.22.1
 work="$root/.build/inji-wallet"
 sign="$root/.local/wallet-signing"
-archs="${WALLET_ARCHS:-arm64-v8a,armeabi-v7a}"
+# 64-bit phones only (plan: Android download page): about 100 MB, the universal APK is about 190 MB.
+# Older 32-bit phones use the kiosk or the printed QR card. WALLET_ARCHS=arm64-v8a,armeabi-v7a for both.
+archs="${WALLET_ARCHS:-arm64-v8a}"
 # Container memory cap; lower it when other projects' containers are running (Docker has ~16 GB).
 memory="${WALLET_BUILD_MEMORY:-10g}"
 # Fewer Gradle workers lower the peak: the JS bundling step (Node, up to 4 GB) overlaps
@@ -58,8 +60,10 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
     export RELEASE_KEYSTORE_ALIAS=sigtrustwallet RELEASE_KEYSTORE_PASSWORD=\$(cat /run/sign-password)
     cd android && ./gradlew --no-daemon --max-workers=$workers -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.compiler.execution.strategy=in-process :app:assembleSigRelease -PreactNativeArchitectures=$archs"
 
-apk="$(find "$work/android/app/build/outputs/apk/sig/release" -name 'SIG-Identity_universal.apk' | head -1)"
-[[ -n "$apk" ]] || { echo "universal APK not found" >&2; exit 1; }
+# One architecture: its own APK (the universal one carries every architecture's prebuilt libraries).
+pick=universal; [[ $archs == *,* ]] || pick=$archs
+apk="$(find "$work/android/app/build/outputs/apk/sig/release" -name "SIG-Identity_$pick.apk" | head -1)"
+[[ -n "$apk" ]] || { echo "SIG-Identity_$pick.apk not found" >&2; exit 1; }
 version="$(python3 -c "import re;print(re.search(r'VERSION = .(.+?).$', open('scripts/wallet/apply-sig-branding.py').read(), re.M).group(1))")"
 out="SIG-Identity-$version${WALLET_ENV:+-$WALLET_ENV}.apk"
 cp "$apk" "dist/$out"

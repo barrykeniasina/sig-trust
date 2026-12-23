@@ -28,6 +28,7 @@ import Register from './pages/Register';
 import Deleted from './pages/Deleted';
 import Acting from './pages/Acting';
 import Absence from './pages/Absence';
+import GetWallet, { GetWalletPoster } from './pages/GetWallet';
 import { LOGO_URL } from './branding';
 import Bell from './components/Bell';
 
@@ -90,6 +91,9 @@ export default function App() {
     <Routes>
       {/* The kiosk is a separate full-screen app authenticated by its device token. */}
       <Route path="/kiosk" element={<Kiosk />} />
+      {/* "Get SIG Identity" (1.1.23): public, opened from a QR code without signing in. */}
+      <Route path="/get" element={<GetWallet />} />
+      <Route path="/get/poster" element={<GetWalletPoster />} />
       <Route path="/*" element={<Portal />} />
     </Routes>
   );

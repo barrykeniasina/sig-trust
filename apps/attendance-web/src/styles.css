@@ -641,7 +641,9 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 
 @media print {
   body * { visibility: hidden; }
-  .print-card, .print-card *, .print-qr, .print-qr * { visibility: visible; }
+  .print-card, .print-card *, .print-qr, .print-qr *, .wallet-poster, .wallet-poster * { visibility: visible; }
+  .wallet-poster { position: fixed; left: 0; top: 0; width: 100%; border: 0; }
+  .no-print { display: none; }
   .print-card { position: fixed; left: 0; top: 0; margin: 0; }
   .print-qr { position: fixed; left: 0; top: 0; margin: 0; width: 90mm; border: 0; }
   @page { margin: 8mm; }
@@ -704,3 +706,24 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .notice-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
 .notice-row .callout { border-left: 3px solid var(--ax-pending); padding-left: .6rem; }
 .text-warn { color: #7a5400; }
+
+/* "Get SIG Identity" (1.1.23): public download page, poster, and the My attendance and admin pieces */
+.get-wallet .login-card { width: min(460px, 100%); }
+.get-download { display: flex; align-items: center; justify-content: center; min-height: 52px; font-size: 17px; }
+.get-steps { margin: 0; padding-left: 1.3rem; display: grid; gap: .7rem; font-size: 14px; }
+.get-rule { font-size: 12px; }
+.get-checksum { font-size: 12px; }
+.get-checksum code { overflow-wrap: anywhere; }
+.get-qr { width: min(280px, 100%); height: auto; align-self: center; }
+.wallet-get { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--ax-border); }
+.wallet-get img { width: 140px; height: 140px; image-rendering: pixelated; }
+.wallet-get p { margin: 0 0 .3rem; }
+.wallet-poster-page { padding: 1.5rem; }
+.wallet-poster { width: min(190mm, 100%); margin: 0 auto; padding: 12mm; border: 1px solid var(--ax-border); text-align: center; background: #fff; color: #021638; }
+.wallet-poster h1 { font-size: 34pt; margin: 4mm 0 2mm; }
+.wallet-poster-logo { width: 40mm; height: 40mm; }
+.wallet-poster-lead { font-size: 16pt; margin: 0 0 6mm; }
+.wallet-poster-qr { width: 110mm; height: 110mm; image-rendering: pixelated; }
+.wallet-poster-address { font-size: 22pt; font-weight: 700; margin: 4mm 0; }
+.wallet-poster p { font-size: 13pt; }
+.wallet-poster .wallet-poster-small { font-size: 11pt; margin-top: 8mm; }

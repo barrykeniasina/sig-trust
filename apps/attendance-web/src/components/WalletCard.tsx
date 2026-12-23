@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { api, describeError } from '../api';
 import CredentialOffer, { type Offer } from './CredentialOffer';
 import Notice from './Notice';
+import { GET_ADDRESS, useQr, useWalletApp } from '../pages/GetWallet';
 
 /** Officer self-service: put the SIG Employee Credential into SIG Identity. */
 export default function WalletCard() {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const wallet = useWalletApp();
+  const getQr = useQr(GET_ADDRESS, 280);
 
   async function request() {
     setBusy(true);
@@ -35,6 +38,19 @@ export default function WalletCard() {
         <button className="primary" onClick={request} disabled={busy}>
           {busy ? 'Preparing…' : 'Get my wallet credential'}
         </button>
+      )}
+      {wallet?.available && (
+        <div className="wallet-get">
+          {getQr && <img src={getQr} alt={`QR code for ${GET_ADDRESS}`} />}
+          <div>
+            <p>
+              <strong>Don't have SIG Identity?</strong> Scan to install it on your Android phone.
+            </p>
+            <p className="muted">
+              Or open <strong>{GET_ADDRESS.replace(/^https:\/\//, '')}</strong> in the phone's browser.
+            </p>
+          </div>
+        </div>
       )}
     </section>
   );

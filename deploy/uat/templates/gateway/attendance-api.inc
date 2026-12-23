@@ -29,3 +29,13 @@ location /attendance/api/ {
         fastcgi_pass $attendance_api;
     }
 }
+# "Get SIG Identity" (1.1.23): the APK, sent only when the API says so (X-Accel-Redirect from
+# /attendance/api/v1/wallet-app/SIG-Identity.apk), so the admin setting can turn it off.
+location = /_sig-wallet/SIG-Identity.apk {
+    internal;
+    alias /usr/share/nginx/sig-wallet/SIG-Identity.apk;
+    # Its Content-Type comes from the API's answer.
+    add_header Content-Disposition 'attachment; filename="SIG-Identity.apk"' always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Cache-Control no-store always;
+}

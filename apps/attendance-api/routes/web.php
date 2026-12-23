@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PayrollCheckController;
+use App\Http\Controllers\Api\WalletAppController;
 use Illuminate\Support\Facades\Route;
 
 // Portal API, served by the gateway under https://localhost:9443/attendance/api/ (loopback
@@ -36,6 +37,12 @@ Route::prefix('attendance/api')->group(function () {
         });
         // Self-registration (approved by HR or an administrator).
         Route::get('/registrations/departments', [RegistrationController::class, 'departments']);
+
+        // "Get SIG Identity" (1.1.23): public, so a phone opens it straight from a QR code.
+        Route::middleware('throttle:wallet-app')->group(function () {
+            Route::get('/wallet-app', [WalletAppController::class, 'show']);
+            Route::get('/wallet-app/SIG-Identity.apk', [WalletAppController::class, 'download']);
+        });
         Route::middleware('throttle:registration')->post('/registrations', [RegistrationController::class, 'store']);
 
         // Signed in (any active account). Everything else is guarded by module and action:
@@ -248,6 +255,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/terminals/{id}/{status}', [AdminController::class, 'setTerminalStatus'])
                 ->whereUuid('id')->whereIn('status', ['disable', 'enable']);
             Route::put('/settings/kiosk-shared-fields', [AdminController::class, 'updateKioskSharedFields']);
+            Route::put('/settings/wallet-download', [WalletAppController::class, 'update']);
         });
 
         // User accounts, roles and permissions

@@ -1,6 +1,8 @@
 # SIG TAMS: API (FastCGI to Laravel) and web app.
 location = / { return 302 /attendance/; }
 location = /attendance { return 301 /attendance/; }
+# "Get SIG Identity" (1.1.23): a short address for posters and QR codes.
+location = /get { return 302 /attendance/get; }
 include /etc/nginx/conf.d/attendance-api.inc;
 location /attendance/ {
     set $attendance_web attendance-web:8000;

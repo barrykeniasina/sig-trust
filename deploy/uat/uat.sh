@@ -243,7 +243,8 @@ start() {
   [[ ! -f $RT/identity || $(<$RT/identity) == "$(identity)" ]] || die 'The issuer or verifier name changed. Run "./uat.sh init" for the details.'
   make_registry; render; install_certificate; permissions; load_images
   # Containers keep old settings files open: make them again when the files are different.
-  local now; now=$(cat VERSION compose.yaml; find app $RT/gateway $RT/config $RT/wallet-config $RT/tls $RT/trust -type f -print0 | sort -z | xargs -0 sha256sum)
+  # Not app/wallet/: the SIG Identity APK is read from its folder, so a new one needs no restart.
+  local now; now=$(cat VERSION compose.yaml; find app $RT/gateway $RT/config $RT/wallet-config $RT/tls $RT/trust -path app/wallet -prune -o -type f -print0 | sort -z | xargs -0 sha256sum)
   now=$(sha256sum <<<"$now")
   if [[ $(cat $RT/applied 2>/dev/null || true) != "$now" ]]; then dc down --remove-orphans >/dev/null 2>&1; fi
   step '2/5 Databases';            up database redis attendance-db; attendance_database
@@ -284,6 +285,20 @@ status() {
     code=$(web "$OLD_ATTENDANCE_HOST" /attendance/ -o /dev/null -w '%{http_code} %{redirect_url}' || true)
     if [[ $code == "301 https://$ATTENDANCE_HOST/attendance/" ]]; then ok "Old address moves browsers to $ATTENDANCE_HOST"; else bad "Old address does not move browsers on ($code)"; fails=$((fails + 1)); fi
   fi
+  # "Get SIG Identity" (1.1.23): the APK that came with an update, unless an admin turned it off.
+  # Only with a gateway that has the page (1.1.23 on).
+  if grep -q 'location = /get ' $RT/gateway/attendance.inc 2>/dev/null; then
+    code=$(web "$ATTENDANCE_HOST" /get -o /dev/null -w '%{http_code}' || true)
+    if [[ $code == 302 ]]; then ok "Get SIG Identity page"; else bad "Get SIG Identity page (HTTP $code): https://$ATTENDANCE_HOST/get"; fails=$((fails + 1)); fi
+  fi
+  if [[ -f app/wallet/SIG-Identity.apk ]]; then
+    local info; info=$(web "$ATTENDANCE_HOST" /attendance/api/v1/wallet-app || true)
+    code=$(web "$ATTENDANCE_HOST" /attendance/api/v1/wallet-app/SIG-Identity.apk -I -o /dev/null -w '%{http_code} %{content_type}' || true)
+    if grep -q '"enabled":false' <<<"$info"; then echo "  NOTE  The SIG Identity download is turned off (Kiosks & accounts)"
+    elif [[ $code == "200 application/vnd.android.package-archive" ]] && grep -q '"available":true' <<<"$info"; then
+      ok "SIG Identity download, version $(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' <<<"$info")"
+    else bad "SIG Identity download (HTTP $code): https://$ATTENDANCE_HOST/get"; fails=$((fails + 1)); fi
+  else echo "  NOTE  No SIG Identity APK on this server yet: https://$ATTENDANCE_HOST/get says it is not available"; fi
   if web "$ISSUER_HOST" /.well-known/did.json | grep -q "\"did:web:$ISSUER_HOST\""; then ok "The issuer is did:web:$ISSUER_HOST"; else bad 'The issuer DID is wrong'; fails=$((fails + 1)); fi
   step 'Closed addresses (must give 404)'
   for c in "$ISSUER_HOST|/v1/certify/credential-configurations" "$ISSUER_HOST|/v1/certify/pre-authorized-data" "$ISSUER_HOST|/v1/certify/ledger-search" \

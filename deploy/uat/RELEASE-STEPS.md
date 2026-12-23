@@ -54,6 +54,10 @@ Look at a changed page in a browser too. The self-tests check the data, not the 
 python3 deploy/uat/build-package.py --update-from 1.1.12     # the version on the server
 ```
 
+When the SIG Identity wallet changed, build its UAT APK first (`WALLET_ENV=uat ... scripts/build-wallet-apk.sh`,
+section 7 of `SIG-TRUST-UAT.md`) and add `--wallet`: the package then carries it for the "Get SIG Identity" page.
+Without `--wallet` the server keeps the APK it has.
+
 The result is in `deploy/uat/dist/`, which is not in Git:
 
 ```

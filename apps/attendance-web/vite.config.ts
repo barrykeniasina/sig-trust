@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react';
 // cache can keep showing the old one.
 const version = (file: string) => createHash('sha256').update(readFileSync(`public/${file}`)).digest('hex').slice(0, 10);
 const LOGO_URL = `/attendance/sig-time-logo.png?v=${version('sig-time-logo.png')}`;
+const IDENTITY_LOGO_URL = `/attendance/sig-identity-logo.png?v=${version('sig-identity-logo.png')}`;
 const FAVICON_URL = `/attendance/favicon.ico?v=${version('favicon.ico')}`;
 
 const brandingUrls = (): Plugin => ({
@@ -19,6 +20,6 @@ const brandingUrls = (): Plugin => ({
 export default defineConfig({
   base: '/attendance/',
   plugins: [react(), brandingUrls()],
-  define: { __LOGO_URL__: JSON.stringify(LOGO_URL) },
+  define: { __LOGO_URL__: JSON.stringify(LOGO_URL), __IDENTITY_LOGO_URL__: JSON.stringify(IDENTITY_LOGO_URL) },
   build: { sourcemap: false, assetsInlineLimit: 0 },
 });

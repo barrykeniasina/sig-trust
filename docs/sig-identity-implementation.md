@@ -5,7 +5,7 @@
 | Phase | Status | Outcome |
 |---|---|---|
 | 1. Rename and lock-down | **Agreed, to build** | A wallet named **SIG Identity** that works only with SIG: it holds only the SIG staff credential and shares it only with SIG verifiers. |
-| Android download page | Proposed, not agreed | Staff install SIG Identity from a "Get SIG Identity" page on SIG TAMS, found by a QR code in My attendance. |
+| Android download page | **Agreed, built in 1.1.23** | Staff install SIG Identity from a "Get SIG Identity" page on SIG TAMS, found by a QR code in My attendance. |
 | 2. Identity use | Proposed, not agreed | The credential can be trusted as staff identity: it can be revoked, it expires, and it carries an HR-confirmed photo. |
 
 The wallet is for **SIG staff only**, for two uses: clocking in and out, and showing who you are.
@@ -168,7 +168,7 @@ Items 1 and 2 are server changes: they reach the UAT server with the next SIG TA
 - Changes to the verifier, apart from text that names the wallet.
 - Intune distribution, a production signing key and the iPhone app.
 
-## Android download page (proposed, not agreed)
+## Android download page (agreed 23 December 2026, built in 1.1.23)
 
 Staff do not get SIG Identity from the Play Store. Until Intune is in place (decision 4), they need a simple, trusted way to install the APK themselves. This section proposes a **"Get SIG Identity"** page served by SIG TAMS.
 
@@ -200,7 +200,7 @@ The page checks what device opened it:
 
 ### The APK
 
-- **Smaller download:** build for 64-bit Android phones only (`arm64-v8a`). The universal APK is about 190 MB; a 64-bit-only APK should be roughly a third of that (to be measured). Almost all phones sold since 2019 are 64-bit. Older 32-bit phones use the kiosk or printed QR card instead.
+- **Smaller download:** build for 64-bit Android phones only (`arm64-v8a`). The universal APK is about 190 MB; the 64-bit APK is about 100 MB (measured: 103 MB for 0.22.1-sig.6). Almost all phones sold since 2019 are 64-bit. Older 32-bit phones use the kiosk or printed QR card instead.
 - **Delivered with SIG TAMS updates:** the UAT server is offline, so the APK travels in the update package, as the other images do. An update carries the APK only when the wallet version changes; otherwise the one already on the server stays.
 - **Served correctly:** type `application/vnd.android.package-archive`, a fixed file name (`SIG-Identity.apk`), and a small `version.json` (version, size, date, checksum) that the page reads.
 - **Same signing key every release.** Android installs an update over the old app only when the key matches, and cards stay in the wallet. A different key means uninstalling, which loses the cards. A production key is needed before rollout beyond UAT.
@@ -222,11 +222,23 @@ The page checks what device opened it:
 - **Setting off:** the page shows the Company Portal message and the APK is not served.
 - **Offline update:** the update package installs the APK on an offline server, and the checksum on the page matches.
 
-### Open questions
+### Decided
 
-1. Should the page need sign-in? The proposal is no, so a phone can open it straight from a QR code.
-2. Is dropping 32-bit phones acceptable? The proposal is yes, with the kiosk and printed QR card as fallbacks.
-3. Is the in-app update notice wanted now or later?
+1. **No sign-in** for the page or the download, so a phone opens it straight from a QR code.
+2. **64-bit phones only.** Staff with older 32-bit phones use the kiosk or the printed QR card.
+3. **The in-app update notice comes later.** For now staff open `/get` again for a new version.
+
+### As built (1.1.23)
+
+- **Page:** `/get` goes to `/attendance/get`, a public page of the SIG TAMS web app. The poster is at `/attendance/get/poster`.
+- **API:**
+  - `GET /attendance/api/v1/wallet-app` (public) describes the APK.
+  - `GET /attendance/api/v1/wallet-app/SIG-Identity.apk` has the gateway send the file (X-Accel-Redirect), only when the setting is on.
+- **Admin:** the setting is `PUT /attendance/api/v1/settings/wallet-download`, for roles that may change kiosks.
+- **Server:** the APK and `wallet.json` are in `app/wallet/`. The package carries them when built with `build-package.py --wallet`.
+- **Checks:** `./uat.sh status` checks the download, and `scripts/attendance/wallet-download-selftest.php` tests the API.
+- **The steps are text, not pictures.** Screenshots can be added after the phone tests.
+- **Kiosk QR code:** not yet. It needs a kiosk app rebuild.
 
 ## Phase 2: identity use (proposed, not agreed)
 
@@ -254,4 +266,4 @@ The page checks what device opened it:
 | 8 | Officer's confirmed photo on the card, cropped to the face | Agreed (23 December 2026) |
 | 9 | The wallet accepts only the SIG Employee Credential | Agreed (23 December 2026) |
 | 10 | No iPhone app for now: iPhone users use the kiosk, printed QR card or Windows sign-in | Agreed (23 December 2026) |
-| 11 | "Get SIG Identity" Android download page at `/get` on SIG TAMS, 64-bit APK in the update package | Proposed |
+| 11 | "Get SIG Identity" Android download page at `/get` on SIG TAMS, no sign-in, 64-bit APK in the update package; in-app update notice later | Agreed (23 December 2026) |

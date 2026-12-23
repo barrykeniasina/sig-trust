@@ -59,6 +59,11 @@ return [
     ],
 
     // Internal face service (apps/face-service): face templates and the server's face check.
+    // "Get SIG Identity" (1.1.23): the SIG Identity APK and wallet.json, from a SIG TAMS update.
+    'wallet' => [
+        'dir' => env('ATTENDANCE_WALLET_DIR', '/var/www/wallet'),
+    ],
+
     'face' => [
         'url' => env('FACE_SERVICE_URL'),
     ],

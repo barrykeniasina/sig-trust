@@ -242,6 +242,13 @@ The wallet is **SIG Identity** (from 0.22.1-sig.6; it was SIG Trust Wallet). It 
 A phone that had SIG Trust Wallet installs SIG Identity as a new app and gets its credential issued again.
 The plan is in `docs/sig-identity-implementation.md`.
 
+**Get SIG Identity (from 1.1.23):** staff install the wallet themselves from `https://sigtams-<domain>/get`,
+without the Play Store. My attendance shows its QR code; Kiosks & accounts has a printable poster and the
+setting **Offer SIG Identity download** (turn it off once Intune installs the app). The APK comes with a SIG
+TAMS update that was built with `--wallet` and stays in `app/wallet/` until the next such update; a new APK
+needs no restart. It is built for 64-bit Android phones only. iPhones see how to clock in without the app.
+`./uat.sh status` checks the download.
+
 ## 8. Firewall and the issuer portal
 
 Docker opens its ports before the `ufw` rules, so `ufw` does not protect ports 80 and 443. Limit them in the
@@ -647,7 +654,7 @@ server.
 | SIG Digital Trust on the server | To do |
 | DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers. **For 1.1.20: `sigtams-uat.sig.gov.sb` to `192.168.4.87` on all 3 DNS servers** |
 | Certificate | To do: the `*.sig.gov.sb` certificate, with the approval of its owner |
-| Wallet app | SIG Identity UAT wallet (`SIG-Identity-0.22.1-sig.6-uat.apk`): to be tested on a phone |
+| Wallet app | SIG Identity UAT wallet (`SIG-Identity-0.22.1-sig.6-uat.apk`, 64-bit Android phones), from `https://sigtams-<domain>/get`: to be tested on a phone |
 
 ## 13. The UAT server
 
@@ -742,6 +749,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.23-update** | **Get SIG Identity:** staff download the SIG Identity wallet from `https://sigtams-<domain>/get` (no sign-in; Android phones; iPhones see how to clock in without it). QR code in My attendance; printable poster and the setting **Offer SIG Identity download** in Kiosks & accounts. The package carries the 64-bit APK (`app/wallet/`). `./uat.sh status` checks the download. No database change | **Update for 1.1.22** |
 | **1.1.22-update** | The wallet is **SIG Identity** (plan: `docs/sig-identity-implementation.md`): the issuer is shown as "SIG Identity Issuer" and the card as "SIG Employee Credential" (no "(UAT)"), and the card carries the officer's HR-confirmed photo, cropped to the face. Officers issue their card again to get the new names and the photo. The gateway and the issuer accept the larger requests a photo makes (64 KB headers). "SIG Identity" in the SIG TAMS screens. Install the wallet `SIG-Identity-0.22.1-sig.6-uat.apk` on test phones (remove SIG Trust Wallet first). No database change | **Update for 1.1.21** |
 | **1.1.21-update** | Nightly backup to the Windows file share `\\192.168.5.229\sql-backup\sig-tams` (section 9): `./uat.sh backup-share`, `backup-upload`, `backup-schedule`; 02:00 Honiara time, 30 kept on the share and 7 on the server, not encrypted. New small image `sig-backup-upload` (smbclient; the server has no SMB tools). `status` shows the last copy. No database change | **Update for 1.1.20** |
 | **1.1.20-update** | SIG TAMS moves to `https://sigtams-<domain>` (was `sigtime-<domain>`). The old name keeps the API for kiosk tablets and sends browsers to the new name; `./uat.sh status` checks both. **Before installing:** DNS record `sigtams-uat.sig.gov.sb` → `192.168.4.87`, and redirect URI `https://sigtams-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback` added to the Entra app registration (keep the old one). Not ready yet: add `ATTENDANCE_NAME=sigtime` to uat.env. Everyone signs in once again. No database change | **Update for 1.1.19** |

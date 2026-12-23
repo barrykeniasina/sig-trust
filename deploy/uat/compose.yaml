@@ -252,6 +252,7 @@ services:
       ATTENDANCE_CALENDAR_DOMAINS: ${ATTENDANCE_CALENDAR_DOMAINS:-}
     volumes:
       - ./runtime/registry:/config/registry:ro
+      - ./app/wallet:/var/www/wallet:ro
     networks:
       default: { ipv4_address: "${DOCKER_NET:-10.250.225}.21" }
       face: { ipv4_address: "${DOCKER_NET_FACE:-10.250.226}.21" }
@@ -302,6 +303,8 @@ services:
       - ./runtime/tls:/etc/nginx/tls:ro
       - ./app/branding:/usr/share/nginx/sig-branding:ro
       - ./runtime/wallet-config:/usr/share/nginx/wallet-config:ro
+      # "Get SIG Identity" (1.1.23): the SIG Identity APK, sent when the API allows it.
+      - ./app/wallet:/usr/share/nginx/sig-wallet:ro
     networks:
       default:
         ipv4_address: "${DOCKER_NET:-10.250.225}.10"

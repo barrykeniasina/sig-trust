@@ -6,6 +6,7 @@ import Notice from '../components/Notice';
 import { useAuth } from '../auth';
 import { treeOrder } from '../types';
 import QRCode from 'qrcode';
+import type { WalletApp } from './GetWallet';
 
 interface Terminal {
   id: string;
@@ -152,6 +153,7 @@ export default function Admin() {
       </section>
 
       <SharedFieldsSettings onError={setError} />
+      <WalletDownloadSettings onError={setError} canChange={may('devices', 'update')} />
 
       <section className="card">
         <h2>Sites</h2>
@@ -482,6 +484,61 @@ function UserForm({ roles, registry, departments, onSaved, onError }: {
         </button>
       </div>
     </form>
+  );
+}
+
+/** "Get SIG Identity" (1.1.23): the APK download page for staff, until Intune installs the app. */
+function WalletDownloadSettings({ onError, canChange }: { onError: (m: string) => void; canChange: boolean }) {
+  const [info, setInfo] = useState<WalletApp | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<WalletApp>('/wallet-app')
+      .then(setInfo)
+      .catch((e) => onError(describeError(e)));
+  }, [onError]);
+
+  if (!info) return null;
+
+  async function change(enabled: boolean) {
+    setBusy(true);
+    onError('');
+    try {
+      setInfo(await api<WalletApp>('/settings/wallet-download', { method: 'PUT', body: { enabled } }));
+    } catch (e) {
+      onError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const address = `${window.location.origin}/get`;
+  return (
+    <section className="card">
+      <h2>SIG Identity download</h2>
+      <p>
+        Staff install the SIG Identity wallet on Android phones from <a href="/get">{address.replace(/^https:\/\//, '')}</a>, without the
+        Play Store. My attendance shows its QR code. Turn it off once Intune installs the app: the page then tells staff to use
+        Company Portal.
+      </p>
+      <p>
+        {info.apk ? (
+          <>
+            On this server: SIG Identity <strong>{info.apk.version}</strong>, {Math.round(info.apk.size / 1e6)} MB
+            {info.apk.date && `, ${info.apk.date}`}.
+          </>
+        ) : (
+          <>No SIG Identity APK on this server yet. It comes with a SIG TAMS update.</>
+        )}
+      </p>
+      <label className="checkbox">
+        <input type="checkbox" checked={info.enabled} disabled={!canChange || busy} onChange={(e) => change(e.target.checked)} /> Offer
+        SIG Identity download
+      </label>
+      <p>
+        <Link to="/get/poster">Print a poster</Link> with the QR code and the address, for notice boards and HR induction.
+      </p>
+    </section>
   );
 }
 
