@@ -1,11 +1,11 @@
 # Web clock-in with photo, and where staff clock in from
 
-**Design for agreement · 24 December 2026 · status: proposed, not agreed**
+**Design · 24 December 2026 · phase A agreed and built in SIG TAMS 1.1.25**
 
 | Part | Status | Outcome |
 |---|---|---|
-| Web clock-in and clock-out with a photo | Proposed | Desk staff clock in and out in SIG TAMS (My attendance) with a photo matched to their HR-confirmed photo. |
-| On site or remote | Proposed. **Remote allowed** (decided) | Every web clock-in is marked **on site** or **remote** from the network it comes from. |
+| Web clock-in and clock-out with a photo | **Agreed, built in 1.1.25** | Desk staff clock in and out in SIG TAMS (My attendance) with a photo matched to their HR-confirmed photo. |
+| On site or remote | **Agreed, built in 1.1.25.** Remote allowed | Every web clock-in is marked **on site** or **remote** from the network it comes from. |
 | Windows sign-in clock-in, tightened | Proposed | The second method counts only sign-ins from SIG networks and, later, SIG computers. |
 | Teams work location | Checked (section 6) | A hint shown to supervisors, never the deciding evidence. |
 
@@ -133,6 +133,25 @@ The server is reachable only inside the SIG network, so every request comes from
 | **C** | Device check: "personal device" flag, then Conditional Access | Decision 2, licensing |
 | **D** (optional) | Teams work location shown beside clock-ins | `Presence.Read.All`, a tenant test; Places for automatic detection |
 
+## 7a. As built (1.1.25)
+
+- **My attendance:** a "Clock in / Clock out" panel.
+  - It shows where the computer counts as (on site, remote, network not known).
+  - Clocking in opens the camera: photo 1 facing the camera, then photo 2 with the head turned to the side shown.
+- **API:**
+  - `GET /attendance/api/v1/me/clock` gives the state, the network type and a one-time head-turn prompt.
+  - `POST /attendance/api/v1/me/clock` takes the type, both photos and the prompt id.
+- **Stored with kiosk card clock-ins** (`card_clock_ins`, channel `web`, no terminal), so Card reviews, reject and reopen work the same. Also stored: network type, prompt, prompt result, the turned photo and when the photos were deleted.
+- **Head turn:**
+  - The face service returns the five face landmarks.
+  - The turn is the nose tip's offset from the middle of the eyes, in eye distances. Photo 2 must reach 0.25 to the asked side, move 0.2 from photo 1, and be the same person (similarity 0.25 or more).
+  - These limits can be tuned from what Card reviews show.
+- **Settings in `uat.env`:**
+  - `ATTENDANCE_WEB_CLOCK`, `_ONSITE_NETWORKS`, `_REMOTE_NETWORKS`, `_SITE_ID`, `_PROMPT`, `_PHOTO_DAYS`.
+  - `ATTENDANCE_CLOCKOUT_REMINDER_MINUTES`.
+- **Jobs:** `./uat.sh reminders`, every 5 minutes (`./uat.sh reminders-schedule`), sends the clock-out reminders and deletes photos older than 90 days.
+- **Tests:** `scripts/attendance/web-clock-selftest.php`.
+
 ## 8. Decisions
 
 | # | Question | Decision |
@@ -141,9 +160,9 @@ The server is reachable only inside the SIG network, so every request comes from
 | 2 | Conditional Access (SIG computers only) for SIG TAMS | **Not yet** (24 December 2026) |
 | 3 | Office, VPN and provincial address ranges; SIG public addresses | **Not yet available** (24 December 2026) |
 | 4 | Teams work location | **Checked**: a hint only, optional phase D (24 December 2026) |
-| 5 | Phase A as described (photo, face check, network type, review) | Open |
-| 6 | Photo keeping period (proposed 90 days) | Open |
-| 7 | Random head-turn prompt at web clock-in | Open |
+| 5 | Phase A as described (photo, face check, network type, review) | **Agreed** (24 December 2026), built in 1.1.25 |
+| 6 | Photo keeping period | **90 days** (24 December 2026) |
+| 7 | Random head-turn prompt at web clock-in | **Yes** (24 December 2026) |
 
 ## Sources
 

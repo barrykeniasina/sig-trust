@@ -46,6 +46,9 @@ class DailySummaryService
      */
     private array $rejected = [];
 
+    /** Web clock-ins (1.1.25): network type (onsite, remote, unknown) by event id. */
+    private array $webNetwork = [];
+
     /**
      * @param  list<string>|null  $employeeIds  null = all employees
      * @return list<array<string, mixed>>
@@ -92,6 +95,11 @@ class DailySummaryService
             ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
             ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
             ->pluck('event_id')->filter()->flip()->all();
+        // Web clock-ins (1.1.25): where each came from, by event.
+        $this->webNetwork = DB::table('card_clock_ins')->where('channel', 'web')->where('outcome', 'recorded')
+            ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
+            ->where('occurred_at', '<', $to->copy()->addDays(2)->utc())
+            ->pluck('network_type', 'event_id')->all();
         $this->rejected = [];
         DB::table('card_clock_ins')->where('outcome', 'recorded')->where('review', 'rejected')
             ->where('occurred_at', '>=', $from->copy()->subDay()->utc())
@@ -257,7 +265,18 @@ class DailySummaryService
         if ($rejected) {
             $flags['photo_rejected'] = true;
         }
-        $manual = collect($events)->contains(fn ($e) => ! in_array($e->source, ['credential', 'card'], true));
+        $manual = collect($events)->contains(fn ($e) => ! in_array($e->source, ['credential', 'card', 'web'], true));
+        foreach ($events as $e) {
+            if ($e->source === 'web') {
+                $flags['web_clock'] = true; // the officer's own clock-in or clock-out on the web, with photos
+                $network = $this->webNetwork[$e->id] ?? null;
+                if ($network === 'remote') {
+                    $flags['web_remote'] = true; // over the VPN: allowed, shown as Remote
+                } elseif ($network === 'unknown') {
+                    $flags['web_network_unknown'] = true;
+                }
+            }
+        }
         if (collect($events)->contains(fn ($e) => isset($this->awaitingReview[$e->id]))) {
             $flags['photo_check'] = true;
         }
@@ -271,7 +290,7 @@ class DailySummaryService
 
         $status = match (true) {
             (bool) $rejected => 'exception',
-            $events || $secondary => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained', 'computer_sign_in', 'official_clock_out']) ? 'exception' : 'recorded',
+            $events || $secondary => $flags && array_diff(array_keys($flags), ['manual_or_corrected', 'holiday', 'off_day', 'late_explained', 'computer_sign_in', 'official_clock_out', 'web_clock', 'web_remote', 'web_network_unknown']) ? 'exception' : 'recorded',
             (bool) $leave => 'leave',
             $absence?->status === 'accepted' => 'explained',
             default => 'no_record',

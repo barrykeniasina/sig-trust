@@ -40,8 +40,15 @@ class CardReviewController extends Controller
             'display_name' => $c->employee?->display_name,
             'event_type' => $c->event_type,
             'occurred_at' => $c->occurred_at->copy()->setTimezone($tz)->format('Y-m-d H:i:s'),
-            'terminal' => $c->terminal?->name,
+            'terminal' => $c->channel === 'web' ? 'Web clock-in' : $c->terminal?->name,
             'site' => $c->terminal?->site?->name,
+            // Web clock-ins (1.1.25): where it came from, the head-turn prompt, the second photo.
+            'channel' => $c->channel ?? 'kiosk',
+            'network_type' => $c->network_type,
+            'prompt' => $c->prompt,
+            'prompt_result' => $c->prompt_result,
+            'has_turn_photo' => $c->turn_photo !== null,
+            'photo_deleted' => $c->photo_deleted_at !== null,
             'card_id' => $c->card_id,
             'recorded_offline' => $c->recorded_offline,
             'face_result' => $c->face_result,
@@ -72,6 +79,14 @@ class CardReviewController extends Controller
         $row = $this->scoped($request)->findOrFail($id);
 
         return PhotoStore::jpegResponse($this->photos->decrypt($row->photo));
+    }
+
+    /** The second photo of a web clock-in: the head turned to the side the page asked for. */
+    public function turnPhoto(Request $request, string $id)
+    {
+        $row = $this->scoped($request)->findOrFail($id);
+
+        return PhotoStore::jpegResponse($this->photos->decrypt($row->turn_photo));
     }
 
     /** The employee's approved photo, to compare with. */

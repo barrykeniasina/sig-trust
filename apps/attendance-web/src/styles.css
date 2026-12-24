@@ -727,3 +727,18 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .wallet-poster-address { font-size: 22pt; font-weight: 700; margin: 4mm 0; }
 .wallet-poster p { font-size: 13pt; }
 .wallet-poster .wallet-poster-small { font-size: 11pt; margin-top: 8mm; }
+
+/* Web clock-in with photos (1.1.25) */
+.flag-web_clock, .flag-web_remote, .flag-web_network_unknown { background: var(--ax-info-soft); border-color: var(--ax-info-border); color: var(--ax-info-strong); }
+.clock-card { margin-bottom: 1rem; }
+.clock-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.clock-card .clock-status { display: grid; gap: 0.15rem; }
+.clock-card .clock-status strong { font-family: var(--ax-font-display); font-size: 18px; }
+.clock-card .actions button { min-width: 8.5rem; }
+.clock-camera { display: grid; gap: .6rem; max-width: 420px; margin-top: 1rem; }
+.clock-instruction { margin: 0; font-size: 15px; }
+.net { font-weight: 600; }
+.net-onsite { color: var(--ax-positive-strong); }
+.net-remote { color: var(--ax-info-strong); }
+.net-unknown { color: var(--ax-text-muted); }
+.review-photos { display: flex; gap: .4rem; flex-wrap: wrap; }

@@ -7,6 +7,7 @@ const SOURCE: Record<DayEvent['source'], string> = {
   card: 'QR card',
   manual: 'Manual entry',
   correction: 'Correction',
+  web: 'Web',
 };
 
 /** One line per clock-in or clock-out, in time order, including rejected card clock-ins. */

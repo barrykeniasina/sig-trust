@@ -10,8 +10,8 @@ location /attendance/api/ {
     fastcgi_param HTTP_PROXY "";
     fastcgi_read_timeout 30s;
     fastcgi_pass $attendance_api;
-    # Photo uploads: up to 600 KB.
-    location ~ ^/attendance/api/v1/(registrations|people/[A-Za-z0-9._-]+/photo)$ {
+    # Photo uploads: up to 600 KB (a web clock-in sends two photos, 1.1.25).
+    location ~ ^/attendance/api/v1/(registrations|people/[A-Za-z0-9._-]+/photo|me/clock)$ {
         set $attendance_api attendance-api:9000;
         client_max_body_size 600k;
         fastcgi_pass $attendance_api;

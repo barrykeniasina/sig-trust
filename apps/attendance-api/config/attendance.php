@@ -59,6 +59,25 @@ return [
     ],
 
     // Internal face service (apps/face-service): face templates and the server's face check.
+    // Web clock-in and clock-out with a photo (1.1.25, docs/web-clock-and-location.md). Every web
+    // clock-in records where it came from, as the server sees the address: on site (the office and
+    // provincial networks), remote (the VPN pool, allowed and marked "Remote") or unknown. CIDR,
+    // comma separated; until the ranges are known every web clock-in is "unknown network".
+    'web_clock' => [
+        'enabled' => filter_var(env('ATTENDANCE_WEB_CLOCK', false), FILTER_VALIDATE_BOOL),
+        'onsite_networks' => array_values(array_filter(array_map('trim', explode(',', (string) env('ATTENDANCE_WEB_CLOCK_ONSITE_NETWORKS', ''))))),
+        'remote_networks' => array_values(array_filter(array_map('trim', explode(',', (string) env('ATTENDANCE_WEB_CLOCK_REMOTE_NETWORKS', ''))))),
+        // Site recorded with web clock-ins; null: the first active site.
+        'site_id' => env('ATTENDANCE_WEB_CLOCK_SITE_ID') ? (int) env('ATTENDANCE_WEB_CLOCK_SITE_ID') : null,
+        // The head-turn prompt (left or right) at each web clock-in.
+        'prompt' => filter_var(env('ATTENDANCE_WEB_CLOCK_PROMPT', true), FILTER_VALIDATE_BOOL),
+        // Web clock-in photos are cleared after this many days (decided: 90).
+        'photo_days' => (int) env('ATTENDANCE_WEB_CLOCK_PHOTO_DAYS', 90),
+        // Reminder to clock out, minutes before the schedule ends (0: off). Sent by
+        // attendance:clockout-reminders (./uat.sh reminders, every 5 minutes).
+        'reminder_minutes' => (int) env('ATTENDANCE_CLOCKOUT_REMINDER_MINUTES', 15),
+    ],
+
     // "Get SIG Identity" (1.1.23): the SIG Identity APK and wallet.json, from a SIG TAMS update.
     'wallet' => [
         'dir' => env('ATTENDANCE_WALLET_DIR', '/var/www/wallet'),

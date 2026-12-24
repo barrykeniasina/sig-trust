@@ -2,7 +2,7 @@ export interface DayEvent {
   id: string;
   type: 'IN' | 'OUT';
   time: string;
-  source: 'credential' | 'manual' | 'correction' | 'card';
+  source: 'credential' | 'manual' | 'correction' | 'card' | 'web';
   /** Card clock-ins only: waiting for a reviewer, or confirmed as the card holder. */
   photo_check?: 'pending' | 'passed' | null;
 }
@@ -116,6 +116,9 @@ export const FLAG_LABELS: Record<string, string> = {
   manual_or_corrected: 'Manual / corrected',
   computer_sign_in: 'From computer sign-in',
   official_clock_out: 'Official clock-out',
+  web_clock: 'Clocked on the web',
+  web_remote: 'Remote (VPN)',
+  web_network_unknown: 'Web: network not known',
   photo_check: 'Photo check',
   photo_rejected: 'Photo check failed',
   holiday: 'Public holiday',

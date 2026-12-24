@@ -1,7 +1,7 @@
 // Internal face service for the attendance API (compose network only, no published port).
 //
 //   POST /template   body: the photo as JPEG bytes, at most 2 MB
-//                    -> { face: true, template: "<base64 128 x float32>", score, box, model }
+//                    -> { face: true, template: "<base64 128 x float32>", score, box, landmarks, model }
 //                    -> { face: false, model }  when no usable face is found
 //   GET  /healthz
 //
@@ -55,6 +55,9 @@ http
           template: templateToBase64(t.template, (s) => Buffer.from(s, 'binary').toString('base64')),
           score: Math.round(t.face.score * 1000) / 1000,
           box: t.face.box.map((v) => Math.round(v)),
+          // Right eye, left eye, nose tip, right and left mouth corner (the person's own sides), on the
+          // 640 x 640 canvas: the web clock-in checks the head turn from them (1.1.25).
+          landmarks: t.face.landmarks.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]),
           model: MODEL,
         });
       } catch {

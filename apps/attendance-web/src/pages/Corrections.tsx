@@ -173,7 +173,17 @@ interface CardClockIn {
   reopened_by: string | null;
   reopen_note: string | null;
   can_decide: boolean;
+  /** Web clock-ins (1.1.25). */
+  channel?: 'kiosk' | 'web';
+  network_type?: 'onsite' | 'remote' | 'unknown' | null;
+  prompt?: 'left' | 'right' | null;
+  prompt_result?: 'passed' | 'failed' | 'no_face' | 'not_checked' | null;
+  has_turn_photo?: boolean;
+  photo_deleted?: boolean;
 }
+
+const NETWORK: Record<string, string> = { onsite: 'on site', remote: 'remote (VPN)', unknown: 'network not known' };
+const TURN: Record<string, string> = { passed: 'seen', failed: 'not seen', no_face: 'no face found', not_checked: 'not checked' };
 
 const FACE: Record<string, string> = {
   not_checked: 'not checked',
@@ -298,7 +308,18 @@ function CardReviews() {
                     <strong>{c.event_type}</strong> {c.occurred_at}
                   </td>
                   <td>
-                    <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Photo taken at the kiosk" loading="lazy" />
+                    {c.photo_deleted ? (
+                      <small>Photos deleted after 90 days</small>
+                    ) : c.channel === 'web' ? (
+                      <div className="review-photos">
+                        <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Web clock-in photo, facing the camera" loading="lazy" />
+                        {c.has_turn_photo && (
+                          <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/turn-photo`} alt={`Web clock-in photo, head turned ${c.prompt ?? ''}`} loading="lazy" />
+                        )}
+                      </div>
+                    ) : (
+                      <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Photo taken at the kiosk" loading="lazy" />
+                    )}
                   </td>
                   <td>
                     {c.has_reference_photo ? (
@@ -317,7 +338,22 @@ function CardReviews() {
                   </td>
                   <td>
                     <small>
-                      {c.terminal} ({c.site})
+                      {c.channel === 'web' ? (
+                        <>
+                          Web clock-in, {NETWORK[c.network_type ?? 'unknown']}
+                          <br />
+                          {c.prompt && (
+                            <>
+                              Head turn to the {c.prompt}: <strong>{TURN[c.prompt_result ?? 'not_checked']}</strong>
+                              <br />
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {c.terminal} ({c.site})
+                        </>
+                      )}
                       <br />
                       {c.server_face_result && (
                         <>
@@ -329,8 +365,12 @@ function CardReviews() {
                           <br />
                         </>
                       )}
-                      Kiosk: {FACE[c.face_result]}
-                      {pct(c.face_score)}
+                      {c.channel !== 'web' && (
+                        <>
+                          Kiosk: {FACE[c.face_result]}
+                          {pct(c.face_score)}
+                        </>
+                      )}
                       {c.recorded_offline && (
                         <>
                           <br />

@@ -575,6 +575,29 @@ To turn it on:
 
 Tell staff before turning it on: their Windows sign-in times are then part of their attendance record.
 
+**Web clock-in with photos (from 1.1.25).** Officers clock in and out on **My attendance** with two photos
+from the computer's camera: one facing the camera, matched to their HR-confirmed photo, and one with the head
+turned to the side the page asks (left or right, at random). Plan: `docs/web-clock-and-location.md`.
+
+- **Where it came from:** each web clock-in is recorded as **on site**, **remote** (the VPN: allowed, shown as
+  "Remote") or **network not known**, from the address SIG TAMS sees. Put the internal ranges in `uat.env`
+  (CIDR, comma separated), then `./uat.sh start`:
+  `ATTENDANCE_WEB_CLOCK_ONSITE_NETWORKS=` (office and provincial networks) and
+  `ATTENDANCE_WEB_CLOCK_REMOTE_NETWORKS=` (the VPN address pool). Until then every web clock-in shows
+  "network not known"; nothing is refused.
+- **Photo check:** a clear match with the head turn seen counts at once. Anything else (no match, no face,
+  head not turned, no HR-confirmed photo, face service down) still counts and waits in **Card reviews**
+  (Corrections page) with both photos, like a kiosk card clock-in.
+- **Photos are deleted after 90 days** (`ATTENDANCE_WEB_CLOCK_PHOTO_DAYS`), unless the clock-in still waits
+  for review. The face result and the review decision stay.
+- **Reminder to clock out:** from 15 minutes before the schedule ends (`ATTENDANCE_CLOCKOUT_REMINDER_MINUTES`,
+  0 turns it off), the bell and email. `./uat.sh reminders` also deletes the old photos. Run it every 5 minutes,
+  once, as `sigtrust`: `./uat.sh reminders-schedule`. Check it with `tail backups/reminders.log`.
+- **Turn it off:** `ATTENDANCE_WEB_CLOCK=false` in `uat.env`, then `./uat.sh start`. Without the head-turn
+  prompt: `ATTENDANCE_WEB_CLOCK_PROMPT=false`.
+
+Tell staff before using it: a photo is taken at each web clock-in and clock-out, and the network type is recorded.
+
 **People linked later (1.1.8).** Sign-ins are kept only for people already linked to their Microsoft
 account. When someone is linked later, by the Entra ID sync or when they first sign in to SIG TAMS, the
 next run reads their sign-ins of the last 7 days (`ENTRA_SIGNIN_LOOKBACK_DAYS`) as well, so their earlier
@@ -749,6 +772,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.25-update** | **Web clock-in with photos** on My attendance (section 9): a photo facing the camera matched to the HR photo, and a second with the head turned left or right as asked; recorded as on site, remote (VPN, allowed) or network not known; doubtful ones wait in Card reviews; photos deleted after 90 days; reminder to clock out (`./uat.sh reminders-schedule` once). The face service also returns the face landmarks. Migration 000029. **After installing:** `./uat.sh reminders-schedule` | **Update for 1.1.24** |
 | **1.1.24-update** | Sign-in page: with Microsoft sign-in on, the username and password fields are behind the link **Sign in with a username and password** (without Microsoft sign-in they show as before). No wallet in the package: the server keeps the SIG Identity APK from 1.1.23. No database change | **Update for 1.1.23** |
 | **1.1.23-update** | **Get SIG Identity:** staff download the SIG Identity wallet from `https://sigtams-<domain>/get` (no sign-in; Android phones; iPhones see how to clock in without it). QR code in My attendance; printable poster and the setting **Offer SIG Identity download** in Kiosks & accounts. The package carries the 64-bit APK (`app/wallet/`). `./uat.sh status` checks the download. No database change | **Update for 1.1.22** |
 | **1.1.22-update** | The wallet is **SIG Identity** (plan: `docs/sig-identity-implementation.md`): the issuer is shown as "SIG Identity Issuer" and the card as "SIG Employee Credential" (no "(UAT)"), and the card carries the officer's HR-confirmed photo, cropped to the face. Officers issue their card again to get the new names and the photo. The gateway and the issuer accept the larger requests a photo makes (64 KB headers). "SIG Identity" in the SIG TAMS screens. Install the wallet `SIG-Identity-0.22.1-sig.6-uat.apk` on test phones (remove SIG Trust Wallet first). No database change | **Update for 1.1.21** |

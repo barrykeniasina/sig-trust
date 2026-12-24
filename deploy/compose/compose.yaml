@@ -194,6 +194,9 @@ services:
       # Face templates (photo check of QR card clock-ins); see apps/face-service.
       FACE_SERVICE_URL: http://face-service:8080
       ATTENDANCE_SELF_REGISTRATION: ${ATTENDANCE_SELF_REGISTRATION:-true}
+      ATTENDANCE_WEB_CLOCK: ${ATTENDANCE_WEB_CLOCK:-true}
+      ATTENDANCE_WEB_CLOCK_ONSITE_NETWORKS: ${ATTENDANCE_WEB_CLOCK_ONSITE_NETWORKS:-}
+      ATTENDANCE_WEB_CLOCK_REMOTE_NETWORKS: ${ATTENDANCE_WEB_CLOCK_REMOTE_NETWORKS:-}
       ATTENDANCE_CREDENTIAL_SELF_SERVICE: ${ATTENDANCE_CREDENTIAL_SELF_SERVICE:-true}
       # Microsoft Entra ID (optional; disabled while the three values below are empty).
       ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}

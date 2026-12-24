@@ -68,6 +68,8 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/me/identity', [MyIdentityController::class, 'show']);
             Route::get('/me/identity/photo', [MyIdentityController::class, 'photo']);
             Route::get('/me/identity/card', [MyIdentityController::class, 'card']);
+            // Own web clock-in and clock-out with photos (1.1.25).
+            Route::get('/me/clock', [\App\Http\Controllers\Api\WebClockController::class, 'state']);
         });
         Route::middleware('perm:self_service,create')->group(function () {
             Route::post('/corrections', [CorrectionController::class, 'store']);
@@ -75,6 +77,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/me/leave-requests', [LeaveController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/photo', [MyIdentityController::class, 'storePhoto']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/card', [MyIdentityController::class, 'storeCard']);
+            Route::middleware('throttle:web-clock')->post('/me/clock', [\App\Http\Controllers\Api\WebClockController::class, 'store']);
         });
         // Own or team corrections (the list is limited to what the user may see).
         Route::middleware('role')->get('/corrections', [CorrectionController::class, 'index']);
@@ -132,6 +135,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/card-reviews', [CardReviewController::class, 'index']);
             Route::get('/card-reviews/{id}/photo', [CardReviewController::class, 'photo'])->whereUuid('id');
             Route::get('/card-reviews/{id}/reference-photo', [CardReviewController::class, 'reference'])->whereUuid('id');
+            Route::get('/card-reviews/{id}/turn-photo', [CardReviewController::class, 'turnPhoto'])->whereUuid('id');
         });
         Route::middleware('perm:attendance_review,update')->group(function () {
             Route::post('/card-reviews/{id}/decision', [CardReviewController::class, 'decide'])->whereUuid('id');

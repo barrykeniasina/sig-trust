@@ -7,6 +7,7 @@ import Notice from '../components/Notice';
 import PersonPerformance from '../components/PersonPerformance';
 import QrClockIn from '../components/QrClockIn';
 import WalletCard from '../components/WalletCard';
+import WebClock from '../components/WebClock';
 import { hours, localToday, type DaySummary } from '../types';
 
 export default function MyAttendance() {
@@ -42,6 +43,7 @@ export default function MyAttendance() {
   return (
     <>
       <h1>My attendance</h1>
+      {user.employee_id && <WebClock onClocked={load} />}
       {user.employee_id && (
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'summary'} className={`tab ${tab === 'summary' ? 'is-active' : ''}`} onClick={() => setTab('summary')}>

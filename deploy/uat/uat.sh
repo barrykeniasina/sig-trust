@@ -10,6 +10,8 @@
 #   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
 #   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
 #   ./uat.sh seed NAME     Add a prepared staff list, e.g. ./uat.sh seed SigIctsStaffSeeder (safe to run again)
+#   ./uat.sh reminders     Remind people still clocked in to clock out; clear old web clock-in photos (cron, every 5 minutes)
+#   ./uat.sh reminders-schedule   Run reminders every 5 minutes (cron)
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
 #   ./uat.sh backup        Stop, copy all data and keys to backups/, start again
@@ -482,6 +484,19 @@ backup_upload() {
     rm -rf -- "$old" && ok "removed $old from this server (more than $KEEP_HERE)"
   done
 }
+# Reminders to clock out, before each schedule ends (ATTENDANCE_CLOCKOUT_REMINDER_MINUTES), and
+# web clock-in photos cleared after ATTENDANCE_WEB_CLOCK_PHOTO_DAYS (1.1.25).
+reminders() {
+  load_settings
+  job_lock reminders 6 || return 0
+  dc exec -T attendance-api php artisan attendance:clockout-reminders < /dev/null
+  dc exec -T attendance-api php artisan attendance:web-clock-photos < /dev/null
+}
+reminders_schedule() {
+  { crontab -l 2>/dev/null | grep -v 'uat.sh reminders' || true
+    echo "*/5 * * * * cd $PWD && ./uat.sh reminders >> backups/reminders.log 2>&1"; } | crontab -
+  ok 'Every 5 minutes. Check: crontab -l, and tail backups/reminders.log'
+}
 backup_schedule() {
   load_settings; share_settings
   # The server clock is UTC: 02:00 Honiara (UTC+11, no summer time) is 15:00 UTC. It replaces any
@@ -518,7 +533,7 @@ reset() {
 }
 
 case "${1:-}" in
-  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;; seed) shift; seed "$@" ;;
+  init) init ;; make-test-ca) make_test_ca ;; start) start ;; status) status ;; users) users ;; sync) sync ;; signins) shift; signins "$@" ;; seed) shift; seed "$@" ;; reminders) reminders ;; reminders-schedule) reminders_schedule ;;
   logs) load_settings; shift; dc logs --tail 200 "$@" ;;
   stop) load_settings; dc stop ;;
   backup) backup ;; backup-share) backup_share ;; backup-upload) backup_upload ;; backup-schedule) backup_schedule ;; restore) shift; restore "$@" ;; reset) reset ;;

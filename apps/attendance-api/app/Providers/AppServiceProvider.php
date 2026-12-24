@@ -47,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
             ->by('registration|'.$request->ip()));
         RateLimiter::for('credential-offer', fn (Request $request) => Limit::perMinutes(10, 5)
             ->by('credential-offer|'.($request->user()?->id ?? $request->ip())));
+        // Own web clock-in and clock-out: a few presses a minute is plenty.
+        RateLimiter::for('web-clock', fn (Request $request) => Limit::perMinute(10)->by('web-clock|'.($request->user()?->id ?? $request->ip())));
         RateLimiter::for('wallet-app', fn (Request $request) => Limit::perMinute(60)->by('wallet-app|'.$request->ip()));
         RateLimiter::for('payroll-upload', fn (Request $request) => Limit::perHour(30)->by($request->user()?->id ?: $request->ip()));
         RateLimiter::for('calendar-sync', fn (Request $request) => Limit::perMinute(12)->by('calendar-sync|'.$request->user()?->id));
