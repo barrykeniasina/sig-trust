@@ -1,6 +1,6 @@
 # SIG Workforce implementation plan
 
-**25 December 2026 · SIG ICT Services pilot · Phase 4 in progress · Phase 4D agreed · Phase 5A designed for review**
+**25 December 2026 · SIG ICT Services pilot · Phase 4 in progress · Configurable modules decided · Phase 4D agreed · Phase 5A designed for review**
 
 SIG Workforce runs in the local Docker environment. The portal reads groups linked in Organisation through a dedicated Microsoft Graph connection. ICTSU-GrpIT is linked to SIG ICT Services Division under Finance and Treasury. It has no AMIS runtime dependency. UAT remains separate.
 
@@ -12,6 +12,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 2. Entra integration | Live locally | Read nested ICTS group membership and manager IDs. No operational sync or account provisioning. |
 | 3. Reporting lines | Live locally | Search, chart, accessible list, team focus, data exceptions and scheduled refresh. |
 | 4. Employee directory and reconciliation | In progress | Search scoped staff, review eligible matches and record or reverse individual HR-approved directory links. |
+| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Decided, not built. Comes before 4D | Switch each module on by ministry or division and change workflows on screen. |
 | 4D. [Manager change requests](#phase-4d--manager-change-requests) | Design agreed, not built | Request and approve ICTS manager changes, apply them in AD and check the result in Entra. |
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | Proposed next | Design and test annual leave and conditional Holiday Passage routing across ICTS and MoFT. |
 | 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Designed, for review | Route ICTS annual leave to the direct manager, Director and Corporate Services. |
@@ -108,6 +109,109 @@ Only designated directory administrators can access the combined linked snapshot
 2. Reconcile missing ICTS employee records with HR before any import. Decide separately whether to enable login provisioning or automatic matching after validation.
 3. Agree separate access rules before exposing photos, attendance histories or leave balances. No Phase 4 directory action changes employees, logins, roles, reporting assignments or leave approvals.
 
+## Directory and Workflow as configurable modules
+
+**Decided 25 December 2026. Not built.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| How much of a workflow can be changed on screen? | Steps can be added, removed, reordered and assigned. A few safety locks always apply. |
+| Who changes a workflow? | Two people. One drafts it and a different person publishes it. |
+| How is a module switched on? | Per ministry, division or unit, by the Administrator. ICTS only at first. |
+
+### What is hardcoded today and what replaces it
+
+| Today | Replacement |
+|---|---|
+| Chart and directory access from user IDs in `WORKFORCE_ADMIN_IDS` and `WORKFORCE_REVIEWER_IDS` | Permission modules under Roles, limited to each person's organisation |
+| One approved directory unit, set by a migration | An **Approved for directory** setting on each linked group, for any number of units |
+| ICTS named in the snapshot, audit records and screen text | The unit of the linked group |
+| Director from `WORKFORCE_ICTS_DIRECTOR_ID` | The office holder recorded for the unit |
+| Supervisor then HR, fixed in the leave code | A published workflow for the unit. The present steps remain where none is published. |
+
+The Entra connection details, the refresh interval and `WORKFORCE_REPORTING_ENABLED` stay in the server settings. That flag remains the master switch for reading Entra.
+
+### Switching a module on
+
+1. **Administration → Modules** shows each module and the units where it is on. Only the Administrator can change it, with a reference. Every change is audited.
+2. A setting covers the unit and everything below it. A lower unit can have its own setting, and the nearest one wins. With no setting, the module is off.
+3. A person can use a module only when it is on for the unit, their role has the permission and the unit is within their organisation. The API checks all three.
+4. Switching a module off hides its screens and stops new requests. Records are kept. Open requests can still be finished or cancelled.
+
+### Permissions
+
+| Permission module | Create | Read | Update |
+|---|---|---|---|
+| `reporting_lines` | | See the chart | Link groups and refresh |
+| `directory` | Link staff to employee records | See the directory | Approve groups for the directory, remove staff links |
+| `directory_changes` | Request a manager change | See requests | Act on HR steps |
+| `directory_apply` | | See approved AD tasks | Mark them applied |
+| `workflows` | Draft a workflow, record office holders and teams | See workflows | Publish or retire a workflow |
+
+**Access changes when the user ID lists are removed.** The built-in Administrator role receives these permissions, so every Administrator could see the directory, not only those listed today. Check who holds that role first. Chart reviewers need a role with `reporting_lines` read.
+
+Results must be limited on the server before any ministry other than ICTS is switched on. Today the browser filters the full linked chart. A manager outside the viewer's organisation is shown as outside it, without a name.
+
+### The workflow engine
+
+Manager changes and leave use the same engine. A workflow belongs to one request type and one unit, and is an ordered list of steps.
+
+| Part of a step | Choices |
+|---|---|
+| Who | Direct manager, new manager, office holder, team, or HR officers for the unit |
+| Action | Recommend, approve, or check and complete |
+| When it applies | Always, or only for a chosen leave type |
+| If nobody is found | HR review queue |
+| Reminder | Number of working days |
+
+The unit's own published workflow is used, or the nearest one above it. Without one, leave keeps the present supervisor and HR steps, and manager changes cannot be submitted.
+
+### Safety locks
+
+These are in the code and cannot be switched off on screen.
+
+1. Nobody approves their own request.
+2. Every workflow has at least one approval step, and the requester cannot be the only approver.
+3. A manager change is finished only when Entra shows it.
+4. Leave dates, overlaps and balance are checked again before leave becomes final.
+5. Nothing is approved because time has passed.
+6. A published version cannot be edited. Changes make a new version, and open requests stay on the old one.
+7. The person who drafts a version cannot publish it. This applies to the Administrator too.
+8. A workflow cannot be published while one of its offices or teams has nobody in it.
+
+Before publishing, **Try it** shows who each step would go to for a chosen employee, without sending anything.
+
+### Data
+
+| Table | Purpose |
+|---|---|
+| `unit_modules` | Module, unit, on or off, reference, who and when |
+| `directory_group_approvals` (existing) | Becomes the on-screen **Approved for directory** setting. The ICTS row stays. |
+| `approval_routes`, `approval_route_steps` | Versioned workflows, with who drafted and who published |
+| `approval_offices` | Who holds an office in a unit, from when to when, with a reference |
+| `approval_teams`, `approval_team_members` | Teams and their dated members |
+| `approval_tasks` | Each step of one request: assignee, how they were found, decision, stand-in, note and times |
+
+### Acceptance
+
+- [ ] ICTS sees no change in its chart, directory or links after the move.
+- [ ] A second test unit is switched on, linked, approved and given a workflow entirely on screen.
+- [ ] An HR officer cannot see or count people outside their organisation through any endpoint, export or search.
+- [ ] Each safety lock is tested against a direct API request.
+- [ ] Switching a module off stops new requests, and open ones can still be finished.
+- [ ] A new version does not alter an open request.
+
+### Build order
+
+| Order | Work |
+|---|---|
+| 1 | Module switches, permissions and server-side limits. Move ICTS onto them. |
+| 2 | Workflow engine, workflow screens, offices and teams |
+| 3 | Phase 4D manager changes, as the first workflow |
+| 4 | Phase 5A leave, in check mode first |
+
 ## Phase 4D — Manager change requests
 
 **Design agreed 25 December 2026. Not built.** Workforce becomes the place where a manager change is requested, approved and checked. AD stays the place where it is made. Workforce gets no write access to AD or Entra.
@@ -125,10 +229,12 @@ Only designated directory administrators can access the combined linked snapshot
 
 ### How a change moves
 
+This is the first ICTS workflow. Steps 2 and 3 are configurable. Steps 4 and 5 always follow.
+
 | Step | Who | What happens | Status after |
 |---|---|---|---|
-| 1. Request | HR officer or designated reporting administrator | Chooses the person, the new manager, an effective date and a reason. | `pending_manager` |
-| 2. Accept | New manager | Accepts or declines. Without a linked Workforce login, HR records their acceptance with a reference. | `pending_hr` |
+| 1. Request | HR officer or Administrator | Chooses the person, the new manager, an effective date and a reason. | `in_approval` |
+| 2. Accept | New manager | Accepts or declines. Without a linked Workforce login, HR records their acceptance with a reference. | `in_approval` |
 | 3. Approve | HR officer, not the requester | Approves or rejects with a reference. | `pending_ad` |
 | 4. Apply | AD administrator | From the effective date, sets the Manager field in AD and marks the task applied. | `applied` |
 | 5. Check | Workforce, at the next Entra refresh | Finds the new manager in Entra and closes the request. | `verified` |
@@ -150,7 +256,7 @@ A request can also end as `rejected` or `cancelled`. The requester or HR can can
 
 ### What happens to the Workforce supervisor
 
-The supervisor in the employee record decides who sees and approves a person's work, so the two must agree. At verification, Workforce updates `employees.supervisor_id` in the same transaction, if both people have a valid employee link. HR's approval covers this, including replacing a supervisor HR chose earlier. The audit entry keeps the old and new values.
+The supervisor in the employee record decides who sees and approves a person's work, so the two must agree. At verification, Workforce updates `employees.supervisor_id` in the same transaction, if both people have a valid employee link. A supervisor HR chose earlier is replaced only if the workflow had an HR step. Otherwise the update waits for HR. The audit entry keeps the old and new values.
 
 If either person is not linked, the request is still verified but shows **Workforce supervisor not updated**. It is applied at the first refresh after both links exist, provided Entra still shows the approved manager.
 
@@ -167,14 +273,13 @@ At the last recorded check, 57 of 71 ICTS members had no manager. Single request
 
 ### Data
 
-One migration adds two tables.
+Approvals are recorded in the shared `approval_tasks` table. One new table holds the change itself.
 
 | Table | Main fields |
 |---|---|
 | `directory_changes` | tenant, person object ID, change type (`manager`), previous and new manager object IDs, effective date, reason, batch reference, status, requested by, applied by and at, verified at, supervisor updated at |
-| `directory_change_decisions` | change, step (`manager` or `hr`), decision, decided by, reference, note, time |
 
-A filtered unique index allows one open request per tenant and person. Decisions are added and never edited.
+A filtered unique index allows one open request per tenant and person.
 
 The refresh also reads `onPremisesSyncEnabled` and `onPremisesSamAccountName`. They stay in the encrypted snapshot and are left out of the chart response. Confirm that the current Graph permission returns them.
 
@@ -185,12 +290,12 @@ The existing **Reporting manager** option in [the review form](apps/attendance-w
 | Who | Can do |
 |---|---|
 | HR officer whose organisation covers ICTS | Request, approve others' requests, use the missing managers screen |
-| Designated reporting administrator | Request and view |
+| Administrator | Request and view |
 | New manager | See and answer requests naming them |
 | AD administrator | See approved tasks and mark them applied |
 | The person | Is notified when the change is verified |
 
-Two permission modules are added to [Modules.php](apps/attendance-api/app/Support/Modules.php): `directory_changes` to request, read and approve, and `directory_apply` for the AD task. The AD administrator gets a new role holding only the second one. HR sees ICTS names, titles and work emails on these screens, not the full Employee Directory.
+Access uses the `directory_changes` and `directory_apply` permissions in [Modules.php](apps/attendance-api/app/Support/Modules.php). The AD administrator gets a new role holding only the second one. HR sees ICTS names, titles and work emails on these screens, not the full Employee Directory.
 
 ### API and screens
 
@@ -199,7 +304,7 @@ Two permission modules are added to [Modules.php](apps/attendance-api/app/Suppor
 | GET | `/directory-changes` | Requests the user may see, by status |
 | GET | `/directory-changes/missing-managers` | People without a manager |
 | POST | `/directory-changes` | Submit one request or a batch |
-| POST | `/directory-changes/{id}/decision` | New manager or HR decision |
+| POST | `/directory-changes/{id}/decision` | Decision on the current step |
 | POST | `/directory-changes/{id}/applied` | AD administrator reports the change made |
 | POST | `/directory-changes/{id}/cancel` | Cancel before it is applied |
 | GET | `/directory-changes/ad-tasks.csv` | Approved changes ready for AD |
@@ -280,7 +385,7 @@ Track leave and Holiday Passage separately. Skip Payroll when no passage is due.
 
 ## Phase 5A — Approval routes for ICTS leave
 
-**Proposed design, 25 December 2026. Not built.** This is the build design for the leave part of Phase 5. It starts after Phase 4D has given ICTS confirmed managers.
+**Proposed design, 25 December 2026. Not built.** This is the leave workflow for ICTS, built on the [Workflow module](#directory-and-workflow-as-configurable-modules). It starts after Phase 4D has given ICTS confirmed managers.
 
 ### Why the current approval cannot be reused as it is
 
@@ -332,14 +437,7 @@ Entra group membership and job titles never give approval authority. Office hold
 - [LeaveService](apps/attendance-api/app/Services/Leave/LeaveService.php) keeps the date, overlap and balance checks and remains the only code that writes the leave record. The route decides who acts next.
 - The Director's decision fills the existing supervisor fields and step 3 fills the existing HR fields. The full history is in the route tasks.
 
-| Table | Purpose |
-|---|---|
-| `approval_routes`, `approval_route_steps` | Versioned routes, their unit, request type, dates and ordered steps |
-| `approval_offices` | Who holds an office in a unit, from when to when, with the HR reference |
-| `approval_teams`, `approval_team_members` | Processing teams and their dated members |
-| `approval_tasks` | Each step of one request: assignee, how they were found, decision, stand-in, note and times |
-
-Routes are first loaded from a reviewed configuration file. An editing screen can wait until a second ministry needs one. A new permission module, `approval_routes`, lets HR maintain offices and teams.
+Leave uses the shared workflow tables, screens and safety locks. It adds no tables of its own.
 
 ### Trying it safely
 
@@ -365,7 +463,7 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 | Order | Work | Needs first |
 |---|---|---|
 | 1 | Link ICTS staff to employee records (Phase 4) | HR roster |
-| 2 | Build Phase 4D and complete the missing managers | Named HR approver and AD administrator |
+| 2 | Build the modules, then Phase 4D, and complete the missing managers | Named HR approver and AD administrator |
 | 3 | Build Phase 5A and run it in check mode | Confirmed managers, Director and Corporate Services team |
 | 4 | Publish the ICTS annual leave route | HR and Director sign-off on check mode results |
 | 5 | Design and build Phase 5B | MoFT Finance and Payroll decisions |
@@ -375,7 +473,8 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 1. **MoFT HR:** name the HR approver for ICTS and an alternate.
 2. **ICTS:** name the AD administrator, an alternate, and the ICT Corporate Services team members.
 3. **HR and the Director:** confirm that leave is final after the Corporate Services check.
-4. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
+4. **ICTS and HR:** name the person who drafts workflows and the person who publishes them.
+5. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
 
 ## Original ICTS pilot reference
 
