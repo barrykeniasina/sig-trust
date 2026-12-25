@@ -60,7 +60,7 @@ const NAV: { group: string; items: Item[] }[] = [
     group: 'People',
     items: [
       { to: '/people', label: 'People & credentials', short: 'People', icon: IdCard, show: (u) => may(u, 'people') },
-      { to: '/organisation', label: 'Organisation', icon: Network, show: (u) => may(u, 'organisation') },
+      { to: '/organisation', label: 'Organisation', icon: Network, show: (u) => may(u, 'organisation') || !!u.reporting_access },
       { to: '/schedules', label: 'Work schedules', short: 'Schedules', icon: Clock, show: (u) => may(u, 'schedules') },
       { to: '/payroll', label: 'Payroll headcount check', short: 'Payroll check', icon: Scale, show: (u) => may(u, 'payroll_check') },
     ],
@@ -162,7 +162,7 @@ function Portal() {
 }
 
 /**
- * The SIG TAMS app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
+ * The SIG Workforce app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
  * a 64 px header with the breadcrumb and the user menu, the page, and a footer bar.
  * The sidebar folds to icons on wide screens and slides in on small ones.
  */
@@ -220,11 +220,11 @@ function Shell({
     <div className={`ax-shell${drawer ? ' is-drawer' : ''}`}>
       <header className="ax-topbar">
         <div className="ax-topbar-inner">
-          <Link to="/" className="ax-brand-link" title="SIG TAMS">
+          <Link to="/" className="ax-brand-link" title="SIG Workforce">
             <span className="ax-brand-mark">
               <img src={LOGO_URL} alt="" />
             </span>
-            <span className="ax-brand-name">SIG TAMS</span>
+            <span className="ax-brand-name">SIG Workforce</span>
           </Link>
 
           <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
@@ -333,7 +333,7 @@ function Shell({
       <div className="ax-subbar">
         <div className="ax-subbar-inner">
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
-            <Link to="/">SIG TAMS</Link>
+            <Link to="/">SIG Workforce</Link>
             <ChevronRight size={13} aria-hidden />
             <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
           </nav>
@@ -347,7 +347,7 @@ function Shell({
       <main className="ax-main page">{children}</main>
       <footer className="ax-footer">
         <span className="ax-footer-group">
-          <strong>SIG TAMS</strong>
+          <strong>SIG Workforce</strong>
           <span className="ax-footer-sep">·</span>
           <span>Solomon Islands Government</span>
         </span>

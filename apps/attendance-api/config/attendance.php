@@ -1,6 +1,6 @@
 <?php
 
-// SIG TAMS settings. Values come from the Compose environment
+// SIG Workforce settings. Values come from the Compose environment
 // (project .env); the defaults are for local development only.
 return [
     // Local time used for display and day boundaries. Events are stored in UTC.
@@ -78,7 +78,7 @@ return [
         'reminder_minutes' => (int) env('ATTENDANCE_CLOCKOUT_REMINDER_MINUTES', 15),
     ],
 
-    // "Get SIG Identity" (1.1.23): the SIG Identity APK and wallet.json, from a SIG TAMS update.
+    // "Get SIG Identity" (1.1.23): the SIG Identity APK and wallet.json, from a SIG Workforce update.
     'wallet' => [
         'dir' => env('ATTENDANCE_WALLET_DIR', '/var/www/wallet'),
     ],

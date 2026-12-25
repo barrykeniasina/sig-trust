@@ -29,7 +29,11 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
       .catch(() => undefined)
       .finally(() => setLoaded(true));
     // Drop ?sso_error from the address bar so a reload does not repeat the message.
-    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('sso_error')) {
+      url.searchParams.delete('sso_error');
+      window.history.replaceState(window.history.state, '', url);
+    }
   }, []);
 
   async function submit(event: FormEvent) {
@@ -50,10 +54,10 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
   return (
     <div className="login">
       <div className="card login-card">
-        <img src={LOGO_URL} alt="SIG TAMS" className="login-logo" />
-                  <p className="login-links">
-            SIG Time and Attendance Management System (TAMS)
-          </p>
+        <img src={LOGO_URL} alt="SIG Workforce" className="login-logo" />
+        <p className="login-links">
+          SIG Workforce · Time &amp; Attendance and Leave
+        </p>
         <h1>Sign in</h1>
         <Notice kind="error">{error}</Notice>
         {options.entra && (

@@ -114,7 +114,7 @@ final class CalendarReader
         $categories = array_map('strtolower', $event['categories'] ?? []);
         $availability = $event['showAs'] ?? '';
         if (($event['isCancelled'] ?? true) || ($event['responseStatus']['response'] ?? '') === 'declined'
-            || array_intersect(['sig time', 'sig tams'], $categories) || ! in_array($availability, ['busy', 'oof', 'workingElsewhere'], true)) {
+            || array_intersect(['sig time', 'sig tams', 'sig workforce'], $categories) || ! in_array($availability, ['busy', 'oof', 'workingElsewhere'], true)) {
             return null;
         }
         $kind = match ($availability) {

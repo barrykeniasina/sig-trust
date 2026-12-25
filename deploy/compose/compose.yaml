@@ -131,7 +131,7 @@ services:
     logging: *logging
     restart: unless-stopped
 
-  # --- Phase 2: SIG TAMS (attendance) (loopback gateway only) -------------------------
+  # --- Phase 2: SIG Workforce (attendance) (loopback gateway only) -------------------------
   attendance-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -154,8 +154,10 @@ services:
   attendance-api:
     build: ../../apps/attendance-api
     image: sig-attendance-api:dev
-    environment:
-      APP_NAME: SIG TAMS
+    environment: &workforce-env
+      APP_NAME: SIG Workforce
+      CACHE_PREFIX: sig-tams-cache-
+      REDIS_PREFIX: sig-tams-database-
       APP_ENV: local
       APP_DEBUG: "false"
       APP_KEY: ${ATTENDANCE_APP_KEY:?Run scripts/bootstrap.py}
@@ -204,6 +206,16 @@ services:
       ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
       ENTRA_REDIRECT_URI: ${ENTRA_REDIRECT_URI:-https://trust-attendance.support-si.quest/attendance/api/v1/auth/entra/callback}
       ENTRA_SYNC_GROUP_ID: ${ENTRA_SYNC_GROUP_ID:-}
+      WORKFORCE_ENTRA_TENANT_ID: ${WORKFORCE_ENTRA_TENANT_ID:-}
+      WORKFORCE_ENTRA_CLIENT_ID: ${WORKFORCE_ENTRA_CLIENT_ID:-}
+      WORKFORCE_ENTRA_CLIENT_SECRET: ${WORKFORCE_ENTRA_CLIENT_SECRET:-}
+      WORKFORCE_REPORTING_DEMO: ${WORKFORCE_REPORTING_DEMO:-false}
+      WORKFORCE_REPORTING_ENABLED: ${WORKFORCE_REPORTING_ENABLED:-false}
+      WORKFORCE_REVIEWER_IDS: ${WORKFORCE_REVIEWER_IDS:-}
+      WORKFORCE_ADMIN_IDS: ${WORKFORCE_ADMIN_IDS:-}
+      WORKFORCE_REFRESH_MINUTES: ${WORKFORCE_REFRESH_MINUTES:-30}
+      WORKFORCE_ICTS_GROUP_IDS: ${WORKFORCE_ICTS_GROUP_IDS:-}
+      WORKFORCE_ICTS_DIRECTOR_ID: ${WORKFORCE_ICTS_DIRECTOR_ID:-}
       ENTRA_EMPLOYEE_ID_ATTRIBUTE: ${ENTRA_EMPLOYEE_ID_ATTRIBUTE:-employeeId}
       ENTRA_AUTO_PROVISION: ${ENTRA_AUTO_PROVISION:-true}
       ENTRA_MANAGERS_SUPERVISE: ${ENTRA_MANAGERS_SUPERVISE:-true}
@@ -245,6 +257,16 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
     # No route out: photos and templates never leave this machine.
     networks: [face]
+    logging: *logging
+    restart: unless-stopped
+
+  reporting-scheduler:
+    image: sig-attendance-api:dev
+    environment: *workforce-env
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      attendance-api:
+        condition: service_started
     logging: *logging
     restart: unless-stopped
 

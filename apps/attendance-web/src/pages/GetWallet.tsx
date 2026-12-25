@@ -12,7 +12,7 @@ export interface WalletApp {
   download_url: string | null;
 }
 
-/** The short address on posters and QR codes: https://<SIG TAMS host>/get */
+/** The short address on posters and QR codes: https://<SIG Workforce host>/get */
 export const GET_ADDRESS = `${window.location.origin}/get`;
 
 type Device = 'android' | 'iphone' | 'computer';
@@ -84,7 +84,7 @@ export default function GetWallet() {
               Show the Android download
             </button>
           )}{' '}
-          <Link to="/">SIG TAMS</Link>
+          <Link to="/">SIG Workforce</Link>
         </p>
       </div>
     </div>
@@ -119,11 +119,11 @@ function Android({ info }: { info: WalletApp }) {
           SIG Identity is safe when it comes from this page.
         </li>
         <li>
-          <strong>Open SIG Identity</strong> and set the app lock (PIN or fingerprint). Then sign in to SIG TAMS on a computer, open{' '}
+          <strong>Open SIG Identity</strong> and set the app lock (PIN or fingerprint). Then sign in to SIG Workforce on a computer, open{' '}
           <em>My attendance</em> and choose <em>Get my wallet credential</em> to add your card.
         </li>
       </ol>
-      <p className="muted get-rule">Install SIG Identity only from this SIG TAMS page, never from a message or a file someone sends you.</p>
+      <p className="muted get-rule">Install SIG Identity only from this SIG Workforce page, never from a message or a file someone sends you.</p>
       <details className="get-checksum">
         <summary>For IT staff: checksum</summary>
         <p>

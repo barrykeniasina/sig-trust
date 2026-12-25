@@ -1,7 +1,7 @@
 /*
- * SIG TAMS — the SIG AMIS "Executive Slate & Ledger" look (ported from
- * SIG-AMIS sig-amis-portal/public/theme/css/apex-ui.css), recoloured to Solomon Islands green:
- * slate surfaces, a green top navigation bar, green brand with a flag-yellow accent, DM Sans text and Plus Jakarta Sans headings, on Bootstrap 5.
+ * SIG Workforce — the SIG AMIS "Executive Slate & Ledger" look (ported from
+ * SIG-AMIS sig-amis-portal/public/theme/css/apex-ui.css), using the SIG Workforce logo palette.
+ * Slate surfaces, blue navigation, DM Sans text and Plus Jakarta Sans headings, on Bootstrap 5.
  * Use the --ax-* tokens for new styles instead of hard-coded colours.
  */
 :root {
@@ -19,11 +19,11 @@
   --ax-text-muted: #64748b;
   --ax-text-subtle: #94a3b8;
   /* Brand */
-  --ax-brand: #15803d;
-  --ax-brand-hover: #166534;
-  --ax-brand-soft: #f0fdf4;
-  --ax-brand-soft-border: #bbf7d0;
-  --ax-ink: #0f172a;
+  --ax-brand: #016ccb;
+  --ax-brand-hover: #0055a3;
+  --ax-brand-soft: #eff6ff;
+  --ax-brand-soft-border: #bfdbfe;
+  --ax-ink: #021638;
   --ax-ink-hover: #1e293b;
   /* Semantics */
   --ax-positive: #059669; --ax-positive-strong: #047857; --ax-positive-soft: #ecfdf5; --ax-positive-border: #a7f3d0;
@@ -31,13 +31,13 @@
   --ax-pending: #d97706; --ax-pending-strong: #b45309; --ax-pending-soft: #fffbeb; --ax-pending-border: #fde68a;
   --ax-info: #0284c7; --ax-info-strong: #0369a1; --ax-info-soft: #f0f9ff; --ax-info-border: #bae6fd;
   --ax-neutral-soft: #f1f5f9; --ax-neutral-border: #e2e8f0;
-  /* Sidebar (always dark) */
-  --ax-nav-bg: #14532d;
-  --ax-nav-bg-deep: #0c3b20;
+  /* Kiosk header */
+  --ax-nav-bg: var(--ax-brand);
+  --ax-nav-bg-deep: var(--ax-brand-hover);
   --ax-accent: #fcd116; /* flag yellow */
-  --ax-nav-border: #1f6b3f;
-  --ax-nav-text: #ecfdf5;
-  --ax-nav-text-muted: #bbe5c8;
+  --ax-nav-border: #004b91;
+  --ax-nav-text: #eff6ff;
+  --ax-nav-text-muted: #bfdbfe;
   --ax-nav-hover: rgba(255, 255, 255, 0.08);
   --ax-nav-active: rgba(255, 255, 255, 0.14);
   /* Type */
@@ -52,22 +52,22 @@
   --ax-shadow-1: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
   --ax-shadow-2: 0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.05);
   --ax-shadow-3: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
-  --ax-focus-ring: 0 0 0 3px rgba(21, 128, 61, 0.2);
+  --ax-focus-ring: 0 0 0 3px rgba(1, 108, 203, 0.2);
   --ax-header: 60px;
   --ax-page-max: 1440px;
   /* Bootstrap hand-off */
-  --bs-primary: #15803d;
-  --bs-primary-rgb: 21, 128, 61;
+  --bs-primary: var(--ax-brand);
+  --bs-primary-rgb: 1, 108, 203;
   --bs-body-font-family: var(--ax-font);
   --bs-body-color: var(--ax-text-body);
   --bs-body-bg: var(--ax-canvas);
   --bs-border-color: var(--ax-border);
   --bs-link-color: var(--ax-brand-hover);
-  --bs-link-hover-color: #14532d;
+  --bs-link-hover-color: #003d79;
 
   /* Older names still used by a few components (kiosk, printed card). */
-  --navy: #0f172a;
-  --blue: var(--ax-info);
+  --navy: var(--ax-ink);
+  --blue: var(--ax-brand);
   --green: var(--ax-positive);
   --red: var(--ax-negative);
   --muted: var(--ax-text-muted);
@@ -83,7 +83,7 @@ h1 { font-size: 1.35rem; font-weight: 700; margin: 0 0 1rem; }
 h2 { font-size: 1rem; font-weight: 700; margin: 0 0 0.75rem; }
 h3 { font-size: 0.92rem; font-weight: 700; margin: 0.5rem 0; }
 a { color: var(--ax-brand-hover); }
-a:hover { color: #14532d; }
+a:hover { color: #003d79; }
 small, .muted, .hint { color: var(--ax-text-muted); }
 .hint { font-size: 12.5px; }
 .loading { padding: 2rem; color: var(--ax-text-muted); }
@@ -142,7 +142,7 @@ input, select, textarea {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 input::placeholder, textarea::placeholder { color: var(--ax-text-subtle); }
-input:focus, select:focus, textarea:focus { border-color: var(--ax-ink); box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.1); outline: 0; }
+input:focus, select:focus, textarea:focus { border-color: var(--ax-brand); box-shadow: var(--ax-focus-ring); outline: 0; }
 input[type='checkbox'], input[type='radio'] { width: auto; min-height: 0; accent-color: var(--ax-brand); }
 input[type='file'] { padding: 0.3rem; }
 textarea { min-height: 72px; }
@@ -152,7 +152,7 @@ label.checkbox { display: block; font-weight: 400; font-size: 13px; margin: 0.35
 label.checkbox input { margin-right: 0.4rem; }
 .field-error { display: block; color: var(--ax-negative); font-size: 12px; margin-top: 0.2rem; }
 
-/* ---------- App shell: green top bar, white page-trail strip, footer bar ---------- */
+/* ---------- App shell: blue navigation, white page-trail strip, footer bar ---------- */
 .ax-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .ax-topbar {
   position: sticky; top: 0; z-index: 1030; color: var(--ax-brand);
@@ -228,7 +228,7 @@ button.ax-topnav-link { border: 0; border-radius: 0; box-shadow: none; backgroun
 .ax-user-button .ax-user-role { color: var(--ax-brand); opacity: 0.8; }
 .ax-avatar {
   width: 32px; height: 32px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
-  background: linear-gradient(135deg, #166534, #22c55e); color: #fff; font-family: var(--ax-font-display); font-size: 12px; font-weight: 700;
+  background: linear-gradient(135deg, var(--ax-brand-hover), var(--ax-brand)); color: #fff; font-family: var(--ax-font-display); font-size: 12px; font-weight: 700;
   box-shadow: 0 0 0 2px var(--ax-brand-soft-border);
 }
 .ax-avatar-lg { width: 36px; height: 36px; font-size: 13px; box-shadow: 0 0 0 2px var(--ax-surface-sunken); }
@@ -581,7 +581,7 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .kiosk { min-height: 100vh; display: flex; flex-direction: column; background: #fff; font-family: var(--ax-font); }
 .kiosk h1 { font-family: var(--ax-font-display); }
 .kiosk-actions button, .kiosk button { box-shadow: none; }
-.kiosk-header { display: flex; align-items: center; gap: 1rem; padding: 0.8rem 1.5rem; color: #fff; background: linear-gradient(180deg, var(--ax-nav-bg), var(--ax-nav-bg-deep)); border-bottom: 3px solid var(--ax-accent); }
+.kiosk-header { display: flex; align-items: center; gap: 1rem; padding: 0.8rem 1.5rem; color: #fff; background: linear-gradient(180deg, var(--ax-nav-bg), var(--ax-nav-bg-deep)); border-bottom: 3px solid var(--ax-ink); }
 .kiosk-header img { height: 52px; background: #fff; border-radius: 8px; padding: 4px; }
 .kiosk-header div { display: flex; flex-direction: column; }
 .kiosk-header span { opacity: 0.85; font-size: 0.9rem; }
@@ -620,7 +620,7 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
   background: #fff; color: #111; overflow: hidden; display: flex; flex-direction: column; font-size: 3mm; line-height: 1.25;
   print-color-adjust: exact; -webkit-print-color-adjust: exact; margin: 0.5rem 0 1rem;
 }
-.print-card-band { background: var(--navy); color: #fff; height: 10mm; display: flex; align-items: center; gap: 2.5mm; padding: 0 3.5mm; flex: none; }
+.print-card-band { background: var(--ax-brand); color: #fff; height: 10mm; display: flex; align-items: center; gap: 2.5mm; padding: 0 3.5mm; flex: none; }
 .print-card-band img { height: 7.5mm; width: auto; background: #fff; border-radius: 1mm; padding: 0.3mm; }
 .print-card-band div { display: flex; flex-direction: column; }
 .print-card-band strong { font-size: 3.4mm; letter-spacing: 0.1mm; }
@@ -695,7 +695,7 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 /* Outlook reconciliation (1.1.18) */
 .chip { display: inline-block; border-radius: 999px; padding: .1rem .55rem; font-size: .8rem; font-weight: 600; background: var(--ax-surface-2, #eef2f5); }
 .reconcile-unresolved { background: #fff4d6; color: #7a5400; }
-.reconcile-pending { background: #e5f0fb; color: #1f5f8b; }
+.reconcile-pending { background: #e5f0fb; color: var(--ax-brand-hover); }
 .reconcile-approved { background: #e3f4ea; color: #1d6b3a; }
 .reconcile-explained { background: #eef2f5; color: #3f4b57; }
 .reconcile-conflicting { background: #fde7e7; color: #9b1c1c; }

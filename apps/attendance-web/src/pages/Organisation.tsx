@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, ChevronDown, ChevronRight, Landmark, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import ReportingLines from './ReportingLines';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 import { useAuth } from '../auth';
@@ -85,6 +87,25 @@ const emptyUnit = (parent: Unit | null): UnitForm => ({
 });
 
 export default function Organisation() {
+  const { user, may } = useAuth();
+  const [params] = useSearchParams();
+  const structure = may('organisation');
+  const reporting = user.reporting_access && (!structure || params.get('view') === 'reporting-lines');
+  return (
+    <>
+      <h1>Organisation</h1>
+      {user.reporting_access && (
+        <nav className="tabs rl-tabs" aria-label="Organisation views">
+          {structure && <Link className={`tab ${!reporting ? 'is-active' : ''}`} to="/organisation" aria-current={!reporting ? 'page' : undefined}>Organisation structure</Link>}
+          <Link className={`tab ${reporting ? 'is-active' : ''}`} to="/organisation?view=reporting-lines" aria-current={reporting ? 'page' : undefined}>Reporting lines</Link>
+        </nav>
+      )}
+      {reporting ? <ReportingLines /> : structure && <OrganisationStructure />}
+    </>
+  );
+}
+
+function OrganisationStructure() {
   const { may, user } = useAuth();
   const canCreate = may('organisation', 'create');
   // Ministries (top-level units): the Administrator (full access) only. HR officers and
@@ -303,7 +324,6 @@ export default function Organisation() {
 
   return (
     <>
-      <h1>Organisation</h1>
       <p className="muted">
         Ministries, divisions and units, and where each person works. A unit's province decides which provincial holidays apply, and its
         schedule is used by everyone in it (and in the units below it) who has no schedule of their own.

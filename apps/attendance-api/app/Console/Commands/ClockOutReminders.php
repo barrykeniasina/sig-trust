@@ -52,7 +52,7 @@ class ClockOutReminders extends Command
         $calendar = WorkCalendar::for($employees->keys()->all(), $now->copy()->subDay()->toDateString(), $now->toDateString());
         $done = DB::table('clock_out_reminders')->where('work_date', '>=', $now->copy()->subDays(2)->toDateString())
             ->get(['employee_id', 'work_date'])->map(fn ($r) => $r->employee_id.'|'.substr((string) $r->work_date, 0, 10))->flip();
-        $via = WebClock::enabled() ? 'at the kiosk or on My attendance in SIG TAMS' : 'at the kiosk';
+        $via = WebClock::enabled() ? 'at the kiosk or on My attendance in SIG Workforce' : 'at the kiosk';
 
         foreach ($latest as $employeeId => $in) {
             $employee = $employees->get($employeeId);

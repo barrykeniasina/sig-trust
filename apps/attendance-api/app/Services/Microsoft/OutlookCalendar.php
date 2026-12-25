@@ -109,9 +109,9 @@ class OutlookCalendar
         $tz = config('attendance.calendar.time_zone');
         $name = $record->type?->name ?? ucfirst(str_replace('_', ' ', (string) $record->category));
         $response = GraphApp::client()->post('/users/'.rawurlencode($mailbox).'/events', [
-            'subject' => $name.' (SIG TAMS)',
-            'body' => ['contentType' => 'text', 'content' => 'Approved leave recorded in SIG TAMS ('.($record->approval_reference ?? 'leave '.$record->id).'). '
-                .'Changes are made in SIG TAMS; this event follows them.'],
+            'subject' => $name.' (SIG Workforce)',
+            'body' => ['contentType' => 'text', 'content' => 'Approved leave recorded in SIG Workforce ('.($record->approval_reference ?? 'leave '.$record->id).'). '
+                .'Changes are made in SIG Workforce; this event follows them.'],
             'start' => ['dateTime' => $record->start_date->toDateString().'T00:00:00', 'timeZone' => $tz],
             'end' => ['dateTime' => $record->end_date->copy()->addDay()->toDateString().'T00:00:00', 'timeZone' => $tz],
             'isAllDay' => true,
@@ -119,7 +119,7 @@ class OutlookCalendar
             'sensitivity' => 'private',
             'isReminderOn' => false,
             'responseRequested' => false,
-            'categories' => ['SIG TAMS'],
+            'categories' => ['SIG Workforce'],
             // Graph ignores a second create with the same transactionId: no duplicate events.
             'transactionId' => 'sigtime-leave-'.$record->id,
         ]);

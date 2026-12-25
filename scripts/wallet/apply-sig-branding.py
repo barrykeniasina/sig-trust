@@ -5,7 +5,7 @@ Usage: apply-sig-branding.py <wallet-copy-dir> <branding-dir>
 Never run against upstream/inji-wallet (the pinned checkout stays unmodified).
 Plan: docs/sig-identity-implementation.md.
 Changes: Android flavor `sig` (app name "SIG Identity", own application ID),
-launcher icons, splash, in-app logos, orange/purple palette -> SIG blue/green,
+launcher icons, splash, in-app logos, orange/purple palette -> SIG blue/navy,
 and "Inji" in English UI text. Upstream licence and notice files are kept, and About
 still credits Inji Wallet and MOSIP.
 Lock-down (strictly SIG): credentials only from the SIG issuer, sharing only with SIG
@@ -36,8 +36,8 @@ TAGLINE = 'For Solomon Islands Government staff'
 CREDENTIAL_TYPE = os.environ.get('SIG_CREDENTIAL_CONFIG_ID') or f'SIGEmployeeCredential_sd_jwt_{WALLET_ENV}'
 CREDENTIAL_VCT = os.environ.get('SIG_CREDENTIAL_VCT') or f'urn:sig:vct:employee-credential:{WALLET_ENV}:1'
 PALETTE = {  # upstream colour -> SIG colour (case-insensitive)
-    'FF5300': '005CB9', 'FB5103': '005CB9', 'EE8123': '005CB9',
-    '5B03AD': '188434', '951F6F': '0B2A5E',
+    'FF5300': '016CCB', 'FB5103': '016CCB', 'EE8123': '016CCB',
+    '5B03AD': '0055A3', '951F6F': '021638',
     'FFA85A': '8FBFEA', 'FDF1E6': 'E8F1FB',
 }
 
@@ -619,6 +619,8 @@ def main(root: Path, brand: Path):
     shutil.copyfile(brand / 'icon-1024.png', root / 'android/app/src/main/ic_launcher-playstore.png')
 
     # Palette
+    replace_once(root / "android/app/src/main/res/values/colors.xml",
+                 '<color name="colorPrimary">#023c69</color>', '<color name="colorPrimary">#016CCB</color>')
     pattern = re.compile('#(' + '|'.join(PALETTE) + ')', re.IGNORECASE)
     changed = 0
     for folder in ('assets', 'components', 'screens'):

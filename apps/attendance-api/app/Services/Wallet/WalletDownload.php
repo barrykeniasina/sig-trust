@@ -7,9 +7,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * "Get SIG Identity" (1.1.23): staff install the SIG Identity APK from SIG TAMS, without the
+ * "Get SIG Identity" (1.1.23): staff install the SIG Identity APK from SIG Workforce, without the
  * Play Store. The APK and its description (wallet.json: version, size, sha256, date) come with
- * a SIG TAMS update, in app/wallet/ on the server. The gateway serves the file itself, only when
+ * a SIG Workforce update, in app/wallet/ on the server. The gateway serves the file itself, only when
  * the API says so (X-Accel-Redirect), so the admin setting can turn the download off once
  * Intune installs the app.
  */

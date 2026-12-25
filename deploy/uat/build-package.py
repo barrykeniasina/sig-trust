@@ -106,7 +106,7 @@ def wallet(include, required):
     """app/wallet/ for the "Get SIG Identity" page: always the folder (so it belongs to the server
     user, not to Docker), and the SIG Identity APK with wallet.json when include."""
     folder = OUT / 'app/wallet'
-    write(folder / 'README.txt', 'The SIG Identity APK for https://<SIG TAMS host>/get, from a SIG TAMS update '
+    write(folder / 'README.txt', 'The SIG Identity APK for https://<SIG Workforce host>/get, from a SIG Workforce update '
           '(build-package.py --wallet).\nThe page and its download read this folder: no restart is needed.\n')
     if not include:
         return

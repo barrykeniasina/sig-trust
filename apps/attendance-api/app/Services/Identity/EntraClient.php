@@ -12,6 +12,28 @@ use Illuminate\Support\Facades\Http;
  */
 class EntraClient
 {
+    private ?string $reportingToken = null;
+
+    /** Keep reporting-only credentials and tokens isolated from sign-in and employee sync. */
+    public function forReporting(): self
+    {
+        $tenant = config('reporting.tenant_id');
+        $client = config('reporting.client_id');
+        $secret = config('reporting.client_secret');
+        if (! $tenant && ! $client && ! $secret) {
+            return $this;
+        }
+        if (! \Illuminate\Support\Str::isUuid($tenant) || ! \Illuminate\Support\Str::isUuid($client) || ! filled($secret)) {
+            throw new EntraException('REPORTING_SCOPE_INVALID');
+        }
+        $reader = clone $this;
+        $reader->reportingToken = $this->requestAppToken(
+            "https://login.microsoftonline.com/$tenant/oauth2/v2.0/token", $client, $secret
+        );
+
+        return $reader;
+    }
+
     public static function enabled(): bool
     {
         $c = config('attendance.entra');
@@ -177,6 +199,36 @@ class EntraClient
         }
     }
 
+    /** Strict, minimal group read for the ICTS chart. Never use the employee sync fallback. */
+    public function reportingMembers(string $group): \Generator
+    {
+        if (! \Illuminate\Support\Str::isUuid($group)) {
+            throw new EntraException('REPORTING_SCOPE_INVALID');
+        }
+        $path = config('attendance.entra.graph_url')."/groups/$group/transitiveMembers/microsoft.graph.user";
+        $url = $path.'?'.http_build_query([
+            '$select' => 'id,displayName,accountEnabled,department,jobTitle',
+            '$count' => 'true', '$top' => 999,
+        ]);
+        $seen = [];
+        do {
+            $seen[$url] = true;
+            $response = $this->graph(false)->withHeaders(['ConsistencyLevel' => 'eventual'])->get($url);
+            $page = $response->json();
+            if (! $response->ok() || ! is_array($page['value'] ?? null) || ! array_is_list($page['value'])) {
+                throw new EntraException(in_array($response->status(), [401, 403, 404], true) ? 'REPORTING_ACCESS_REVOKED' : 'GRAPH_UNAVAILABLE', 'Invalid membership page HTTP '.$response->status());
+            }
+            yield from $page['value'];
+            if (! array_key_exists('@odata.nextLink', $page)) {
+                return;
+            }
+            $url = $page['@odata.nextLink'];
+            if (! is_string($url) || ! str_starts_with($url, $path.'?') || isset($seen[$url])) {
+                throw new EntraException('GRAPH_UNAVAILABLE', 'Invalid membership continuation');
+            }
+        } while (true);
+    }
+
     /**
      * Each user's manager in Entra ID, 20 users per Graph batch request.
      *
@@ -193,11 +245,16 @@ class EntraClient
             if (! $response->ok()) {
                 throw new EntraException('GRAPH_UNAVAILABLE', 'manager batch HTTP '.$response->status());
             }
-            foreach ($response->json('responses') ?? [] as $answer) {
-                $id = $chunk[(int) ($answer['id'] ?? -1)] ?? null;
-                $status = (int) ($answer['status'] ?? 0);
-                if ($id === null) {
-                    continue;
+            $answers = $response->json('responses');
+            if (! is_array($answers) || ! array_is_list($answers) || count($answers) !== count($chunk)) {
+                throw new EntraException('GRAPH_UNAVAILABLE', 'Incomplete manager batch');
+            }
+            foreach ($answers as $answer) {
+                $key = $answer['id'] ?? null;
+                $id = is_string($key) ? ($chunk[$key] ?? null) : null;
+                $status = $answer['status'] ?? 0;
+                if ($id === null || array_key_exists($id, $out)) {
+                    throw new EntraException('GRAPH_UNAVAILABLE', 'Invalid manager batch reference');
                 }
                 if ($status === 404) {
                     $out[$id] = null;
@@ -205,7 +262,7 @@ class EntraClient
                     $out[$id] = $answer['body']['id'];
                 } else {
                     // A failed lookup must not clear anyone's supervisor: stop here.
-                    throw new EntraException('GRAPH_UNAVAILABLE', "manager of $id: HTTP $status");
+                    throw new EntraException('GRAPH_UNAVAILABLE', 'Invalid manager response');
                 }
             }
         }
@@ -262,26 +319,31 @@ class EntraClient
 
     private function graph(bool $withBase = true)
     {
-        $client = Http::withToken($this->appToken())->acceptJson()->timeout(20);
+        $client = Http::withToken($this->reportingToken ?? $this->appToken())->acceptJson()->timeout(20);
 
         return $withBase ? $client->baseUrl(config('attendance.entra.graph_url')) : $client;
     }
 
     private function appToken(): string
     {
-        return Cache::remember('entra:app-token', 3000, function () {
-            $response = Http::asForm()->timeout(15)->post($this->discovery()['token_endpoint'], [
-                'client_id' => config('attendance.entra.client_id'),
-                'client_secret' => config('attendance.entra.client_secret'),
-                'grant_type' => 'client_credentials',
-                'scope' => 'https://graph.microsoft.com/.default',
-            ]);
-            if (! $response->ok() || ! is_string($response->json('access_token'))) {
-                throw new EntraException('GRAPH_UNAVAILABLE', 'app token HTTP '.$response->status().' '.$response->json('error'));
-            }
+        return Cache::remember('entra:app-token', 3000, fn () => $this->requestAppToken(
+            $this->discovery()['token_endpoint'], config('attendance.entra.client_id'), config('attendance.entra.client_secret')
+        ));
+    }
 
-            return $response->json('access_token');
-        });
+    private function requestAppToken(string $endpoint, ?string $client, ?string $secret): string
+    {
+        $response = Http::asForm()->timeout(15)->post($endpoint, [
+            'client_id' => $client,
+            'client_secret' => $secret,
+            'grant_type' => 'client_credentials',
+            'scope' => 'https://graph.microsoft.com/.default',
+        ]);
+        if (! $response->ok() || ! is_string($response->json('access_token'))) {
+            throw new EntraException('GRAPH_UNAVAILABLE', 'app token HTTP '.$response->status().' '.$response->json('error'));
+        }
+
+        return $response->json('access_token');
     }
 
     private function discovery(): array

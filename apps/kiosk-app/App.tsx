@@ -27,7 +27,8 @@ import { checkFace, loadFaceModels, type FaceResult } from './src/face';
 import { counts, enqueue, getTrust, getValue, loadSettings, result as storedResult, saveSettings, wipe, type Settings } from './src/store';
 import { syncNow, type SyncState, type Terminal } from './src/sync';
 
-const NAVY = '#0b2a5e';
+const BLUE = '#016ccb';
+const NAVY = '#021638';
 const YELLOW = '#fcd116';
 const GREEN = '#1b7a3d';
 const RED = '#b42318';
@@ -87,7 +88,7 @@ export default function App() {
   let body: React.ReactNode;
   switch (screen.name) {
     case 'loading':
-      body = <ActivityIndicator size="large" color={NAVY} />;
+      body = <ActivityIndicator size="large" color={BLUE} />;
       break;
     case 'setup':
       body = (
@@ -190,7 +191,7 @@ function Header({ terminal, online, queued, onLongPress }: { terminal: Terminal 
       <Pressable onLongPress={onLongPress} delayLongPress={3000} style={styles.headerTitle}>
         <Image source={require('./assets/sig-time-logo.png')} style={styles.logo} />
         <View>
-          <Text style={styles.headerText}>SIG TAMS</Text>
+          <Text style={styles.headerText}>SIG Workforce</Text>
           {terminal && <Text style={styles.headerSub}>{terminal.site} · {terminal.terminal}</Text>}
         </View>
       </Pressable>
@@ -217,7 +218,7 @@ function Home({ onAction }: { onAction: (a: Action) => void }) {
       <Text style={styles.date}>{clock.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
       <View style={styles.actions}>
         <BigButton label="IN" color={GREEN} onPress={() => onAction('IN')} />
-        <BigButton label="OUT" color={NAVY} onPress={() => onAction('OUT')} />
+        <BigButton label="OUT" color={BLUE} onPress={() => onAction('OUT')} />
       </View>
       <Text style={styles.hint}>Tap IN or OUT, then show your QR card to the camera.</Text>
     </View>
@@ -233,7 +234,7 @@ function BigButton({ label, color, onPress }: { label: string; color: string; on
 }
 
 function Button({ label, onPress, kind = 'primary', disabled }: { label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean }) {
-  const colors = { primary: [NAVY, '#fff'], secondary: ['#fff', NAVY], danger: ['#fff', RED] }[kind];
+  const colors = { primary: [BLUE, '#fff'], secondary: ['#fff', BLUE], danger: ['#fff', RED] }[kind];
   return (
     <Pressable
       onPress={onPress}
@@ -498,7 +499,7 @@ function Wallet({ settings, action, onClose }: { settings: Settings; action: Act
           <QRCode value={session.qr} size={Math.min(width, height) * 0.5} quietZone={12} />
         </View>
       ) : (
-        <ActivityIndicator size="large" color={NAVY} />
+        <ActivityIndicator size="large" color={BLUE} />
       )}
       <Button label="Cancel" kind="secondary" onPress={onClose} />
     </View>
@@ -629,11 +630,11 @@ function SettingsScreen({ settings, sync, queue, terminal, onSync, onUnregister,
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#f4f6f9' },
-  header: { backgroundColor: NAVY, paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  header: { backgroundColor: BLUE, paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logo: { width: 40, height: 40, borderRadius: 6, backgroundColor: '#fff' },
   headerText: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  headerSub: { color: '#dfe6f2', fontSize: 14 },
+  headerSub: { color: '#fff', fontSize: 14 },
   headerStatus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   body: { flex: 1, padding: 24 },

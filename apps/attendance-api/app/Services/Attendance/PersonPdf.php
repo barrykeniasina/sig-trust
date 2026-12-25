@@ -92,7 +92,7 @@ final class PersonPdf
 </style></head><body>
 <div class="head">
   <div class="to">Attendance snapshot<br>Prepared by '.$e($s['prepared_by']).'<br>'.$e($s['generated_at']).'</div>
-  <img class="logo" src="'.SummaryPdf::logo().'" alt="SIG TAMS"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TAMS</div>
+  <img class="logo" src="'.SummaryPdf::logo().'" alt="SIG Workforce"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG Workforce</div>
   <h1>'.$e($who['name']).' · '.$e($s['label']).'</h1>
   <div class="sub">'.$e($who['employee_id']).' · '.$e($who['unit'] ?? 'No unit').' · '.$e($range).'</div>
 </div>
@@ -110,7 +110,7 @@ final class PersonPdf
 <h2>Waiting for a decision now</h2>
 <div>Reasons: '.$w['reasons'].' · leave requests: '.$w['leave'].' · corrections: '.$w['corrections'].'</div>
 <div class="notes"><b>A prompt for a conversation, not a decision.</b> '.$t['attended'].' days attended of '.$t['due'].' due. '.SummaryPdf::definitions($s['bands']).'</div>
-<div class="foot">SIG TAMS · Attendance snapshot · '.$e($who['name']).' · '.$e($s['label']).'</div>
+<div class="foot">SIG Workforce · Attendance snapshot · '.$e($who['name']).' · '.$e($s['label']).'</div>
 </body></html>';
     }
 }

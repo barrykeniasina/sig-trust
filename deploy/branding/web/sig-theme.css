@@ -1,27 +1,25 @@
 /*
  * SIG Trust theme for the upstream Inji Verify UI (v0.18.2), applied without a fork.
  * The UI runs with DEFAULT_THEME=car_theme (green icons); this stylesheet, injected by
- * the gateway, recolours that theme in Solomon Islands colours and swaps the logo.
+ * the gateway, recolours that theme in the SIG blue palette and swaps the logo.
  * Selectors depend on the pinned UI build: recheck after upgrading the image.
  */
 :root {
-  --sig-navy: #0b2a5e;
-  --sig-blue: #005cb9;
-  --sig-yellow: #fcd116;
-  --sig-green: #188434;
-  --sig-gradient: linear-gradient(90deg, #0b2a5e 0%, #005cb9 45%, #188434 100%);
-  --sig-light-gradient: linear-gradient(84deg, rgba(0, 92, 185, 0.07) 30%, rgba(24, 132, 52, 0.09) 100%);
+  --sig-navy: #021638;
+  --sig-blue: #016ccb;
+  --sig-gradient: linear-gradient(90deg, var(--sig-navy), var(--sig-blue));
+  --sig-light-gradient: linear-gradient(84deg, rgba(1, 108, 203, 0.07) 30%, rgba(1, 108, 203, 0.12) 100%);
 }
 
 body.car_theme {
   --iv-primary-color: var(--sig-blue);
-  --iv-logo-start-color: var(--sig-yellow);
+  --iv-logo-start-color: var(--sig-blue);
   --iv-header-background-color: #f2f7fc;
   --iv-page-background-color: #f8fafc;
-  --iv-horizontal-line: var(--sig-yellow);
+  --iv-horizontal-line: var(--sig-blue);
   --iv-active-tab-background: var(--sig-blue);
   --iv-arrow-background: #eef5fc;
-  --iv-gradient-scanning-line: linear-gradient(90deg, var(--sig-blue) 0%, var(--sig-green) 100%);
+  --iv-gradient-scanning-line: linear-gradient(90deg, var(--sig-blue) 0%, var(--sig-navy) 100%);
 }
 
 /* Theme gradients (compiled Tailwind classes in the upstream build) */
@@ -33,9 +31,9 @@ body .bg-car_theme-lighter-gradient {
   background-image: var(--sig-light-gradient) !important;
 }
 
-/* Theme icons: recolour the green icon gradients to blue -> green */
+/* Theme icons: recolour the green icon gradients to blue -> navy */
 body.car_theme stop[stop-color="#52AE32" i] { stop-color: var(--sig-blue); }
-body.car_theme stop[stop-color="#006535" i] { stop-color: var(--sig-green); }
+body.car_theme stop[stop-color="#006535" i] { stop-color: var(--sig-navy); }
 
 /* Navbar: replace the upstream logo with the SIG Trust shield and name */
 nav a[href="/"] > svg { display: none; }
@@ -61,7 +59,7 @@ nav a[href="/"]:has(> svg)::after {
   white-space: nowrap;
 }
 
-/* Thin flag-colour rule under the navbar */
+/* Blue rule under the navbar */
 nav::after {
   content: "";
   position: absolute;
@@ -69,5 +67,5 @@ nav::after {
   right: 0;
   bottom: -4px;
   height: 4px;
-  background: linear-gradient(90deg, var(--sig-blue) 0 46%, var(--sig-yellow) 46% 54%, var(--sig-green) 54% 100%);
+  background: var(--sig-blue);
 }

@@ -1,4 +1,4 @@
-"""SIG TAMS branding for the attendance application, from sigtamslogo.png (repository root).
+"""SIG Workforce branding for the attendance application, from branding/workforce/sigworkforce.png.
 
 Outputs:
 - apps/attendance-web/public/sig-time-logo.png  web logo (header, sign-in, kiosk, printed card)
@@ -12,9 +12,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-root = Path('/repo')
-logo = Image.open(root / 'sigtamslogo.png').convert('RGBA')
-# Trim the white margin around the green frame.
+root = Path(__file__).resolve().parents[1]
+logo = Image.open(root / 'branding/workforce/sigworkforce.png').convert('RGBA')
+# Trim the white margin around the blue frame.
 rgb = logo.convert('RGB')
 box = ImageChops.difference(rgb, Image.new('RGB', rgb.size, (255, 255, 255))).point(lambda v: 255 if v > 24 else 0).getbbox()
 logo = logo.crop(box) if box else logo
@@ -39,4 +39,4 @@ kiosk = root / 'apps/kiosk-app/assets'
 square(1024, 0.06, (255, 255, 255, 255)).convert('RGB').save(kiosk / 'icon.png', optimize=True)
 square(1024, 0.2).save(kiosk / 'splash-icon.png', optimize=True)
 square(512).save(kiosk / 'sig-time-logo.png', optimize=True)
-print('SIG TAMS branding written')
+print('SIG Workforce branding written')

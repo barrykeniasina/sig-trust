@@ -6,9 +6,9 @@ const allowHttp = process.env.KIOSK_ALLOW_HTTP === '1';
 
 module.exports = {
   expo: {
-    name: 'SIG TAMS Kiosk',
+    name: 'SIG Workforce Kiosk',
     slug: 'sig-kiosk',
-    version: '0.2.0',
+    version: '0.2.1',
     orientation: 'landscape',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -16,7 +16,7 @@ module.exports = {
     splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#ffffff' },
     android: {
       package: 'sb.gov.sig.kiosk',
-      versionCode: 3,
+      versionCode: 4,
       permissions: ['android.permission.CAMERA'],
       // Added by library defaults but not used: no audio, no shared storage, no overlay
       // window, no biometric unlock of the secure store, no vibration.

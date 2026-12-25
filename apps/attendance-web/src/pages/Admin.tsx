@@ -528,7 +528,7 @@ function WalletDownloadSettings({ onError, canChange }: { onError: (m: string) =
             {info.apk.date && `, ${info.apk.date}`}.
           </>
         ) : (
-          <>No SIG Identity APK on this server yet. It comes with a SIG TAMS update.</>
+          <>No SIG Identity APK on this server yet. It comes with a SIG Workforce update.</>
         )}
       </p>
       <label className="checkbox">

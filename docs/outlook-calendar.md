@@ -81,10 +81,10 @@ leave requests. Raw Graph identifiers, subjects and reply text are never stored.
 
 ## Approved leave in Outlook calendars (Microsoft 365)
 
-When leave is approved (a request approved by HR, or leave HR records directly), SIG TAMS
+When leave is approved (a request approved by HR, or leave HR records directly), SIG Workforce
 adds an all-day event to the person's own Outlook calendar:
 
-- subject "Annual leave (SIG TAMS)" (the leave type name), category "SIG TAMS";
+- subject "Annual leave (SIG Workforce)" (the leave type name), category "SIG Workforce";
 - shown as **Out of office**, marked **private**, no reminder, no meeting request;
 - covering the leave days in Solomon Islands time (Central Pacific Standard Time).
 
@@ -115,8 +115,8 @@ It uses the same app identity as email notifications (`docs/email-notifications.
    ```powershell
    Connect-ExchangeOnline
    # once per app (skip if done for email):
-   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "SIG TAMS"
-   # the mailboxes SIG TAMS may write to, e.g. a mail-enabled security group of pilot staff:
+   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "SIG Workforce"
+   # the mailboxes SIG Workforce may write to, e.g. a mail-enabled security group of pilot staff:
    New-ManagementScope -Name "SIG TAMS calendars" -RecipientRestrictionFilter "MemberOfGroup -eq '<group distinguished name>'"
    New-ManagementRoleAssignment -App <client-id> -Role "Application Calendars.ReadWrite" -CustomResourceScope "SIG TAMS calendars"
    ```

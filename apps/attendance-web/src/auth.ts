@@ -14,6 +14,7 @@ export interface User {
   scope?: Scope;
   /** module => actions the role grants (see Roles & permissions). */
   permissions?: Record<string, Action[]> | [];
+  reporting_access?: 'view' | 'refresh' | null;
   employee_id: string | null;
   department: string | null;
   auth_source?: 'local' | 'entra';

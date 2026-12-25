@@ -269,8 +269,8 @@ status() {
   load_settings
   local fails=0 c name host path want code
   step 'Addresses'
-  for c in "SIG TAMS web app|$ATTENDANCE_HOST|/attendance/|200" "SIG TAMS API|$ATTENDANCE_HOST|/attendance/api/healthz|200" \
-           "SIG TAMS database|$ATTENDANCE_HOST|/attendance/api/v1/registrations/departments|200" \
+  for c in "SIG Workforce web app|$ATTENDANCE_HOST|/attendance/|200" "SIG Workforce API|$ATTENDANCE_HOST|/attendance/api/healthz|200" \
+           "SIG Workforce database|$ATTENDANCE_HOST|/attendance/api/v1/registrations/departments|200" \
            "Issuer information|$ISSUER_HOST|/.well-known/openid-credential-issuer|200" "Issuer keys|$ISSUER_HOST|/v1/certify/.well-known/jwks.json|200" \
            "Wallet settings|$ISSUER_HOST|/v1/mimoto/allProperties|200" "Card logo|$ISSUER_HOST|/branding/sig-trust-logo.png|200" \
            "Verifier page|$VERIFY_HOST|/|200" "Verifier DID|$VERIFY_HOST|/v1/verify/did.json|200"; do
@@ -330,7 +330,7 @@ status() {
 }
 users() {
   load_settings
-  echo "SIG TAMS, https://$ATTENDANCE_HOST (first passwords: they do not follow later changes)"
+  echo "SIG Workforce, https://$ATTENDANCE_HOST (first passwords: they do not follow later changes)"
   echo "  admin        $ATTENDANCE_ADMIN_PASSWORD"
   [[ ${TEST_ACCOUNTS:-yes} != yes ]] || echo "  officer1, supervisor1, hr1, auditor1    $TEST_ACCOUNTS_PASSWORD"
   echo "Issuer portal, only on this server: https://localhost:${ADMIN_PORT:-9443}/issuer/"
@@ -454,7 +454,7 @@ backup_share() {
   # The folder is made when it is not there; a test file is written and removed again.
   local folder=$SHARE_DIR
   if [[ -n $folder ]]; then SHARE_DIR= smb "mkdir \"$folder\"" >/dev/null 2>&1 || true; SHARE_DIR=$folder; fi
-  echo "SIG TAMS backup test $(date -u)" > backups/.share-test
+  echo "SIG Workforce backup test $(date -u)" > backups/.share-test
   smb -v "$PWD/backups/.share-test:/data/test:ro" 'put /data/test sig-tams-share-test.txt; del sig-tams-share-test.txt' \
     || { rm -f "$new" backups/.share-test; die 'The file share did not accept the account or the folder. Nothing changed. Check the path, user name and password.'; }
   rm -f backups/.share-test; mv "$new" backup-share.cred; SHARE_CRED=backup-share.cred

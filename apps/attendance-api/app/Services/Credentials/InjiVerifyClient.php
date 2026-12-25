@@ -26,7 +26,7 @@ class InjiVerifyClient
             'responseCodeValidationRequired' => false,
             'presentationDefinition' => [
                 'id' => 'sig-attendance-employee',
-                'name' => 'SIG TAMS',
+                'name' => 'SIG Workforce',
                 'purpose' => 'Record your attendance at this kiosk.',
                 'input_descriptors' => [[
                     'id' => 'sig-employee-credential',

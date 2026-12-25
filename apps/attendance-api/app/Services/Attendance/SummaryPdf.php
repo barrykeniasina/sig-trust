@@ -16,13 +16,13 @@ final class SummaryPdf
 {
     public const CSS = '@page { margin: 13mm 12mm 12mm 12mm; }
 body { font-family: "DejaVu Sans", sans-serif; font-size: 8.4pt; color: #1d2a36; }
-.head { border-bottom: 2.5px solid #1f5f8b; padding-bottom: 6px; margin-bottom: 8px; }
+.head { border-bottom: 2.5px solid #016ccb; padding-bottom: 6px; margin-bottom: 8px; }
 .logo { float: left; width: 46px; height: 46px; margin: 0 10px 0 0; }
-.org { font-size: 7.6pt; letter-spacing: 0.6px; color: #1f5f8b; font-weight: bold; }
+.org { font-size: 7.6pt; letter-spacing: 0.6px; color: #016ccb; font-weight: bold; }
 h1 { font-size: 15pt; margin: 3px 0 2px; }
 .sub { font-size: 8.4pt; color: #4b5a68; }
 .to { float: right; text-align: right; font-size: 7.8pt; color: #4b5a68; }
-h2 { font-size: 9.4pt; margin: 9px 0 4px; color: #1f5f8b; border-bottom: 1px solid #d5dee6; padding-bottom: 2px; }
+h2 { font-size: 9.4pt; margin: 9px 0 4px; color: #016ccb; border-bottom: 1px solid #d5dee6; padding-bottom: 2px; }
 table { border-collapse: collapse; width: 100%; }
 .tiles td.tile { width: 25%; border: 1px solid #d5dee6; padding: 5px 6px; vertical-align: top; }
 .tl { font-size: 7pt; color: #4b5a68; }
@@ -33,7 +33,7 @@ table { border-collapse: collapse; width: 100%; }
 .b-good { background: #e3f3ea; color: #1d7a46; } .b-watch { background: #fff3d6; color: #8a5a00; } .b-concern { background: #fde4e1; color: #b3261e; }
 .months th, .months td { text-align: center; font-size: 7.2pt; padding: 1px 0; }
 .months td.bar { height: 42px; vertical-align: bottom; }
-.months td.bar div { width: 14px; margin: 0 auto; background: #1f5f8b; }
+.months td.bar div { width: 14px; margin: 0 auto; background: #016ccb; }
 .months .lbl { text-align: left; color: #4b5a68; width: 70px; }
 .methods td.method { border: 1px solid #d5dee6; padding: 3px 5px; font-size: 7.4pt; }
 .list th { text-align: left; font-size: 7.2pt; color: #4b5a68; border-bottom: 1px solid #d5dee6; padding: 2px 3px; }
@@ -54,14 +54,14 @@ table { border-collapse: collapse; width: 100%; }
     {
         $html = '<!doctype html><html><head><meta charset="utf-8"><style>'.self::CSS.'
             .day { border-bottom: 1px solid #d5dee6; padding: 4px 0; overflow-wrap: anywhere; }
-            .calendar { color: #1f5f8b; font-size: 7.7pt; }</style></head><body>
-            <div class="head"><div class="org">SIG TAMS · DAILY ATTENDANCE</div><h1>'
+            .calendar { color: #016ccb; font-size: 7.7pt; }</style></head><body>
+            <div class="head"><div class="org">SIG Workforce · DAILY ATTENDANCE</div><h1>'
             .e($report['from']).' – '.e($report['to']).'</h1>'
             .count($report['days']).' officer-days · Solomon Islands time</div>';
         if ($report['calendar']) {
             $html .= '<p>Outlook entries are self-reported. Confirmation acknowledges the report for that day only. Leave approval is separate. Reconciliation compares notices with approved records and pending requests.</p>';
         }
-        $html .= '<div class="foot">SIG TAMS · Confidential attendance report</div>';
+        $html .= '<div class="foot">SIG Workforce · Confidential attendance report</div>';
         foreach ($report['days'] as $row) {
             $status = ucfirst(str_replace('_', ' ', $row['status']));
             if ($row['leave']) {
@@ -118,7 +118,7 @@ hours Good ≥ '.$b['hours_rate']['good'].'%, Watch ≥ '.$b['hours_rate']['watc
         return (string) $pdf->output();
     }
 
-    /** The SIG TAMS logo as a data URI (dompdf reads no remote files). */
+    /** The SIG Workforce logo as a data URI (dompdf reads no remote files). */
     public static function logo(): string
     {
         $file = resource_path('branding/sig-time-logo.png');
@@ -213,7 +213,7 @@ hours Good ≥ '.$b['hours_rate']['good'].'%, Watch ≥ '.$b['hours_rate']['watc
         return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>'.self::CSS.'</style></head><body>
 <div class="head">
   <div class="to">Summary report<br>Prepared by '.$e($s['prepared_by']).'<br>'.$e($s['generated_at']).'</div>
-  <img class="logo" src="'.self::logo().'" alt="SIG TAMS"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG TAMS</div>
+  <img class="logo" src="'.self::logo().'" alt="SIG Workforce"><div class="org">SOLOMON ISLANDS GOVERNMENT · SIG Workforce</div>
   <h1>Summary report · '.$e($s['label']).'</h1>
   <div class="sub">'.$e($s['organisation']).' · '.$e($range).' · '.$num($s['staff']).' staff · compared with '.$e($s['previous']['label']).'</div>
 </div>
@@ -230,7 +230,7 @@ hours Good ≥ '.$b['hours_rate']['good'].'%, Watch ≥ '.$b['hours_rate']['watc
 <div class="notes"><b>How to read this report.</b> Days due: working days in each person\'s schedule, public holidays excluded, from the day the person was added.
 '.self::definitions($s['bands']).'
 Worked on public holidays or days off: '.$num($t['worked_days_off']).' days (not days due).</div>
-<div class="foot">SIG TAMS · Summary report · '.$e($s['label']).' · '.$e($s['organisation']).'</div>
+<div class="foot">SIG Workforce · Summary report · '.$e($s['label']).' · '.$e($s['organisation']).'</div>
 </body></html>';
     }
 }

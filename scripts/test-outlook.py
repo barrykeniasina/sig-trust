@@ -1,6 +1,6 @@
 """Test of approved leave in Outlook calendars (Microsoft Graph), against a fake Microsoft.
 
-When a leave record is created (leave approved, or recorded by HR), SIG TAMS adds an all-day,
+When a leave record is created (leave approved, or recorded by HR), SIG Workforce adds an all-day,
 private, Out of office event to the person's own Outlook calendar; when the leave is
 cancelled the event is removed. Only Microsoft 365 mailboxes on the allowed domains are used.
 Failures are kept on the record and retried by `php artisan attendance:outlook-sync`.

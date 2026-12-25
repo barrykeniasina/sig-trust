@@ -14,6 +14,6 @@ location / {
     proxy_set_header X-Forwarded-Proto https;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header Accept-Encoding "";
-    sub_filter '</head>' '<link rel="stylesheet" href="/branding/sig-theme.css"></head>';
+    sub_filter '</head>' '<link rel="stylesheet" href="/branding/sig-theme.css?v=eb38835714"></head>';
     sub_filter_once on;
 }

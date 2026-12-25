@@ -142,7 +142,7 @@ export default function Kiosk() {
   return (
     <div className="kiosk">
       <header className="kiosk-header">
-        <img src={LOGO_URL} alt="SIG TAMS" />
+        <img src={LOGO_URL} alt="SIG Workforce" />
         <div>
           <strong>{site?.site ?? '…'}</strong>
           <span>{site?.terminal}</span>
@@ -230,7 +230,7 @@ function KioskSetup({ error, onSave }: { error?: string; onSave: (token: string)
   return (
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
-        <img src={LOGO_URL} alt="SIG TAMS" className="login-logo" />
+        <img src={LOGO_URL} alt="SIG Workforce" className="login-logo" />
         <h1>Kiosk setup</h1>
         <p className="muted">Enter the terminal token issued when this kiosk was registered (Administration → Kiosk terminals).</p>
         {error && (
