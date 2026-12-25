@@ -67,3 +67,5 @@
   .rl-controls button[aria-label="Zoom out"] { margin-left: 0; }
   .rl-list ul ul { margin-left: 5px; padding-left: 6px; }
 }
+.rg-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:10px 0; }
+.rg-row span, .rg-row input { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }

@@ -1,3 +1,4 @@
+import { ReportingGroups } from './ReportingGroups';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, ChevronDown, ChevronRight, Landmark, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -11,7 +12,7 @@ interface Unit {
   id: number;
   name: string;
   code: string | null;
-  kind: 'ministry' | 'division' | 'unit';
+  kind: 'ministry' | 'agency' | 'division' | 'unit';
   parent_id: number | null;
   province: string | null;
   province_inherited: string | null;
@@ -60,8 +61,8 @@ const PLACEMENT_LABEL: Record<EntraGroup['placement'], string> = {
   never: 'Do not place members (HR places them)',
 };
 
-const KIND_LABEL: Record<Unit['kind'], string> = { ministry: 'Ministry', division: 'Division', unit: 'Unit' };
-const KIND_ICON = { ministry: Landmark, division: Building2, unit: Users };
+const KIND_LABEL: Record<Unit['kind'], string> = { ministry: 'Ministry', agency: 'Agency', division: 'Division', unit: 'Unit' };
+const KIND_ICON = { ministry: Landmark, agency: Building2, division: Building2, unit: Users };
 const NO_UNIT = 0;
 
 interface HrOfficer {
@@ -79,7 +80,7 @@ type UnitForm = { name: string; code: string; kind: Unit['kind']; parent_id: str
 const emptyUnit = (parent: Unit | null): UnitForm => ({
   name: '',
   code: '',
-  kind: parent ? (parent.kind === 'ministry' ? 'division' : 'unit') : 'ministry',
+  kind: parent ? (['ministry', 'agency'].includes(parent.kind) ? 'division' : 'unit') : 'ministry',
   parent_id: parent ? String(parent.id) : '',
   province: '',
   schedule_id: '',
@@ -337,7 +338,7 @@ function OrganisationStructure() {
             Units
             {canCreate && everyone && (
               <button type="button" className="small secondary push-right" onClick={() => openNew(null)}>
-                <Plus size={14} aria-hidden /> Ministry
+                <Plus size={14} aria-hidden /> Ministry or agency
               </button>
             )}
           </h2>
@@ -481,7 +482,7 @@ function OrganisationStructure() {
                   )}
                   {canCreate && unit.kind !== 'unit' && unit.active && (
                     <button type="button" className="small secondary" onClick={() => openNew(unit)}>
-                      <Plus size={14} aria-hidden /> {unit.kind === 'ministry' ? 'Division' : 'Unit'}
+                      <Plus size={14} aria-hidden /> {['ministry', 'agency'].includes(unit.kind) ? 'Division' : 'Unit'}
                     </button>
                   )}
                 </span>
@@ -586,6 +587,7 @@ function OrganisationStructure() {
                   }}
                 />
               )}
+              {user.directory_access && canUpdate && <ReportingGroups key={unit.id} unit={unit} />}
               {(entraOn || groups.some((g) => g.unit_id === unit.id)) && (
                 <EntraGroups
                   unit={unit}

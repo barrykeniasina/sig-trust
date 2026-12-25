@@ -199,15 +199,34 @@ class EntraClient
         }
     }
 
+    /** Return only group metadata. Always recheck the object ID before linking. */
+    public function findReportingGroups(string $search): array
+    {
+        if (\Illuminate\Support\Str::isUuid($search)) {
+            $group = $this->group($search);
+
+            return $group ? [$group] : [];
+        }
+        $prefix = str_replace("'", "''", $search);
+        $response = $this->graph()->get('/groups', [
+            '$filter' => "startsWith(displayName,'$prefix')", '$select' => 'id,displayName', '$top' => 25,
+        ]);
+        if (! $response->ok() || ! is_array($response->json('value'))) {
+            throw new EntraException('GRAPH_UNAVAILABLE');
+        }
+
+        return $response->json('value');
+    }
+
     /** Strict, minimal group read for the ICTS chart. Never use the employee sync fallback. */
-    public function reportingMembers(string $group): \Generator
+    public function reportingMembers(string $group, bool $directory = true): \Generator
     {
         if (! \Illuminate\Support\Str::isUuid($group)) {
             throw new EntraException('REPORTING_SCOPE_INVALID');
         }
         $path = config('attendance.entra.graph_url')."/groups/$group/transitiveMembers/microsoft.graph.user";
         $url = $path.'?'.http_build_query([
-            '$select' => 'id,displayName,accountEnabled,department,jobTitle',
+            '$select' => 'id,displayName,accountEnabled,jobTitle'.($directory ? ',mail,employeeId' : ''),
             '$count' => 'true', '$top' => 999,
         ]);
         $seen = [];

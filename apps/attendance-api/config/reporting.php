@@ -10,6 +10,7 @@ return [
     'reviewers' => array_filter(array_map('trim', explode(',', (string) env('WORKFORCE_REVIEWER_IDS', '')))),
     'admins' => array_filter(array_map('trim', explode(',', (string) env('WORKFORCE_ADMIN_IDS', '')))),
     'interval' => max(1, (int) env('WORKFORCE_REFRESH_MINUTES', 30)),
-    'groups' => array_map('trim', explode(',', (string) env('WORKFORCE_ICTS_GROUP_IDS', ''))),
+    // One-time migration input only. Runtime membership comes from Organisation.
+    'legacy_icts_groups' => array_map('trim', explode(',', (string) env('WORKFORCE_ICTS_GROUP_IDS', ''))),
     'director' => env('WORKFORCE_ICTS_DIRECTOR_ID'),
 ];

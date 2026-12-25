@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\ReportingController;
+use App\Http\Controllers\Api\ReportingGroupController;
+use App\Http\Controllers\Api\DirectoryLinkController;
 use App\Http\Controllers\Api\AbsenceController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AttendanceController;
@@ -50,6 +52,14 @@ Route::prefix('attendance/api')->group(function () {
         // perm:module,action (see App\Support\Modules and the Roles and permissions screen).
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
+            Route::get('/org/employee-directory', [ReportingController::class, 'directory']);
+            Route::post('/org/employee-directory/reviews', [ReportingController::class, 'decide']);
+            Route::post('/org/employee-directory/matches', [DirectoryLinkController::class, 'matches']);
+            Route::post('/org/employee-directory/links', [DirectoryLinkController::class, 'store']);
+            Route::delete('/org/employee-directory/links/{id}', [DirectoryLinkController::class, 'destroy'])->whereNumber('id');
+            Route::get('/org/reporting-groups', [ReportingGroupController::class, 'index']);
+            Route::post('/org/reporting-groups', [ReportingGroupController::class, 'store']);
+            Route::delete('/org/reporting-groups/{id}', [ReportingGroupController::class, 'destroy'])->whereNumber('id');
             Route::get('/org/reporting-lines', [ReportingController::class, 'show']);
             Route::post('/org/reporting-lines/refresh', [ReportingController::class, 'refresh'])->middleware('throttle:3,1,reporting');
             // Filters and forms: limited to the people in the user's scope.

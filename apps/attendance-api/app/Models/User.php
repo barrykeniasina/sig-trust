@@ -248,6 +248,7 @@ class User extends Authenticatable
             'role_name' => $this->roleRecord?->name ?? $this->role,
             'scope' => $this->scope(),
             'permissions' => $this->grants(),
+            'directory_access' => \App\Services\Organisation\ReportingAccess::directory($this),
             'reporting_access' => \App\Services\Organisation\ReportingAccess::forUser($this),
             'employee_id' => $this->employee_id,
             'department' => $this->department?->name,

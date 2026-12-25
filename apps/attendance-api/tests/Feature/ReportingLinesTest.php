@@ -18,6 +18,13 @@ class ReportingLinesTest extends TestCase
         return sprintf('aaaaaaaa-0000-4000-8000-%012d', $n);
     }
 
+    private function preview(): array
+    {
+        $links = array_map(fn ($group) => ['group_id' => $group], config('reporting.groups'));
+
+        return app(ReportingLines::class)->preview($links, true);
+    }
+
     private function member(int $n): array
     {
         return ['id' => $this->id($n), 'displayName' => 'Officer', 'department' => 'ICTS',
@@ -41,7 +48,7 @@ class ReportingLinesTest extends TestCase
             ->push(['access_token' => 'report-only'])
             ->push(['value' => [$this->member(1)]])
             ->push(['responses' => [['id' => '0', 'status' => 404]]]);
-        $chart = app(ReportingLines::class)->preview();
+        $chart = $this->preview();
         $this->assertSame($this->id(300), $chart['tenant']);
         $this->assertFalse(\App\Services\Identity\EntraClient::enabled());
         $this->assertSame('test', Cache::get('entra:app-token'));
@@ -55,7 +62,7 @@ class ReportingLinesTest extends TestCase
         config(['reporting.groups' => [$this->id(101), $this->id(102)]]);
         $group = fn ($n) => self::GRAPH.'/groups/'.$this->id($n).'/transitiveMembers/microsoft.graph.user';
         $next = $group(101).'?page=2';
-        $duplicate = ['id' => strtoupper($this->id(2)), 'department' => 'Other'] + $this->member(2);
+        $duplicate = ['id' => strtoupper($this->id(2)), 'department' => 'Other', 'displayName' => 'Changed'] + $this->member(2);
         Http::fake([
             $next => Http::response(['value' => array_map($this->member(...), range(3, 9))]),
             $group(101).'?*' => Http::response(['value' => [$this->member(1), $this->member(2)], '@odata.nextLink' => $next]),
@@ -72,15 +79,18 @@ class ReportingLinesTest extends TestCase
                 return Http::response(['responses' => array_reverse($answers)]);
             },
         ]);
-        $result = app(ReportingLines::class)->preview();
+        $result = $this->preview();
         Http::assertSentCount(4);
         $this->assertCount(3, $result['connected']);
         $this->assertCount(6, $result['unresolved']);
+        $this->assertTrue($result['directory'][$this->id(10)]['disabled']);
         $this->assertStringNotContainsString($this->id(99), json_encode($result));
         $second = $result['connected'][$this->id(2)];
         $this->assertSame([$this->id(3)], $second['reports']);
+        $this->assertArrayNotHasKey('department', $second);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'companyName') || str_contains($request->url(), 'department'));
         $this->assertSame('missing', $second['issues']['jobTitle']);
-        $this->assertSame('conflicting_records', $second['issues']['department']);
+        $this->assertSame('conflicting_records', $second['issues']['displayName']);
         foreach ([4 => 'not_set', 5 => 'outside_icts', 6 => 'cycle', 7 => 'cycle', 8 => 'broken_chain', 9 => 'cycle'] as $n => $issue) {
             $this->assertSame($issue, $result['unresolved'][$this->id($n)]['issues']['manager']);
         }
@@ -97,7 +107,7 @@ class ReportingLinesTest extends TestCase
         $members = array_map($this->member(...), range(1, 8));
         $members[1]['jobTitle'] = 'Director';
         Http::fakeSequence()->push(['value' => $members])->push(['responses' => $answers]);
-        $chart = app(ReportingLines::class)->preview();
+        $chart = $this->preview();
         $this->assertNull($chart['director']);
         $this->assertSame([$this->id(1), $this->id(3)], $chart['roots']);
         $this->assertCount(4, $chart['connected']);
@@ -116,7 +126,7 @@ class ReportingLinesTest extends TestCase
         config(['reporting.director' => null]);
         Http::fakeSequence()->push(['value' => [$this->member(1)]])
             ->push(['responses' => [['id' => '0', 'status' => 200, 'body' => ['id' => $this->id(1)]]]]);
-        $chart = app(ReportingLines::class)->preview();
+        $chart = $this->preview();
         $this->assertSame([], $chart['roots']);
         $this->assertSame([], $chart['connected']);
         $this->assertCount(1, $chart['unresolved']);
@@ -128,7 +138,7 @@ class ReportingLinesTest extends TestCase
         Http::fake();
         $this->expectExceptionMessage('REPORTING_DISABLED');
         try {
-            app(ReportingLines::class)->preview();
+            $this->preview();
         } finally {
             Http::assertNothingSent();
         }
@@ -144,7 +154,7 @@ class ReportingLinesTest extends TestCase
             ->push([], 429);
         $this->expectExceptionMessage('GRAPH_UNAVAILABLE');
         try {
-            app(ReportingLines::class)->preview();
+            $this->preview();
         } finally {
             Http::assertSentCount(3);
         }
@@ -156,7 +166,7 @@ class ReportingLinesTest extends TestCase
         foreach ([[], [''], [$this->id(101), 'invalid']] as $groups) {
             config(['reporting.groups' => $groups]);
             try {
-                app(ReportingLines::class)->preview();
+                $this->preview();
                 $this->fail('Expected invalid scope');
             } catch (EntraException $e) {
                 $this->assertSame('REPORTING_SCOPE_INVALID', $e->reason);
@@ -186,6 +196,6 @@ class ReportingLinesTest extends TestCase
         ]);
         $this->expectException(EntraException::class);
         $this->expectExceptionMessage($reason);
-        app(ReportingLines::class)->preview();
+        $this->preview();
     }
 }

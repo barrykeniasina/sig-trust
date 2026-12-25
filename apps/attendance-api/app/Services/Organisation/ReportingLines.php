@@ -6,7 +6,7 @@ use App\Services\Identity\EntraClient;
 use App\Services\Identity\EntraException;
 use Illuminate\Support\Str;
 
-/** Build one complete ICTS preview in memory. No employee, role or leave writes. */
+/** Build one complete reporting preview in memory. No employee, role or leave writes. */
 final class ReportingLines
 {
     public function __construct(private readonly EntraClient $entra) {}
@@ -20,24 +20,25 @@ final class ReportingLines
         return strtolower($value);
     }
 
-    public function preview(): array
+    public function preview(array $links, bool $directoryScope = false): array
     {
         if (! config('reporting.enabled')) {
             throw new EntraException('REPORTING_DISABLED');
         }
         $tenant = $this->objectId(config('reporting.tenant_id') ?: config('attendance.entra.tenant_id'), 'REPORTING_SCOPE_INVALID');
-        $director = config('reporting.director');
+        $director = $directoryScope ? config('reporting.director') : null;
         $director = $director === null || $director === '' ? null : $this->objectId($director, 'REPORTING_SCOPE_INVALID');
-        $groups = config('reporting.groups');
+        $groups = array_column($links, 'group_id');
+        $linkIds = array_column($links, 'id', 'group_id');
         if (! is_array($groups) || ! $groups) {
             throw new EntraException('REPORTING_SCOPE_INVALID');
         }
         $groups = array_unique(array_map(fn ($id) => $this->objectId($id, 'REPORTING_SCOPE_INVALID'), $groups));
 
         $reader = $this->entra->forReporting();
-        $people = $enabled = [];
+        $people = $enabled = $directory = [];
         foreach ($groups as $group) {
-            foreach ($reader->reportingMembers($group) as $row) {
+            foreach ($reader->reportingMembers($group, $directoryScope) as $row) {
                 $id = $this->objectId($row['id'] ?? null);
                 $active = $row['accountEnabled'] ?? null;
                 if (! is_bool($active) || (isset($enabled[$id]) && $enabled[$id] !== $active)) {
@@ -45,10 +46,29 @@ final class ReportingLines
                 }
                 $enabled[$id] = $active;
                 if (! $active) {
+                    if (! $directoryScope) {
+                        continue;
+                    }
+                    // Keep disabled identities out of the tree and all manager lookups.
+                    $directory[$id] = ['disabled' => true, 'displayName' => is_string($row['displayName'] ?? null) ? trim($row['displayName']) : ''];
                     continue;
                 }
                 $people[$id] ??= ['id' => $id, 'issues' => [], 'reports' => []];
-                foreach (['displayName', 'department', 'jobTitle'] as $field) {
+                if (! $directoryScope) {
+                    $people[$id]['groups'][$linkIds[$group]] = $linkIds[$group];
+                }
+                foreach (['mail', 'employeeId'] as $field) {
+                    $value = $row[$field] ?? '';
+                    if (! is_string($value)) {
+                        throw new EntraException('REPORTING_DATA_INVALID');
+                    }
+                    $value = trim($value);
+                    if (isset($directory[$id][$field]) && $directory[$id][$field] !== $value) {
+                        $directory[$id]['conflict'] = true;
+                    }
+                    $directory[$id][$field] ??= $value;
+                }
+                foreach (['displayName', 'jobTitle'] as $field) {
                     $value = $row[$field] ?? '';
                     if (! is_string($value)) {
                         throw new EntraException('REPORTING_DATA_INVALID');
@@ -56,7 +76,7 @@ final class ReportingLines
                     $value = trim($value);
                     if (isset($people[$id][$field]) && $people[$id][$field] !== $value) {
                         $people[$id]['issues'][$field] = 'conflicting_records';
-                    } elseif ($value === '' && $field !== 'department') {
+                    } elseif ($value === '') {
                         $people[$id]['issues'][$field] = 'missing';
                     }
                     $people[$id][$field] ??= $value;
@@ -70,8 +90,14 @@ final class ReportingLines
             throw new EntraException('REPORTING_DIRECTOR_MISSING');
         }
 
+        if (! $directoryScope) {
+            foreach ($people as $id => $person) {
+                $people[$id]['groups'] = array_values($person['groups']);
+            }
+        }
         $managers = $reader->managers(array_keys($people));
-        return $this->assemble($tenant, $director, $people, $managers);
+
+        return $this->assemble($tenant, $director, $people, $managers) + ['directory' => $directory];
     }
 
     /** Synthetic identities never touch Graph or the employee registry. */
@@ -99,21 +125,36 @@ final class ReportingLines
         foreach ($rows as $n => [$name, $title, $manager]) {
             $id = "demo-$n";
             $people[$id] = ['id' => $id, 'displayName' => $name, 'jobTitle' => $title,
-                'department' => 'SIG ICT Services', 'reports' => [], 'issues' => $title ? [] : ['jobTitle' => 'missing']];
+                'reports' => [], 'issues' => $title ? [] : ['jobTitle' => 'missing']];
             $managers[$id] = $manager === null ? null : "demo-$manager";
         }
 
         return $this->assemble('demo', 'demo-0', $people, $managers);
     }
 
-    private function assemble(string $tenant, ?string $director, array $people, array $managers): array
+    /** Recompute both directions without changing the cached Entra graph. */
+    public function reviewed(array $chart, array $people, array $changes): array
+    {
+        $managers = [];
+        foreach ($people as $id => $person) {
+            $external = ($person['issues']['manager'] ?? null) === 'outside_icts';
+            $managers[$id] = $changes[$id] ?? $person['manager'] ?? ($external ? 'external' : null);
+            unset($people[$id]['issues']['manager']);
+            $people[$id]['reports'] = [];
+            $people[$id]['corrected'] = isset($changes[$id]);
+        }
+
+        return $this->assemble($chart['tenant'], $chart['director'], $people, $managers, true);
+    }
+
+    private function assemble(string $tenant, ?string $director, array $people, array $managers, bool $reviewed = false): array
     {
         foreach (array_keys($people) as $id) {
             if (! array_key_exists($id, $managers)) {
                 throw new EntraException('REPORTING_DATA_INVALID');
             }
             $manager = $managers[$id];
-            if ($tenant !== 'demo' && $manager !== null) {
+            if (! $reviewed && $tenant !== 'demo' && $manager !== null) {
                 $manager = $this->objectId($manager);
             }
             $people[$id]['manager'] = null;

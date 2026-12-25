@@ -53,10 +53,10 @@ final class CheckReportingGroup extends Command
             'attendance.entra.graph_url' => 'https://graph.microsoft.com/v1.0',
             'attendance.entra.authority' => 'https://login.microsoftonline.com',
             'reporting.enabled' => true, 'reporting.demo' => false, 'reporting.director' => null,
-            'reporting.groups' => array_map('trim', explode(',', $settings['WORKFORCE_ICTS_GROUP_IDS'])),
         ]);
         try {
-            $chart = $lines->preview();
+            $groups = explode(',', $settings['WORKFORCE_ICTS_GROUP_IDS']);
+            $chart = $lines->preview(array_map(fn ($group) => ['group_id' => trim($group)], $groups), true);
         } catch (\Throwable $error) {
             $this->error($error instanceof EntraException ? $error->reason : 'Directory request failed.');
 

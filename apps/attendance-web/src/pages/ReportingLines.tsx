@@ -4,18 +4,27 @@ import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
 import './reporting.css';
+import { Link, useSearchParams } from 'react-router-dom';
+import type { GroupLink } from './ReportingGroups';
+import { useOrganisationFilter, type ReviewUnit } from './OrganisationReview';
 
 type Officer = {
+  groups?: number[];
+  unitId?: number;
+  corrected?: boolean;
   id: string;
   displayName: string;
   jobTitle: string;
-  department: string;
   manager: string | null;
   reports: string[];
   issues: Record<string, string>;
 };
 type Chart = { director: string | null; roots: string[]; connected: Record<string, Officer>; unresolved: Record<string, Officer> };
 type Snapshot = {
+  groups?: GroupLink[];
+  linked?: boolean;
+  unconfigured?: boolean;
+  units?: ReviewUnit[];
   chart: Chart | null;
   demo: boolean;
   interval: number;
@@ -34,8 +43,8 @@ const errors: Record<string, string> = {
   REPORTING_ACCESS_REVOKED: 'Access to an approved group is unavailable. Check directory permissions.',
 };
 const warnings: Record<string, string> = {
-  cycle: 'Circular reporting line', broken_chain: 'Reporting chain is incomplete', not_set: 'Manager not set',
-  outside_icts: 'Reports outside ICTS', missing: 'Missing value', conflicting_records: 'Conflicting directory records',
+  filtered: 'Manager outside selected view', cycle: 'Circular reporting line', broken_chain: 'Reporting chain is incomplete', not_set: 'Manager not set',
+  ambiguous: 'Review overlapping group placements', outside_icts: 'Reports outside this scope', missing: 'Missing value', conflicting_records: 'Conflicting directory records',
 };
 const timestamp = (value: string | null) => value ? new Date(value).toLocaleString() : 'Never';
 const name = (officer: Officer) => officer.displayName || 'Name missing';
@@ -46,6 +55,14 @@ const issues = (officer: Officer) => Object.entries(officer.issues).map(([field,
 
 export default function ReportingLines() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
+  const selected = user.directory_access ? params.getAll('group').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : [];
+  return <Scope key={selected.join(',')} selected={selected} />;
+}
+
+function Scope({ selected }: { selected: number[] }) {
+  const { user } = useAuth();
+  const focused = selected.length > 0;
   const [state, setState] = useState<Snapshot>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,17 +72,18 @@ export default function ReportingLines() {
     pending.current = true;
     setBusy(true);
     try {
-      setState(await api<Snapshot>(refresh ? endpoint + '/refresh' : endpoint, { method: refresh ? 'POST' : 'GET' }));
+      setState(await api<Snapshot>(endpoint + (refresh ? '/refresh' : '') + (focused ? '?linked=1' : '?scope=organisation'), { method: refresh ? 'POST' : 'GET' }));
       setError('');
     } catch (e) {
-      if (e instanceof ApiError && [401, 403, 419].includes(e.status)) setState(undefined);
-      setError(e instanceof ApiError && e.status === 409 ? 'A refresh is already running. Try again shortly.'
+      if (focused || (e instanceof ApiError && [401, 403, 419].includes(e.status))) setState(undefined);
+      setError(focused && e instanceof ApiError && e.status === 404 ? 'No active reporting groups. Check the links in Organisation structure.'
+        : e instanceof ApiError && e.status === 409 ? 'A refresh is already running. Try again shortly.'
         : e instanceof ApiError && e.status === 429 ? 'Please wait a minute before refreshing again.' : describeError(e));
     } finally {
       pending.current = false;
       setBusy(false);
     }
-  }, []);
+  }, [focused]);
 
   useEffect(() => {
     void load();
@@ -75,31 +93,63 @@ export default function ReportingLines() {
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, [load]);
 
+  const groups = state?.groups?.filter(g => !focused || selected.includes(g.id));
+  const pilotUnits = state?.chart && !groups
+    ? Object.values({ ...state.chart.connected, ...state.chart.unresolved }).map(p => p.unitId ?? 0)
+    : undefined;
+  const org = useOrganisationFilter(state?.units, groups?.map(g => g.unit_id) ?? pilotUnits);
+  const matching = new Set(groups?.filter(g => org.matches({ unitId: g.unit_id })).map(g => g.id));
+  const chart = state?.chart && filterChart(state.chart, p =>
+    groups ? !!p.groups?.some(id => matching.has(id)) : org.matches(p));
   const stale = state?.success && Date.now() - Date.parse(state.success) > (state.interval + 2) * 60000;
   return (
     <section className="rl" aria-label="Reporting lines">
       <div className="rl-heading">
         <div>
-          <h2>SIG ICT Services {state?.demo && <span className="rl-tag">Synthetic preview</span>}</h2>
+          <h2>{focused ? groups?.map(g => g.name).join(', ') || 'Reporting group' : 'Reporting lines'} {state?.demo && <span className="rl-tag">Synthetic preview</span>}</h2>
           {state && <div className="muted">Last successful refresh {timestamp(state.success)} · Last attempt {timestamp(state.attempt)} · Every {state.interval} min</div>}
         </div>
-        {state && user.reporting_access === 'refresh' && (
+        {state && !state.unconfigured && user.reporting_access === 'refresh' && (
           <button className="primary" onClick={() => load(true)} disabled={busy}>
             <RefreshCw size={15} /> {state.demo ? 'Refresh preview' : 'Refresh from Entra'}
           </button>
         )}
       </div>
+      {focused && <Link to="/organisation?view=reporting-lines">View all reporting groups</Link>}
       <Notice kind="error">{error}</Notice>
       {state?.failure && <Notice kind="error">{errors[state.failure] ?? 'Directory refresh failed.'} {state.chart && 'Showing the last successful snapshot.'}</Notice>}
       {stale && !state?.failure && <Notice kind="info">The scheduled refresh is overdue. Check the last successful refresh time.</Notice>}
       {!state && busy && <p role="status">Loading reporting lines…</p>}
-      {state && !state.chart && !state.failure && <p>No snapshot yet. Waiting for the first refresh.</p>}
-      {state?.chart && <Explorer key={state.chart.director ?? 'discovery'} chart={state.chart} demo={state.demo} />}
+      {state?.unconfigured && <p>{state.linked ? <>Link a reporting group in <Link to="/organisation">Organisation structure</Link> to see reporting lines.</> : 'No approved reporting groups are linked.'}</p>}
+      {state && !state.unconfigured && !state.chart && !state.failure && <p>No snapshot yet. Refresh from Entra or wait for the scheduled refresh.</p>}
+      {chart && org.controls()}
+      {state?.linked && chart && <p className="muted">Group membership and managers sync from Active Directory through Entra.</p>}
+      {chart && state && (Object.keys(chart.connected).length + Object.keys(chart.unresolved).length
+        ? <Explorer key={String(org.key) + chart.director} chart={chart} demo={state.demo} units={state.units} state={state} />
+        : <p>No officers match these filters.</p>)}
     </section>
   );
 }
 
-function Explorer({ chart, demo }: { chart: Chart; demo: boolean }) {
+function filterChart(chart: Chart, matches: (p: Officer) => boolean): Chart {
+  const all = { ...chart.connected, ...chart.unresolved };
+  const keep = new Set(Object.values(all).filter(matches).map(p => p.id));
+  const result: Chart = { connected: {}, unresolved: {}, roots: [],
+    director: chart.director && keep.has(chart.director) ? chart.director : null };
+  for (const id of keep) {
+    const p = all[id];
+    const hidden = p.manager && !keep.has(p.manager);
+    const row = { ...p, reports: p.reports.filter(child => keep.has(child)),
+      manager: hidden ? null : p.manager, issues: hidden ? { ...p.issues, manager: 'filtered' } : p.issues };
+    if (chart.connected[id]) {
+      result.connected[id] = row;
+      if (!row.manager) result.roots.push(id);
+    } else result.unresolved[id] = row;
+  }
+  return result;
+}
+
+function Explorer({ chart, demo, units, state }: { chart: Chart; demo: boolean; units?: ReviewUnit[]; state: Snapshot }) {
   const { director, connected, unresolved } = chart;
   const people = { ...connected, ...unresolved };
   const all = Object.values(people);
@@ -254,10 +304,14 @@ function Explorer({ chart, demo }: { chart: Chart; demo: boolean }) {
           <div className="rl-tag">{connected[person.id] ? 'Connected' : 'Unresolved'}</div>
           <h3>{name(person)}</h3><div>{title(person)}</div>
           {issues(person)}
-          <h4>Organisational unit</h4>{person.department || 'SIG ICT Services'}
-          <h4>{demo ? 'Sample manager' : 'Entra manager'}</h4>
+          <h4>Organisational unit</h4>{units?.find(u => u.id === person.unitId)?.path || 'Unassigned'}
+          <h4>{demo ? 'Sample manager' : person.corrected ? 'HR preview manager' : 'Entra manager'}</h4>
           {person.manager ? <button className="link" onClick={() => select(person.manager!, true)}>{name(people[person.manager])}</button>
             : person.id === director ? 'Top of ICTS' : warnings[person.issues.manager]}
+          {state.groups && <>
+            <h4>Reporting groups</h4>
+            {state.groups.filter(g => person.groups?.includes(g.id)).map(g => <p key={g.id}>{g.name} · {g.path}</p>)}
+          </>}
           <h4>Reporting chain</h4>
           <ol>{chain.map(id => <li key={id}><button className="link" onClick={() => select(id, true)}>{name(people[id])}</button></li>)}</ol>
           <h4>Direct reports ({person.reports.length})</h4>

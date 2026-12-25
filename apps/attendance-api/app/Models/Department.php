@@ -9,7 +9,7 @@ class Department extends Model
 {
     public $timestamps = false;
 
-    public const KINDS = ['ministry', 'division', 'unit'];
+    public const KINDS = ['ministry', 'agency', 'division', 'unit'];
 
     /** Solomon Islands provinces and the capital territory (for provincial holidays). */
     public const PROVINCES = ['Central', 'Choiseul', 'Guadalcanal', 'Honiara', 'Isabel', 'Makira-Ulawa',

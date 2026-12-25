@@ -15,7 +15,7 @@ type Unit = Reference['departments'][number];
 function ancestor(unit: Unit | undefined, kind: string, units: Map<number, Unit>) {
   const seen = new Set<number>();
   while (unit && !seen.has(unit.id)) {
-    if (unit.kind === kind) return unit;
+    if (unit.kind === kind || (kind === 'ministry' && unit.kind === 'agency')) return unit;
     seen.add(unit.id);
     unit = units.get(unit.parent_id ?? 0);
   }
@@ -39,16 +39,16 @@ export default function Today() {
       <h1>Attendance today</h1>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">
-        <label>Ministry
+        <label>Ministry or agency
           <select value={ministry} onChange={e => { setMinistry(e.target.value); setDivision(''); }}>
             <option value="">All in scope</option>
-            {ref?.departments.filter(d => d.kind === 'ministry').map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            {ref?.departments.filter(d => d.kind === 'ministry' || d.kind === 'agency').map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </label>
         <label>Division or unit
           <select value={division} onChange={e => setDivision(e.target.value)}>
             <option value="">All in scope</option>
-            {ref?.departments.filter(d => d.kind !== 'ministry' && (!ministry || ancestor(d, 'ministry', units)?.id === Number(ministry)))
+            {ref?.departments.filter(d => d.kind !== 'ministry' && d.kind !== 'agency' && (!ministry || ancestor(d, 'ministry', units)?.id === Number(ministry)))
               .map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </label>

@@ -9,12 +9,19 @@ use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('workforce:refresh', function (ReportingSnapshot $snapshot) {
     $state = $snapshot->refresh('system:scheduler', true);
-    if ($state && $state['failure']) {
-        $this->error($state['failure']);
+    $linked = null;
+    if (! ReportingAccess::demo() && (config('reporting.tenant_id') || config('attendance.entra.tenant_id'))) {
+        $links = app(\App\Services\Organisation\ReportingGroups::class)->enabled();
+        if ($links) {
+            $linked = $snapshot->linked($links)->refresh('system:scheduler', true);
+        }
+    }
+    if (($state['failure'] ?? null) || ($linked['failure'] ?? null)) {
+        $this->error($state['failure'] ?? $linked['failure']);
 
         return 1;
     }
-})->purpose('Refresh the ICTS reporting snapshot when due');
+})->purpose('Refresh ICTS and linked reporting snapshots when due');
 
 if (ReportingAccess::enabled()) {
     Schedule::command('workforce:refresh')->everyMinute();

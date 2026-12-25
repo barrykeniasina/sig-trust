@@ -17,6 +17,11 @@ final class ReportingAccess
         return self::demo() || config('reporting.enabled');
     }
 
+    public static function directory(?User $user): bool
+    {
+        return $user?->role === Modules::LOCKED_ROLE && self::forUser($user) === 'refresh';
+    }
+
     public static function forUser(?User $user): ?string
     {
         if (! $user?->active || ! self::enabled()) {

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  FileText, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  ContactRound, FileText, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -20,6 +20,7 @@ import Admin from './pages/Admin';
 import Audit from './pages/Audit';
 import Kiosk from './pages/Kiosk';
 import People from './pages/People';
+import EmployeeDirectory from './pages/EmployeeDirectory';
 import Payroll from './pages/Payroll';
 import Roles from './pages/Roles';
 import Organisation from './pages/Organisation';
@@ -60,6 +61,7 @@ const NAV: { group: string; items: Item[] }[] = [
     group: 'People',
     items: [
       { to: '/people', label: 'People & credentials', short: 'People', icon: IdCard, show: (u) => may(u, 'people') },
+      { to: '/employee-directory', label: 'Employee Directory', icon: ContactRound, show: (u) => !!u.directory_access },
       { to: '/organisation', label: 'Organisation', icon: Network, show: (u) => may(u, 'organisation') || !!u.reporting_access },
       { to: '/schedules', label: 'Work schedules', short: 'Schedules', icon: Clock, show: (u) => may(u, 'schedules') },
       { to: '/payroll', label: 'Payroll headcount check', short: 'Payroll check', icon: Scale, show: (u) => may(u, 'payroll_check') },
@@ -145,6 +147,7 @@ function Portal() {
           <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
           <Route path="/people" element={<Guard show={showFor('/people')}><People /></Guard>} />
+          <Route path="/employee-directory" element={<Guard show={showFor('/employee-directory')}><EmployeeDirectory /></Guard>} />
           <Route path="/organisation" element={<Guard show={showFor('/organisation')}><Organisation /></Guard>} />
           <Route path="/schedules" element={<Guard show={showFor('/schedules')}><Schedules /></Guard>} />
           <Route path="/payroll" element={<Guard show={showFor('/payroll')}><Payroll /></Guard>} />
