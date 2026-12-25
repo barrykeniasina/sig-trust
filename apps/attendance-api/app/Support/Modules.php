@@ -46,6 +46,14 @@ final class Modules
             'update' => 'Give the HR decision, set balances, carry over',
             'delete' => 'Cancel approved leave and leave records',
         ]],
+        'directory_changes' => ['Manager changes', 'Workflows', [
+            'update' => 'Act on the HR step of a manager change (within scope)',
+        ]],
+        'workflows' => ['Workflows', 'Administration', [
+            'create' => 'Draft workflows, record office holders and teams (within scope)',
+            'read' => 'See workflows, offices and teams (within scope)',
+            'update' => 'Publish and retire workflows, reassign steps nobody can take (within scope)',
+        ]],
         'people' => ['People and credentials', 'People', [
             'create' => 'Add employees, issue wallet credentials, print QR cards',
             'read' => 'See employees, photos and cards',
@@ -143,7 +151,7 @@ final class Modules
         'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
             'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
-            'reporting_lines' => 'RU', 'directory' => 'CRU',
+            'reporting_lines' => 'RU', 'directory' => 'CRU', 'directory_changes' => 'U', 'workflows' => 'CRU',
             'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
         ]],
         'auditor' => ['Auditor', 'all', 'Reads reports, the payroll check and the audit trail. Changes nothing.', [

@@ -29,9 +29,9 @@ trait WorkforceTables
         }
     }
 
-    private function moduleOn(int $unit): void
+    private function moduleOn(int $unit, string $module = 'directory'): void
     {
-        DB::table('unit_modules')->insert(['unit_id' => $unit, 'module' => 'directory', 'enabled' => true,
+        DB::table('unit_modules')->insert(['unit_id' => $unit, 'module' => $module, 'enabled' => true,
             'reference' => 'TEST', 'changed_at' => now()]);
     }
 }

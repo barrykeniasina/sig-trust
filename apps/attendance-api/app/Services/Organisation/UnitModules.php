@@ -11,6 +11,7 @@ final class UnitModules
 {
     public const ALL = [
         'directory' => ['Directory', 'Reporting lines, the employee directory and matching staff to employee records.'],
+        'workflow' => ['Workflow', 'Approval steps for manager changes and leave, set per ministry, division or unit.'],
     ];
 
     public function __construct(private OrgStructure $org) {}

@@ -12,7 +12,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 2. Entra integration | Live locally | Read nested ICTS group membership and manager IDs. No operational sync or account provisioning. |
 | 3. Reporting lines | Live locally | Search, chart, accessible list, team focus, data exceptions and scheduled refresh. |
 | 4. Employee directory and reconciliation | In progress | Search scoped staff, review eligible matches and record or reverse individual HR-approved directory links. |
-| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Step 1 built locally. Step 2 next, then 4D | Switch each module on by ministry or division and change workflows on screen. |
+| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Steps 1 and 2 built locally. 4D next | Switch each module on by ministry or division and change workflows on screen. |
 | 4D. [Manager change requests](#phase-4d--manager-change-requests) | Design agreed, not built | Request and approve ICTS manager changes, apply them in AD and check the result in Entra. |
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | Proposed next | Design and test annual leave and conditional Holiday Passage routing across ICTS and MoFT. |
 | 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Designed, for review | Route ICTS annual leave to the direct manager, Director and Corporate Services. |
@@ -111,14 +111,14 @@ The server cuts the combined snapshot to the units each person covers before sen
 
 ## Directory and Workflow as configurable modules
 
-**Decided 25 December 2026. Step 1 is built in the local environment; step 2 is not built.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
+**Decided 25 December 2026. Steps 1 and 2 are built in the local environment. No request uses a workflow yet.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
 
 ### Decisions
 
 | Question | Decision |
 |---|---|
 | How much of a workflow can be changed on screen? | Steps can be added, removed, reordered and assigned. A few safety locks always apply. |
-| Who changes a workflow? | Two people. One drafts it and a different person publishes it. |
+| Who changes a workflow? | Only the Administrator drafts and publishes for now. A rule that a second person must publish can be switched on later. |
 | How is a module switched on? | Per ministry, division or unit, by the Administrator. ICTS only at first. |
 
 ### What is hardcoded today and what replaces it
@@ -180,8 +180,10 @@ These are in the code and cannot be switched off on screen.
 4. Leave dates, overlaps and balance are checked again before leave becomes final.
 5. Nothing is approved because time has passed.
 6. A published version cannot be edited. Changes make a new version, and open requests stay on the old one.
-7. The person who drafts a version cannot publish it. This applies to the Administrator too.
-8. A workflow cannot be published while one of its offices or teams has nobody in it.
+7. A workflow cannot be published while one of its offices or teams has nobody with an active login.
+8. The last check is made by someone who has not already decided the request.
+
+**Second-person rule.** When it is on, the person who drafts a version cannot publish it. This applies to the Administrator too. It is off for now, so one Administrator can do both. Each version records who drafted it and who published it.
 
 Before publishing, **Try it** shows who each step would go to for a chosen employee, without sending anything.
 
@@ -192,8 +194,9 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 | `unit_modules` | Module, unit, on or off, reference, who and when |
 | `directory_group_approvals` (existing) | Becomes the on-screen **Approved for directory** setting. The ICTS row stays. |
 | `approval_routes`, `approval_route_steps` | Versioned workflows, with who drafted and who published |
-| `approval_offices` | Who holds an office in a unit, from when to when, with a reference |
-| `approval_teams`, `approval_team_members` | Teams and their dated members |
+| `approval_parties` | Offices and teams of a unit |
+| `approval_party_members` | Who holds an office or belongs to a team, from when to when, with a reference |
+| `approval_requests` | One request going through a published version, linked to the leave or manager change |
 | `approval_tasks` | Each step of one request: assignee, how they were found, decision, stand-in, note and times |
 
 ### Acceptance
@@ -201,30 +204,39 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 - [x] ICTS sees no change in its chart and directory after the move. There were no staff links to compare.
 - [ ] A second test unit is switched on, linked, approved and given a workflow entirely on screen.
 - [x] An HR officer cannot see or count people outside their organisation through the chart, directory or matching. Repeat for each new endpoint.
-- [ ] Each safety lock is tested against a direct API request.
-- [ ] Switching a module off stops new requests, and open ones can still be finished.
-- [ ] A new version does not alter an open request.
+- [ ] Each safety lock is tested against a direct API request. Publishing locks are done. Decision locks are tested in the engine and need repeating when steps 3 and 4 add their endpoints.
+- [x] Switching the Workflow module off stops new requests, and open ones can still be finished. Tested in the engine.
+- [x] A new version does not alter an open request. Tested in the engine.
 
 ### Build order
 
 | Order | Work | Status |
 |---|---|---|
 | 1 | Module switches, permissions and server-side limits. Move ICTS onto them. | Built locally 25 December 2026 |
-| 2 | Workflow engine, workflow screens, offices and teams | Next |
-| 3 | Phase 4D manager changes, as the first workflow | Not started |
+| 2 | Workflow engine, workflow screens, offices and teams | Built locally 25 December 2026 |
+| 3 | Phase 4D manager changes, as the first workflow | Next |
 | 4 | Phase 5A leave, in check mode first | Not started |
 
 ### Step 1 as built
 
-- **Administration → Modules** has the Directory module. Workflow is added there when step 2 is built. The permissions for steps 2 and 3 are also added with those steps.
+- **Administration → Modules** has the Directory module. Step 2 added Workflow.
 - The migration switched Directory on for the unit that already had an approved group, SIG ICT Services, and gave the Administrator role both new permissions. No other role received them.
 - `WORKFORCE_ADMIN_IDS` and `WORKFORCE_REVIEWER_IDS` are no longer read and can be deleted from the settings files.
 - A group is approved for the directory under **Organisation → Reporting groups**. Unlinking a group now also removes its approval, so linking it again needs a new one.
 - **Refresh from Entra** refreshes the chart and then the directory.
 - Someone without a placement is taken to belong to the unit of their linked group. A reviewed placement can only choose a unit where the module is on.
-- `WORKFORCE_ICTS_DIRECTOR_ID` still works, but only while one unit is approved for the directory. Office holders replace it in step 2.
+- `WORKFORCE_ICTS_DIRECTOR_ID` still works, but only while one unit is approved for the directory. Office holders replace it in step 3.
 - ICTS showed the same result before and after: 71 members, 15 connected and 56 unresolved.
 - Checks: the API test suite, and `scripts/attendance/modules-selftest.php` on the real database.
+
+### Step 2 as built
+
+- **Administration → Modules** has the Workflow module. It is off everywhere until the Administrator switches it on.
+- **Administration → Approval workflows** has the workflows, offices and teams, **Try it** and the second-person rule. Only the Administrator role has the permission.
+- Workflows can be prepared and published now, but leave and manager changes do not use them. Leave keeps its present supervisor and HR steps.
+- The engine routes requests, records decisions and stand-ins, returns and resubmits, and sends steps with nobody to decide to a review queue. The screens for deciding come with step 3.
+- `attendance:approvals` runs hourly in the scheduler. It sends reminders and moves steps to review. It never decides. The UAT server's reminder script does not run it yet; add it with step 3.
+- Checks: the API test suite, and `scripts/attendance/workflows-selftest.php` on the real database.
 
 ## Phase 4D — Manager change requests
 
@@ -487,7 +499,7 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 1. **MoFT HR:** name the HR approver for ICTS and an alternate.
 2. **ICTS:** name the AD administrator, an alternate, and the ICT Corporate Services team members.
 3. **HR and the Director:** confirm that leave is final after the Corporate Services check.
-4. **ICTS and HR:** name the person who drafts workflows and the person who publishes them.
+4. **ICTS and HR:** decide when a second person starts publishing workflows, and who it is. Until then the Administrator does both.
 5. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
 
 ## Original ICTS pilot reference

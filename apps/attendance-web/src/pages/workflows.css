@@ -1,0 +1,19 @@
+.wf-unit { border-top: 1px solid var(--ax-border); padding: 14px 0; }
+.wf-unit h3 { font-size: 15px; margin-bottom: 6px; }
+.wf-unit h3 .muted { font-size: 13px; font-weight: 500; }
+.wf-steps { margin: 8px 0 12px; padding-left: 22px; }
+.wf-steps li { margin: 4px 0; }
+.wf-draft { border: 1px solid var(--ax-border); border-radius: 10px; padding: 14px; margin: 10px 0; }
+.wf-step { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; border: 1px solid var(--ax-border); border-radius: 8px; padding: 8px 12px 12px; margin: 0 0 10px; }
+.wf-step legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
+.wf-step label { flex: 1 1 150px; }
+.wf-step label:has(input[type=number]) { flex-basis: 195px; }
+.wf-move, .wf-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf details { margin: 8px 0; }
+.wf summary { cursor: pointer; font-weight: 600; }
+.wf-warn { color: #934900; font-weight: 600; }
+.wf .wf-check { display: flex; flex-direction: row; justify-content: flex-start; gap: 8px; align-items: center; font-size: 14px; }
+.wf .wf-check input { width: auto; flex: none; margin: 0; }
+.wf-person { position: relative; flex: 1 1 220px; }
+.wf-found { position: absolute; z-index: 5; left: 0; right: 0; max-height: 240px; overflow: auto; padding: 6px; background: white; border: 1px solid var(--ax-border); border-radius: 8px; box-shadow: var(--ax-shadow-1); }
+.wf-found button { display: block; width: 100%; text-align: left; border: 0; box-shadow: none; }

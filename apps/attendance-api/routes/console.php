@@ -23,6 +23,11 @@ Artisan::command('workforce:refresh', function (ReportingSnapshot $snapshot) {
     }
 })->purpose('Refresh the directory and linked reporting snapshots when due');
 
+Artisan::command('attendance:approvals', function (\App\Services\Workflow\Approvals $approvals) {
+    $this->line(json_encode($approvals->sweep()));
+})->purpose('Remind people of late approval steps, and queue steps nobody can take');
+Schedule::command('attendance:approvals')->hourly();
+
 if (ReportingAccess::enabled()) {
     Schedule::command('workforce:refresh')->everyMinute();
 }

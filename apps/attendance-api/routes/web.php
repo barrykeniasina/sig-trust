@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PayrollCheckController;
 use App\Http\Controllers\Api\WalletAppController;
+use App\Http\Controllers\Api\WorkflowController;
 use Illuminate\Support\Facades\Route;
 
 // Portal API, served by the gateway under https://localhost:9443/attendance/api/ (loopback
@@ -62,6 +63,26 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/org/reporting-groups', [ReportingGroupController::class, 'store']);
             Route::delete('/org/reporting-groups/{id}', [ReportingGroupController::class, 'destroy'])->whereNumber('id');
             Route::put('/org/reporting-groups/{id}/directory', [ReportingGroupController::class, 'approve'])->whereNumber('id');
+            // Workflows: approval steps, offices and teams. Scope is checked in the controller.
+            Route::middleware('perm:workflows,read')->group(function () {
+                Route::get('/workflows', [WorkflowController::class, 'index']);
+                Route::get('/workflows/people', [WorkflowController::class, 'people']);
+                Route::post('/workflows/{id}/try', [WorkflowController::class, 'try'])->whereNumber('id');
+            });
+            Route::middleware('perm:workflows,create')->group(function () {
+                Route::post('/workflows', [WorkflowController::class, 'draft']);
+                Route::put('/workflows/{id}', [WorkflowController::class, 'save'])->whereNumber('id');
+                Route::delete('/workflows/{id}', [WorkflowController::class, 'discard'])->whereNumber('id');
+                Route::post('/approval-parties', [WorkflowController::class, 'storeParty']);
+                Route::put('/approval-parties/{id}', [WorkflowController::class, 'updateParty'])->whereNumber('id');
+                Route::post('/approval-parties/{id}/members', [WorkflowController::class, 'addMember'])->whereNumber('id');
+                Route::post('/approval-party-members/{id}/end', [WorkflowController::class, 'endMember'])->whereNumber('id');
+            });
+            Route::middleware('perm:workflows,update')->group(function () {
+                Route::post('/workflows/{id}/publish', [WorkflowController::class, 'publish'])->whereNumber('id');
+                Route::post('/workflows/{id}/retire', [WorkflowController::class, 'retire'])->whereNumber('id');
+                Route::put('/workflows/second-person', [WorkflowController::class, 'secondPerson']);
+            });
             Route::get('/modules', [ModuleController::class, 'index']);
             Route::put('/modules', [ModuleController::class, 'update']);
             Route::get('/org/reporting-lines', [ReportingController::class, 'show']);
