@@ -26,7 +26,8 @@ final class ReportingLines
             throw new EntraException('REPORTING_DISABLED');
         }
         $tenant = $this->objectId(config('reporting.tenant_id') ?: config('attendance.entra.tenant_id'), 'REPORTING_SCOPE_INVALID');
-        $director = $directoryScope ? config('reporting.director') : null;
+        // One Director cannot head several units.
+        $director = $directoryScope && count(array_unique(array_column($links, 'unit_id'))) < 2 ? config('reporting.director') : null;
         $director = $director === null || $director === '' ? null : $this->objectId($director, 'REPORTING_SCOPE_INVALID');
         $groups = array_column($links, 'group_id');
         $linkIds = array_column($links, 'id', 'group_id');
@@ -50,11 +51,12 @@ final class ReportingLines
                         continue;
                     }
                     // Keep disabled identities out of the tree and all manager lookups.
-                    $directory[$id] = ['disabled' => true, 'displayName' => is_string($row['displayName'] ?? null) ? trim($row['displayName']) : ''];
+                    $directory[$id] = ['disabled' => true, 'displayName' => is_string($row['displayName'] ?? null) ? trim($row['displayName']) : '',
+                        'groups' => [...($directory[$id]['groups'] ?? []), ...(isset($linkIds[$group]) ? [$linkIds[$group]] : [])]];
                     continue;
                 }
                 $people[$id] ??= ['id' => $id, 'issues' => [], 'reports' => []];
-                if (! $directoryScope) {
+                if (isset($linkIds[$group])) {
                     $people[$id]['groups'][$linkIds[$group]] = $linkIds[$group];
                 }
                 foreach (['mail', 'employeeId'] as $field) {
@@ -90,10 +92,8 @@ final class ReportingLines
             throw new EntraException('REPORTING_DIRECTOR_MISSING');
         }
 
-        if (! $directoryScope) {
-            foreach ($people as $id => $person) {
-                $people[$id]['groups'] = array_values($person['groups']);
-            }
+        foreach ($people as $id => $person) {
+            $people[$id]['groups'] = array_values($person['groups'] ?? []);
         }
         $managers = $reader->managers(array_keys($people));
 
@@ -137,7 +137,7 @@ final class ReportingLines
     {
         $managers = [];
         foreach ($people as $id => $person) {
-            $external = ($person['issues']['manager'] ?? null) === 'outside_icts';
+            $external = ($person['issues']['manager'] ?? null) === 'outside_scope';
             $managers[$id] = $changes[$id] ?? $person['manager'] ?? ($external ? 'external' : null);
             unset($people[$id]['issues']['manager']);
             $people[$id]['reports'] = [];
@@ -165,7 +165,7 @@ final class ReportingLines
                 continue;
             }
             if (! isset($people[$manager])) {
-                $people[$id]['issues']['manager'] = $manager === null ? 'not_set' : 'outside_icts';
+                $people[$id]['issues']['manager'] = $manager === null ? 'not_set' : 'outside_scope';
                 continue;
             }
             $people[$id]['manager'] = $manager;
@@ -177,7 +177,7 @@ final class ReportingLines
         $roots = $director === null ? [] : [$director];
         if ($director === null) {
             foreach ($people as $id => $person) {
-                if ($person['manager'] === null && ($person['reports'] || $person['issues']['manager'] === 'outside_icts')) {
+                if ($person['manager'] === null && ($person['reports'] || $person['issues']['manager'] === 'outside_scope')) {
                     $roots[] = $id;
                 }
             }
@@ -201,7 +201,7 @@ final class ReportingLines
         }
 
         return [
-            'tenant' => $tenant, 'unit' => 'SIG-ICTS', 'director' => $director, 'roots' => $roots,
+            'tenant' => $tenant, 'director' => $director, 'roots' => $roots,
             'connected' => array_intersect_key($people, array_filter($connected)),
             'unresolved' => array_diff_key($people, array_filter($connected)),
         ];

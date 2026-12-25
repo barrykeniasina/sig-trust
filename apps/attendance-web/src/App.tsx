@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  ContactRound, FileText, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  Blocks, ContactRound, FileText, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -23,6 +23,7 @@ import People from './pages/People';
 import EmployeeDirectory from './pages/EmployeeDirectory';
 import Payroll from './pages/Payroll';
 import Roles from './pages/Roles';
+import Modules from './pages/Modules';
 import Organisation from './pages/Organisation';
 import Schedules from './pages/Schedules';
 import Register from './pages/Register';
@@ -72,6 +73,7 @@ const NAV: { group: string; items: Item[] }[] = [
     items: [
       { to: '/admin', label: 'Kiosks & accounts', short: 'Admin', icon: Settings, show: (u) => may(u, 'devices') || may(u, 'users') },
       { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
+      { to: '/modules', label: 'Modules', icon: Blocks, show: (u) => u.role === 'super_admin' },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
       { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') },
     ],
@@ -153,6 +155,7 @@ function Portal() {
           <Route path="/payroll" element={<Guard show={showFor('/payroll')}><Payroll /></Guard>} />
           <Route path="/admin" element={<Guard show={showFor('/admin')}><Admin /></Guard>} />
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
+          <Route path="/modules" element={<Guard show={showFor('/modules')}><Modules /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
           <Route path="/absence" element={<Guard show={showFor('/absence')}><Absence /></Guard>} />

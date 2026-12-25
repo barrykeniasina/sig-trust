@@ -2,66 +2,52 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Services\Organisation\EmployeeDirectory;
 use App\Services\Organisation\DirectoryReview;
+use App\Services\Organisation\EmployeeDirectory;
 use App\Services\Organisation\ReportingAccess;
-use App\Services\Organisation\ReportingSnapshot;
 use App\Services\Organisation\ReportingGroups;
+use App\Services\Organisation\ReportingSnapshot;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 
+/** Reporting lines chart and employee directory. Every answer is cut to the user's units on the server. */
 final class ReportingController
 {
     public function __construct(private DirectoryReview $review) {}
 
-    private function scope(Request $request, ReportingSnapshot $snapshot): ReportingSnapshot
+    /** The chart covers every linked group; the directory only those approved for it. */
+    private function chartSnapshot(ReportingSnapshot $snapshot): ReportingSnapshot
     {
-        if ($request->query('scope') === 'organisation' && ! $request->boolean('linked')
-            && ReportingAccess::directory($request->user()) && ! ReportingAccess::demo()) {
-            $links = app(ReportingGroups::class)->enabled();
-
-            return $snapshot->linked($links);
-        }
-        if (! $request->boolean('linked')) {
-            return $snapshot;
-        }
-        abort_unless(ReportingAccess::directory($request->user()) && ! ReportingAccess::demo(), 403);
-        $links = app(ReportingGroups::class)->enabled();
-        abort_unless($links, 404);
-
-        return $snapshot->linked($links);
+        return ReportingAccess::demo() ? $snapshot : $snapshot->linked(app(ReportingGroups::class)->enabled());
     }
 
     public function decide(Request $request, ReportingSnapshot $snapshot)
     {
-        abort_unless(ReportingAccess::directory($request->user()) && ! ReportingAccess::demo(), 403);
+        abort_unless(ReportingAccess::directory($request->user(), 'update') && ! ReportingAccess::demo(), 403);
         $data = $request->validate([
             'object_id' => 'required|uuid', 'revision' => 'required|string|size:64',
             'decision' => 'required|in:placement,manager',
             'manager_id' => 'present|nullable|uuid', 'unit_id' => 'present|nullable|integer:strict|min:1',
-            'approval_reference' => 'required|string|min:3|max:80|regex:/^[a-zA-Z0-9][a-zA-Z0-9._\/-]+$/',
+            'approval_reference' => DirectoryLinkController::REFERENCE,
             'confirmed' => 'accepted',
         ]);
-        abort_if($request->boolean('linked') || $request->query('scope') === 'organisation', 422);
         $snapshot->withCurrent(fn ($state) => $this->review->save($state, $data, $request->user()));
 
         return response()->noContent();
     }
 
-    private function chart(Request $request, array $state)
+    private function chart(Request $request, array $state): array
     {
-        if ($state['chart'] && ! $state['demo'] && ReportingAccess::directory($request->user())) {
-            $preview = $this->review->preview($state);
-            if (isset($state['linked'])) {
-                $state['groups'] = $state['chart']['links'];
-                $preview['chart']['unit'] = 'linked';
+        if ($state['chart'] && ! $state['demo']) {
+            $visible = $this->review->visible($state, $this->review->preview($state), ReportingAccess::units($request->user()));
+            if (! $visible['groups'] && ! $visible['members']) {
+                return ['chart' => null, 'unconfigured' => true] + $state;
             }
-            $state['chart'] = $preview['chart'];
-            $state['units'] = $preview['units'];
+            $state = ['chart' => $visible['chart'], 'units' => $visible['units'], 'groups' => $visible['groups']] + $state;
         }
-        unset($state['chart']['directory']);
+        unset($state['chart']['directory'], $state['chart']['links']);
 
-        return response()->json($state)->header('Cache-Control', 'private, no-store');
+        return $state;
     }
 
     public function directory(Request $request, ReportingSnapshot $snapshot, EmployeeDirectory $directory)
@@ -71,12 +57,27 @@ final class ReportingController
         $rows = $state['chart'] ? $directory->rows($state['chart']) : [];
         if ($state['chart'] && ! $state['demo']) {
             $preview = $this->review->preview($state);
-            $state['units'] = $preview['units'];
+            $visible = $this->review->visible($state, $preview, ReportingAccess::units($request->user()));
+            $members = $visible['members'];
+            $state['units'] = $visible['units'];
             $state['revision'] = $preview['revision'];
-            $rows = array_map(fn ($row) => $row + ($preview['profiles'][$row['id']] ?? []), $rows);
+            $state['unconfigured'] = ! $visible['groups'] && ! $members;
+            $rows = array_map(function ($row) use ($preview, $members) {
+                if ($row['manager'] !== null && ! isset($members[$row['manager']])) {
+                    $row['manager'] = null;
+                    $row['managerIssue'] = 'outside_view';
+                }
+                $row['reports'] = array_values(array_filter($row['reports'], fn ($id) => isset($members[$id])));
+                $row += $preview['profiles'][$row['id']] ?? [];
+                if (isset($row['reviewManager']) && ! isset($members[$row['reviewManager']])) {
+                    $row['reviewManager'] = null;
+                }
+
+                return $row;
+            }, array_values(array_filter($rows, fn ($row) => isset($members[$row['id']]))));
         }
         unset($state['chart']);
-        Audit::record(Audit::actorFor($request->user()), 'directory.viewed', 'unit:SIG-ICTS', [
+        Audit::record(Audit::actorFor($request->user()), 'directory.viewed', 'reporting:directory', [
             'demo' => $state['demo'], 'members' => count($rows), 'failure' => $state['failure'],
         ]);
 
@@ -85,22 +86,25 @@ final class ReportingController
 
     public function show(Request $request, ReportingSnapshot $snapshot)
     {
-        $access = ReportingAccess::forUser($request->user());
-        abort_unless($access, 403);
-        $state = $this->scope($request, $snapshot)->current();
+        abort_unless(ReportingAccess::forUser($request->user()), 403);
+        $state = $this->chart($request, $this->chartSnapshot($snapshot)->current());
         ReportingSnapshot::audit(Audit::actorFor($request->user()), 'viewed', $state);
 
-        return $this->chart($request, $state);
+        return response()->json($state)->header('Cache-Control', 'private, no-store');
     }
 
     public function refresh(Request $request, ReportingSnapshot $snapshot)
     {
         abort_unless(ReportingAccess::forUser($request->user()) === 'refresh', 403);
-        $state = $this->scope($request, $snapshot)->refresh(Audit::actorFor($request->user()));
+        $actor = Audit::actorFor($request->user());
+        $state = $this->chartSnapshot($snapshot)->refresh($actor);
         if (! $state) {
             return response()->json(['error' => 'REFRESH_BUSY'], 409);
         }
+        if (! $state['demo'] && ! $state['failure']) {
+            $snapshot->refresh($actor); // matching works from the directory's own snapshot
+        }
 
-        return $this->chart($request, $state);
+        return response()->json($this->chart($request, $state))->header('Cache-Control', 'private, no-store');
     }
 }

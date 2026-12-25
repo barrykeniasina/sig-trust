@@ -11,6 +11,8 @@ use Tests\TestCase;
 
 class ReportingSnapshotTest extends TestCase
 {
+    use \Tests\WorkforceTables;
+
     private const URL = '/attendance/api/v1/org/reporting-lines';
 
     protected function setUp(): void
@@ -48,17 +50,18 @@ class ReportingSnapshotTest extends TestCase
         $id = 'aaaaaaaa-0000-4000-8000-000000000001';
         $group = 'bbbbbbbb-0000-4000-8000-000000000002';
         config(['reporting.demo' => false, 'reporting.enabled' => true, 'reporting.legacy_icts_groups' => [$group],
-            'reporting.director' => $id, 'reporting.reviewers' => ['7'], 'attendance.entra.tenant_id' => $group,
+            'reporting.director' => $id, 'attendance.entra.tenant_id' => $group,
             'attendance.entra.graph_url' => 'https://graph.example/v1.0']);
         Cache::put('entra:app-token', 'fake');
         $this->assertSame(':memory:', DB::connection()->getDatabaseName());
         DB::statement('CREATE TABLE departments(id INTEGER PRIMARY KEY, name TEXT, parent_id INTEGER, active INTEGER)');
-        DB::statement('CREATE TABLE users(id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT)');
         DB::statement('CREATE TABLE audit_events(actor TEXT, action TEXT, object_ref TEXT, metadata TEXT, correlation_id TEXT, occurred_at TEXT)');
         DB::table('departments')->insert(['id' => 1, 'name' => 'SIG ICT Services Division (SIG-ICTS)', 'active' => 1]);
         DB::table('users')->insert(['id' => 7]);
         (require database_path('migrations/2026_12_25_000050_reporting_groups.php'))->up();
         (require database_path('migrations/2026_12_25_000060_directory_group_approvals.php'))->up();
+        $this->permissions();
         DB::table('reporting_groups')->insert(['tenant' => $group, 'group_id' => $group, 'name' => 'Group', 'unit_id' => 1,
             'created_by' => 7, 'created_at' => now()]);
         Http::fakeSequence()
@@ -70,7 +73,7 @@ class ReportingSnapshotTest extends TestCase
         $ok = $snapshot->refresh('scheduler', true);
         $this->assertSame($id, $ok['chart']['director']);
         $this->assertNull($snapshot->refresh('scheduler', true));
-        $this->actingAs($this->account('officer'))->getJson(self::URL)->assertOk()->assertJsonMissingPath('chart.directory');
+        $this->actingAs($this->account('officer'))->getJson(self::URL)->assertForbidden();
         $this->postJson(self::URL.'/refresh')->assertForbidden();
         $this->travel(31)->minutes();
         $failed = $snapshot->refresh('scheduler', true);

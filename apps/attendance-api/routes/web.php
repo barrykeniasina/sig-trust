@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\CardReviewController;
 use App\Http\Controllers\Api\CorrectionController;
 use App\Http\Controllers\Api\EntraAuthController;
 use App\Http\Controllers\Api\LeaveController;
+use App\Http\Controllers\Api\ModuleController;
 use App\Http\Controllers\Api\MyIdentityController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrganisationController;
@@ -60,6 +61,9 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/org/reporting-groups', [ReportingGroupController::class, 'index']);
             Route::post('/org/reporting-groups', [ReportingGroupController::class, 'store']);
             Route::delete('/org/reporting-groups/{id}', [ReportingGroupController::class, 'destroy'])->whereNumber('id');
+            Route::put('/org/reporting-groups/{id}/directory', [ReportingGroupController::class, 'approve'])->whereNumber('id');
+            Route::get('/modules', [ModuleController::class, 'index']);
+            Route::put('/modules', [ModuleController::class, 'update']);
             Route::get('/org/reporting-lines', [ReportingController::class, 'show']);
             Route::post('/org/reporting-lines/refresh', [ReportingController::class, 'refresh'])->middleware('throttle:3,1,reporting');
             // Filters and forms: limited to the people in the user's scope.

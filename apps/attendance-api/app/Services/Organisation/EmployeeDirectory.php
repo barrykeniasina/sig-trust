@@ -6,7 +6,7 @@ use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
-/** Read-only comparison of one ICTS snapshot with existing, single-tenant Workforce links. */
+/** Read-only comparison of the directory snapshot with existing, single-tenant Workforce links. */
 final class EmployeeDirectory
 {
     public function rows(array $chart): array

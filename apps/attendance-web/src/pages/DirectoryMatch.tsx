@@ -97,7 +97,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
         </header>
         <Notice kind="error">{error}</Notice>
         {outdated && <Notice kind="error">The snapshot changed or a refresh failed. Reload the directory and review again.</Notice>}
-        {busy && !review && !removing && <p role="status">Checking eligible ICTS records…</p>}
+        {busy && !review && !removing && <p role="status">Checking eligible employee records…</p>}
         <div className="ed-comparison">
           <section>
             <h3>Entra member</h3>
@@ -119,7 +119,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
           </section>
         </div>
         {review && !outdated && <>
-          {!review.options.length ? <p>No eligible unlinked ICTS employees. Check placement, status and existing links with HR.</p> : <>
+          {!review.options.length ? <p>No eligible unlinked employees. Check placement, status and existing links with HR.</p> : <>
             <label>Find a Workforce employee
               <input type="search" value={search} disabled={busy} onChange={e => { setSearch(e.target.value); resetChoice(); }} placeholder="Name, employee number or work email" />
             </label>

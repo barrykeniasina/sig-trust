@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Crypt;
 
 final class ReportingSnapshot
 {
-    private const KEY = 'reporting:SIG-ICTS:v1';
+    private const KEY = 'reporting:directory:v2';
 
     public function __construct(private readonly ReportingLines $lines) {}
 
@@ -25,7 +25,7 @@ final class ReportingSnapshot
 
     private function key(): string
     {
-        return $this->links === null ? self::KEY : 'reporting:linked:v1';
+        return $this->links === null ? self::KEY : 'reporting:linked:v2';
     }
 
     private function store()
@@ -106,12 +106,9 @@ final class ReportingSnapshot
             $state['attempt'] = now()->toIso8601String();
             try {
                 $chart = $state['demo'] ? $this->lines->demo() : $this->lines->preview($links, $this->links === null);
-                if ($this->links !== null) {
-                    $chart['unit'] = 'linked';
-                    $chart['links'] = $this->links;
-                } elseif (! $state['demo']) {
-                    $chart['directoryUnit'] = $links[0]['unit_id'];
-                }
+                $chart['links'] = $links;
+                // Reviewed placements apply to the directory only, never to the linked chart.
+                $chart['reviewable'] = $this->links === null && ! $state['demo'];
                 $state['chart'] = $chart;
                 $state['success'] = now()->toIso8601String();
                 $state['failure'] = null;
@@ -139,7 +136,7 @@ final class ReportingSnapshot
 
     public static function audit(string $actor, string $event, array $state): void
     {
-        Audit::record($actor, 'reporting.'.$event, isset($state['linked']) ? 'reporting:linked' : 'unit:SIG-ICTS', [
+        Audit::record($actor, 'reporting.'.$event, isset($state['linked']) ? 'reporting:linked' : 'reporting:directory', [
             'demo' => $state['demo'], 'failure' => $state['failure'],
             'connected' => count($state['chart']['connected'] ?? []),
             'unresolved' => count($state['chart']['unresolved'] ?? []),

@@ -4,7 +4,7 @@ import type { Member } from './EmployeeDirectory';
 import Notice from '../components/Notice';
 import './directory.css';
 
-export type ReviewUnit = { id: number; name: string; path: string; ancestors: number[]; kind: string };
+export type ReviewUnit = { id: number; name: string; path: string; ancestors: number[]; kind: string; open?: boolean };
 
 export function useOrganisationFilter(units?: ReviewUnit[], targets?: number[]) {
   const [ministry, setMinistry] = useState('');
@@ -65,7 +65,7 @@ export function ReviewForm({ person, rows, units, revision, onSaved }: {
   }
   return <>
     <h3>Organisation preview</h3>
-    <p>{path(person.unitId)} · {person.placement ? 'Individual decision' : person.unitId ? 'ICTS pilot' : 'Awaiting review'}</p>
+    <p>{path(person.unitId)} · {person.placement ? 'Individual decision' : person.unitId ? 'From linked group' : 'Awaiting review'}</p>
     {person.managerOverride && <p>Reviewed manager · {rows.find(r => r.id === person.reviewManager)?.name || 'Unavailable, showing Entra relationship'}</p>}
     <details className="org-review">
       <summary>Review placement or manager</summary>
@@ -79,9 +79,9 @@ export function ReviewForm({ person, rows, units, revision, onSaved }: {
         <label>{manager ? 'Manager' : 'Organisation'}
           <select required value={target} onChange={e => setTarget(e.target.value)}>
             <option value="">Choose…</option>
-            {current && <option value="-">{manager ? 'Restore Entra manager' : 'Restore ICTS default'}</option>}
+            {current && <option value="-">{manager ? 'Restore Entra manager' : 'Restore linked group placement'}</option>}
             {manager ? rows.filter(r => !r.disabled && r.id !== person.id).map(r => <option key={r.id} value={r.id}>{r.name} · {r.email || r.title}</option>)
-              : units.map(u => <option key={u.id} value={u.id}>{u.path}</option>)}
+              : units.filter(u => u.open).map(u => <option key={u.id} value={u.id}>{u.path}</option>)}
           </select>
         </label>
         <label>HR approval reference<input required minLength={3} maxLength={80} value={reference} onChange={e => setReference(e.target.value)} /></label>

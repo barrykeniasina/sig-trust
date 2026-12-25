@@ -11,14 +11,16 @@ use Illuminate\Validation\ValidationException;
 
 final class DirectoryLinks
 {
-    public function __construct(private readonly OrgStructure $org) {}
+    public function __construct(private readonly OrgStructure $org, private readonly DirectoryReview $review) {}
 
-    public function units(): array
+    /** @return list<int> units with an approved group, and those below them, where the module is on */
+    public function units(?User $actor = null): array
     {
-        $root = app(ReportingGroups::class)->directoryLinks()[0]['unit_id'] ?? null;
+        $roots = array_column(app(ReportingGroups::class)->directoryLinks(), 'unit_id');
+        $units = array_unique(array_merge([], ...array_map(fn ($id) => $this->org->subtreeIds($id), $roots)));
 
-        return $root ? array_values(array_filter($this->org->subtreeIds($root),
-            fn ($id) => $this->org->units()->get($id)?->active)) : [];
+        return array_values(array_intersect($units,
+            $actor ? ReportingAccess::units($actor) : app(UnitModules::class)->units('directory')));
     }
 
     private function reject(string $message): never
@@ -27,7 +29,7 @@ final class DirectoryLinks
     }
 
     /** Suggestions are hints. Only a reviewed, still-eligible pair can be saved. */
-    public function candidates(array $state, string $oid, bool $lock = false): array
+    public function candidates(array $state, string $oid, User $actor, bool $lock = false): array
     {
         $chart = $state['chart'];
         if ($state['demo'] || ! $chart || $state['failure'] || ! $state['success']
@@ -36,7 +38,7 @@ final class DirectoryLinks
         }
         $person = $chart['connected'][$oid] ?? $chart['unresolved'][$oid] ?? null;
         $identity = $chart['directory'][$oid] ?? null;
-        if (! $person || ! $identity || ! empty($identity['disabled']) || ! empty($identity['conflict'])
+        if (! $person || ! $identity || ! isset($this->review->members($state, $actor)[$oid]) || ! empty($identity['disabled']) || ! empty($identity['conflict'])
             || in_array('conflicting_records', $person['issues'], true)) {
             $this->reject('This identity is unavailable or has conflicting directory records.');
         }
@@ -45,7 +47,7 @@ final class DirectoryLinks
             $this->reject('This identity already has a link. Reload the directory.');
         }
 
-        $staff = Employee::whereIn('department_id', $this->units())->whereNull('status_hold')
+        $staff = Employee::whereIn('department_id', $this->units($actor))->whereNull('status_hold')
             ->where('employment_status', 'active')->whereNull('entra_object_id')
             ->whereNotIn('employee_id', DB::table('directory_links')->select('employee_id'))
             ->when($lock, fn ($q) => $q->lockForUpdate())->orderBy('employee_id')
@@ -91,7 +93,7 @@ final class DirectoryLinks
     {
         try {
             DB::transaction(function () use ($state, $data, $actor) {
-                $options = $this->candidates($state, $data['object_id'], true);
+                $options = $this->candidates($state, $data['object_id'], $actor, true);
                 $match = collect($options)->first(fn ($item) => $item['revision'] === $data['revision']);
                 if (! $match || $match['employee'] !== $data['employee_id']
                     || ($data['user_id'] !== null && $data['user_id'] !== ($match['account']['id'] ?? null))) {
@@ -117,7 +119,7 @@ final class DirectoryLinks
             $chart = $state['chart'];
             $link = DB::table('directory_links')->where('id', $id)->where('tenant_id', $chart['tenant'] ?? null)
                 ->lockForUpdate()->first();
-            if (! $link || $state['demo'] || ! isset($chart['directory'][$link->object_id])) {
+            if (! $link || $state['demo'] || ! isset($this->review->members($state, $actor)[$link->object_id])) {
                 $this->reject('This link is no longer available. Reload the directory.');
             }
             DB::table('directory_links')->where('id', $id)->delete();

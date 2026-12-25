@@ -5,6 +5,11 @@ namespace App\Services\Organisation;
 use App\Models\User;
 use App\Support\Modules;
 
+/**
+ * Who may use reporting lines and the employee directory. Three things must all hold: the role
+ * grants it (Roles and permissions), the Directory module is on for the unit (Modules), and the
+ * unit is within the user's organisation.
+ */
 final class ReportingAccess
 {
     public static function demo(): bool
@@ -17,25 +22,47 @@ final class ReportingAccess
         return self::demo() || config('reporting.enabled');
     }
 
-    public static function directory(?User $user): bool
+    /** @return list<int> units the user may see here: the module is on and they cover the unit */
+    public static function units(User $user): array
     {
-        return $user?->role === Modules::LOCKED_ROLE && self::forUser($user) === 'refresh';
+        $on = app(UnitModules::class)->units('directory');
+        $own = $user->unitIds();
+
+        return $own === null ? $on : array_values(array_intersect($on, $own));
     }
 
-    public static function forUser(?User $user): ?string
+    private static function allowed(?User $user, string $module, string $action): bool
     {
         if (! $user?->active || ! self::enabled()) {
-            return null;
+            return false;
         }
         if (self::demo()) {
-            return $user->role === Modules::LOCKED_ROLE && $user->auth_source === 'local' ? 'refresh' : null;
-        }
-        // Explicit application account IDs only. Acting grants never transfer pilot access.
-        $id = (string) $user->getKey();
-        if (in_array($id, config('reporting.admins'), true)) {
-            return 'refresh';
+            return $user->role === Modules::LOCKED_ROLE && $user->auth_source === 'local';
         }
 
-        return in_array($id, config('reporting.reviewers'), true) ? 'view' : null;
+        // The Administrator always reaches the page, to link the first group.
+        return $user->may($module, $action) && ($user->scope() === 'all' || self::units($user));
+    }
+
+    /** Employee directory: read, create (link staff) or update (approve, review, remove links). */
+    public static function directory(?User $user, string $action = 'read'): bool
+    {
+        return self::allowed($user, 'directory', $action);
+    }
+
+    /** Reporting lines chart: refresh, view or null. */
+    public static function forUser(?User $user): ?string
+    {
+        return self::allowed($user, 'reporting_lines', 'update') ? 'refresh'
+            : (self::allowed($user, 'reporting_lines', 'read') ? 'view' : null);
+    }
+
+    /**
+     * Choosing which Entra groups are read is central. A ministry's own staff could otherwise link
+     * another ministry's group to their unit and see its members.
+     */
+    public static function central(?User $user, string $module): bool
+    {
+        return ! self::demo() && self::allowed($user, $module, 'update') && $user->scope() === 'all';
     }
 }

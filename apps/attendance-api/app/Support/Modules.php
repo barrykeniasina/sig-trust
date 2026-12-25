@@ -61,6 +61,15 @@ final class Modules
             'read' => 'See units and placements (within scope)',
             'update' => 'Change units, place new staff in a unit, move people (within scope)',
         ]],
+        'reporting_lines' => ['Reporting lines', 'People', [
+            'read' => 'See the reporting chart (within scope, where the Directory module is on)',
+            'update' => 'Refresh from Entra; link Entra groups to units (everyone scope only)',
+        ]],
+        'directory' => ['Employee directory', 'People', [
+            'create' => 'Link directory members to employee records (within scope)',
+            'read' => 'See the employee directory (within scope, where the Directory module is on)',
+            'update' => 'Review placements, remove staff links (within scope); approve groups (everyone scope only)',
+        ]],
         'schedules' => ['Schedules, holidays and leave types', 'People', [
             'create' => 'Add schedules, public holidays and leave types',
             'read' => 'See schedules and holidays',
@@ -134,6 +143,7 @@ final class Modules
         'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
             'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
+            'reporting_lines' => 'RU', 'directory' => 'CRU',
             'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
         ]],
         'auditor' => ['Auditor', 'all', 'Reads reports, the payroll check and the audit trail. Changes nothing.', [

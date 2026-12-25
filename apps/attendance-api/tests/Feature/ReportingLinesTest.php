@@ -91,7 +91,7 @@ class ReportingLinesTest extends TestCase
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'companyName') || str_contains($request->url(), 'department'));
         $this->assertSame('missing', $second['issues']['jobTitle']);
         $this->assertSame('conflicting_records', $second['issues']['displayName']);
-        foreach ([4 => 'not_set', 5 => 'outside_icts', 6 => 'cycle', 7 => 'cycle', 8 => 'broken_chain', 9 => 'cycle'] as $n => $issue) {
+        foreach ([4 => 'not_set', 5 => 'outside_scope', 6 => 'cycle', 7 => 'cycle', 8 => 'broken_chain', 9 => 'cycle'] as $n => $issue) {
             $this->assertSame($issue, $result['unresolved'][$this->id($n)]['issues']['manager']);
         }
     }
@@ -112,7 +112,7 @@ class ReportingLinesTest extends TestCase
         $this->assertSame([$this->id(1), $this->id(3)], $chart['roots']);
         $this->assertCount(4, $chart['connected']);
         $this->assertSame([$this->id(2)], $chart['connected'][$this->id(1)]['reports']);
-        $this->assertSame('outside_icts', $chart['connected'][$this->id(1)]['issues']['manager']);
+        $this->assertSame('outside_scope', $chart['connected'][$this->id(1)]['issues']['manager']);
         $this->assertSame('not_set', $chart['connected'][$this->id(3)]['issues']['manager']);
         $this->assertCount(4, $chart['unresolved']);
         $this->assertSame('not_set', $chart['unresolved'][$this->id(5)]['issues']['manager']);

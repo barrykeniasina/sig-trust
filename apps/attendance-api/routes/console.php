@@ -21,7 +21,7 @@ Artisan::command('workforce:refresh', function (ReportingSnapshot $snapshot) {
 
         return 1;
     }
-})->purpose('Refresh ICTS and linked reporting snapshots when due');
+})->purpose('Refresh the directory and linked reporting snapshots when due');
 
 if (ReportingAccess::enabled()) {
     Schedule::command('workforce:refresh')->everyMinute();

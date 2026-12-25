@@ -742,3 +742,6 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .net-remote { color: var(--ax-info-strong); }
 .net-unknown { color: var(--ax-text-muted); }
 .review-photos { display: flex; gap: .4rem; flex-wrap: wrap; }
+
+.module-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; }
+.module-form label { flex: 1 1 200px; }

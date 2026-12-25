@@ -14,6 +14,7 @@ export interface User {
   scope?: Scope;
   /** module => actions the role grants (see Roles & permissions). */
   permissions?: Record<string, Action[]> | [];
+  /** Both need the permission, the Directory module on for a unit, and that unit in the user's organisation. */
   reporting_access?: 'view' | 'refresh' | null;
   directory_access?: boolean;
   employee_id: string | null;

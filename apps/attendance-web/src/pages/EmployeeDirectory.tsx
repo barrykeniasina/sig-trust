@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Network, RefreshCw, Search } from 'lucide-react';
 import { api, describeError } from '../api';
+import { useAuth } from '../auth';
 import DirectoryMatch from './DirectoryMatch';
 import Notice from '../components/Notice';
 import { ReviewForm, useOrganisationFilter, type ReviewUnit } from './OrganisationReview';
@@ -41,7 +42,7 @@ type Directory = {
 };
 
 const reasons: Record<string, string> = {
-  not_set: 'Manager not set', outside_icts: 'Reports outside ICTS', broken_chain: 'Incomplete chain',
+  not_set: 'Manager not set', outside_scope: 'Manager outside this directory', outside_view: 'Manager outside your organisation', broken_chain: 'Incomplete chain',
   cycle: 'Circular reporting line', account_conflict: 'Login and employee record disagree',
   supervisor_conflict: 'Workforce supervisor differs from Entra', tenant_unverified: 'Link tenant unverified',
   directory_conflict: 'Conflicting directory records', link_changed: 'Linked record changed. Review with HR.',
@@ -64,6 +65,7 @@ const linkStatus = (m: Member) => !verified(m) ? 'Unverified' : m.employeeNumber
 const loginStatus = (m: Member) => !verified(m) ? 'Unverified' : m.account === 'active' ? 'Active' : m.account === 'inactive' ? 'Inactive' : 'Unlinked';
 
 export default function EmployeeDirectory() {
+  const { user, may } = useAuth();
   const [data, setData] = useState<Directory>();
   const [decision, setDecision] = useState('');
   const [error, setError] = useState('');
@@ -124,9 +126,9 @@ export default function EmployeeDirectory() {
       <header>
         <div>
           <h1>Employee Directory</h1>
-          <span>SIG ICT Services · {data?.demo ? 'Synthetic preview' : 'Administrator reconciliation'}</span>
+          <span>{data?.demo ? 'Synthetic preview' : 'Staff in linked groups approved for the directory'}</span>
         </div>
-        <Link className="button" to="/organisation?view=reporting-lines"><Network size={16} />Reporting lines</Link>
+        {user.reporting_access && <Link className="button" to="/organisation?view=reporting-lines"><Network size={16} />Reporting lines</Link>}
         <button onClick={load} disabled={busy}><RefreshCw size={15} />Reload directory</button>
       </header>
       <Notice kind="error">{error}</Notice>
@@ -177,9 +179,9 @@ export default function EmployeeDirectory() {
                   {person.reports.map(id => <dd key={id}><button className="link" onClick={() => choose(id, true)}>{label(index.get(id)!)}</button></dd>)}
                 </dl>
               </>}
-              {data.units && data.revision && !person.disabled && !data.failure &&
+              {may('directory', 'update') && data.units && data.revision && !person.disabled && !data.failure &&
                 <ReviewForm key={person.id + data.revision} person={person} units={data.units} revision={data.revision} rows={rows}
-                  onSaved={() => { setDecision('ICTS pilot review saved.'); void load(); }} />}
+                  onSaved={() => { setDecision('Review saved.'); void load(); }} />}
               <h3>Workforce</h3>
               <dl>
                 <dt>Employee record</dt><dd>{linkStatus(person)}</dd>
@@ -187,7 +189,7 @@ export default function EmployeeDirectory() {
                 {person.employment && <><dt>Employment status</dt><dd>{person.employment}</dd></>}
                 {person.supervisor && <><dt>Supervisor comparison</dt><dd>{person.supervisor} · {person.supervisorSource || 'Source unknown'}</dd></>}
               </dl>
-              {!data.demo && (person.linkId || (!person.disabled && !person.employeeNumber && !person.account && !person.flags.length)) &&
+              {!data.demo && may('directory', person.linkId ? 'update' : 'create') && (person.linkId || (!person.disabled && !person.employeeNumber && !person.account && !person.flags.length)) &&
                 <DirectoryMatch key={person.id + ':' + person.linkId} member={person} success={data.success} stale={!!data.failure}
                   onDone={message => { setDecision(message); void load(); }} />}
               <small>Unlinked means there is no verified Entra ID link. A local account or HR record may already exist.</small>

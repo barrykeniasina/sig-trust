@@ -14,7 +14,7 @@ class EmployeeDirectoryTest extends TestCase
 {
     private const URL = '/attendance/api/v1/org/employee-directory';
 
-    public function test_only_designated_administrator_can_read_directory(): void
+    public function test_sample_directory_is_for_local_administrators(): void
     {
         config(['reporting.demo' => true, 'app.key' => str_repeat('a', 32)]);
         Http::preventStrayRequests();
@@ -26,9 +26,6 @@ class EmployeeDirectoryTest extends TestCase
         $this->getJson(self::URL)->assertUnauthorized();
         $this->actingAs($user)->getJson(self::URL)->assertOk()->assertJsonCount(16, 'members')->assertJsonMissingPath('chart');
         $this->postJson(self::URL)->assertStatus(405);
-        config(['reporting.demo' => false, 'reporting.enabled' => true, 'reporting.reviewers' => ['7']]);
-        $this->getJson(self::URL)->assertForbidden();
-        config(['reporting.admins' => ['7']]);
         $user->role = 'hr';
         $this->getJson(self::URL)->assertForbidden();
     }

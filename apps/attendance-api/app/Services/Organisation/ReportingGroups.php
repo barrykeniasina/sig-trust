@@ -7,7 +7,7 @@ use Illuminate\Support\Str;
 
 final class ReportingGroups
 {
-    public function __construct(private OrgStructure $org) {}
+    public function __construct(private OrgStructure $org, private UnitModules $modules) {}
 
     public function tenant(): string
     {
@@ -26,29 +26,38 @@ final class ReportingGroups
 
     public function links(): array
     {
+        $on = array_flip($this->modules->units('directory'));
+        $approved = $this->approvals();
+
         return DB::table('reporting_groups')->where('tenant', $this->tenant())->orderBy('name')->orderBy('id')
             ->get()->map(fn ($link) => [
                 'id' => (int) $link->id, 'name' => $link->name, 'group_id' => $link->group_id,
                 'unit_id' => (int) $link->unit_id, 'path' => $this->org->path($link->unit_id),
                 'active' => $this->active($link->unit_id),
+                'module_on' => isset($on[$link->unit_id]),
+                'directory' => isset($approved[$link->group_id.':'.$link->unit_id]),
             ])->all();
     }
 
-    /** Only approved group/unit pairs can enter the separate reconciliation snapshot. */
-    public function directoryLinks(): array
+    private function approvals(): array
     {
-        $approved = DB::table('directory_group_approvals')->where('tenant', $this->tenant())
-            ->get()->keyBy(fn ($row) => $row->group_id.':'.$row->unit_id);
-
-        $links = array_values(array_filter($this->enabled(),
-            fn ($link) => $approved->has($link['group_id'].':'.$link['unit_id'])));
-
-        // Reconciliation currently supports one approved subtree only.
-        return count(array_unique(array_column($links, 'unit_id'))) === 1 ? $links : [];
+        return DB::table('directory_group_approvals')->where('tenant', $this->tenant())->get(['group_id', 'unit_id'])
+            ->mapWithKeys(fn ($row) => [$row->group_id.':'.$row->unit_id => true])->all();
     }
 
+    /** Only groups approved for the directory have staff details read and can be matched. */
+    public function directoryLinks(): array
+    {
+        $approved = $this->approvals();
+
+        return array_values(array_filter($this->enabled(), fn ($link) => isset($approved[$link['group_id'].':'.$link['unit_id']])));
+    }
+
+    /** Links that are read from Entra: an active unit where the Directory module is on. */
     public function enabled(): array
     {
-        return array_values(array_filter($this->links(), fn ($link) => $link['active']));
+        // Leave out the flags: approving a group must not discard the chart snapshot.
+        return array_map(fn ($link) => array_diff_key($link, ['module_on' => 1, 'directory' => 1]),
+            array_values(array_filter($this->links(), fn ($link) => $link['active'] && $link['module_on'])));
     }
 }

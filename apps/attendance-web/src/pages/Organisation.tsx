@@ -587,7 +587,7 @@ function OrganisationStructure() {
                   }}
                 />
               )}
-              {user.directory_access && canUpdate && <ReportingGroups key={unit.id} unit={unit} />}
+              {user.reporting_access === 'refresh' && everyone && <ReportingGroups key={unit.id} unit={unit} />}
               {(entraOn || groups.some((g) => g.unit_id === unit.id)) && (
                 <EntraGroups
                   unit={unit}

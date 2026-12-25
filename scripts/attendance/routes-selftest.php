@@ -56,6 +56,9 @@ $expect = [
     ['GET', '/reports/summary', 'AttendanceController@summary', ['perm:reports,read']],
     ['GET', '/reports/summary.pdf', 'AttendanceController@summaryPdf', ['perm:reports,read']],
     ['GET', '/reports/summary.csv', 'AttendanceController@summaryCsv', ['perm:reports,read']],
+    ['GET', '/modules', 'ModuleController@index', []],
+    ['PUT', '/modules', 'ModuleController@update', []],
+    ['PUT', '/org/reporting-groups/3/directory', 'ReportingGroupController@approve', []],
     ['POST', '/org/entra-groups', 'EntraGroupController@store', []],
     ['DELETE', '/org/entra-groups/3', 'EntraGroupController@destroy', []],
 ];

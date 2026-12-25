@@ -1,6 +1,6 @@
 # SIG Workforce implementation plan
 
-**25 December 2026 · SIG ICT Services pilot · Phase 4 in progress · Configurable modules decided · Phase 4D agreed · Phase 5A designed for review**
+**25 December 2026 · SIG ICT Services pilot · Phase 4 in progress · Module step 1 built locally · Phase 4D agreed · Phase 5A designed for review**
 
 SIG Workforce runs in the local Docker environment. The portal reads groups linked in Organisation through a dedicated Microsoft Graph connection. ICTSU-GrpIT is linked to SIG ICT Services Division under Finance and Treasury. It has no AMIS runtime dependency. UAT remains separate.
 
@@ -12,7 +12,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 2. Entra integration | Live locally | Read nested ICTS group membership and manager IDs. No operational sync or account provisioning. |
 | 3. Reporting lines | Live locally | Search, chart, accessible list, team focus, data exceptions and scheduled refresh. |
 | 4. Employee directory and reconciliation | In progress | Search scoped staff, review eligible matches and record or reverse individual HR-approved directory links. |
-| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Decided, not built. Comes before 4D | Switch each module on by ministry or division and change workflows on screen. |
+| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Step 1 built locally. Step 2 next, then 4D | Switch each module on by ministry or division and change workflows on screen. |
 | 4D. [Manager change requests](#phase-4d--manager-change-requests) | Design agreed, not built | Request and approve ICTS manager changes, apply them in AD and check the result in Entra. |
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | Proposed next | Design and test annual leave and conditional Holiday Passage routing across ICTS and MoFT. |
 | 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Designed, for review | Route ICTS annual leave to the direct manager, Director and Corporate Services. |
@@ -24,7 +24,7 @@ The first live check on 25 December found 71 enabled members, two candidate bran
 
 ## Phase 4 — Employee Directory
 
-Open [People → Employee Directory](https://localhost:9443/attendance/employee-directory) as the designated local administrator. Search by name, title, email, employee number or manager. Select a person to see their Entra profile, manager, direct reports and Workforce reconciliation. Select a manager or report to navigate to their profile.
+Open [People → Employee Directory](https://localhost:9443/attendance/employee-directory) with the Employee directory permission. Search by name, title, email, employee number or manager. Select a person to see their Entra profile, manager, direct reports and Workforce reconciliation. Select a manager or report to navigate to their profile.
 
 ### Read-only comparison
 
@@ -37,7 +37,7 @@ Open [People → Employee Directory](https://localhost:9443/attendance/employee-
 
 ### Access, data and refresh
 
-The authenticated read endpoint is `GET /attendance/api/v1/org/employee-directory`. Live access requires both the built-in administrator role and explicit inclusion in the reporting admin allowlist. Chart-only reviewers cannot read the directory. Log the actor, unit, time and summary count. Keep search terms and personal fields out of logs.
+The authenticated read endpoint is `GET /attendance/api/v1/org/employee-directory`. Access needs the `directory` permission, the Directory module switched on for the unit, and that unit within the person's organisation. Someone with only the chart permission cannot read the directory. Log the actor, unit, time and summary count. Keep search terms and personal fields out of logs.
 
 The directory shares the encrypted reporting snapshot. Its additional fields include work email and Entra employee number for active members and a minimal disabled-member list. The chart API excludes these fields. **Reload directory** rechecks the snapshot and local links. **Reporting lines → Refresh from Entra** requests a new directory read. Scheduled reads run every 30 minutes by default. Show the last success and any failed attempt. A denied group read clears the cached view. A temporary failure keeps the last successful snapshot within its 24-hour lifetime.
 
@@ -53,7 +53,7 @@ All 71 members lacked verified employee and login links in this local database. 
 
 ### Administrator-controlled matching and linking
 
-1. Open **People → Employee Directory**, select an active unlinked person and choose **Review matches**. Only designated reporting administrators with the built-in administrator role can review or save links.
+1. Open **People → Employee Directory**, select an active unlinked person and choose **Review matches**. The `directory` permission is needed: create to save links, update to remove them.
 2. Compare the Entra identity with existing active employees in SIG ICT Services and its subunits. Work email and employee number matches rank suggestions. A name search only narrows the list. Nothing is preselected. Leave the member unlinked when the evidence is insufficient.
 3. Verify the pair against the HR roster. If the employee already has an eligible login, the administrator may also include it. The login must already belong to the selected employee. The workflow never creates a new login.
 4. Enter the HR approval reference and confirm the identity check. The administrator attests to approval obtained outside Workforce. The application records the reference but cannot verify an external HR ticket.
@@ -77,11 +77,11 @@ The server rejects disabled identities, inactive or held employees, deleted reco
 
 **Local ICTS preview, 25 December 2026.** [Organisation structure](https://localhost:9443/attendance/organisation) supports ministries, agencies, divisions and units. The existing organisation permission and assigned subtree govern local HR and ministry administrators. The local staff placement editor changes operational records. Keep those changes separate from the directory preview.
 
-1. Open [Employee Directory](https://localhost:9443/attendance/employee-directory) with the designated reporting administrator account. The ICTS pilot uses the SIG ICT Services division in the Workforce tree as the default for its active members.
+1. Open [Employee Directory](https://localhost:9443/attendance/employee-directory) with the Employee directory permission. The ICTS pilot uses the SIG ICT Services division in the Workforce tree as the default for its active members.
 2. The pilot retains its separate HR-reviewed individual placements and supervisor previews. They have no effect on linked reporting groups. Removing a placement restores the ICTS default.
 3. The directory and reporting chart share two filters, **Ministry or agency** and **Division**. Reporting and reconciliation do not request Entra Company or Department. Older company rules are ignored.
 
-The API stores tenant-specific decisions in `directory_reviews` and audits changes. It checks role and allowlist, membership, active targets, snapshot freshness, review revision and cycles. Approval references are attestations. No Graph write, employee import, login permission, operational supervisor or leave routing change follows from a preview decision.
+The API stores tenant-specific decisions in `directory_reviews` and audits changes. It checks permission, module and organisation, membership, active targets, snapshot freshness, review revision and cycles. Approval references are attestations. No Graph write, employee import, login permission, operational supervisor or leave routing change follows from a preview decision.
 
 **Fisheries onboarding remains pending.** Confirm the approved AD group and organisation node with HR. Keep any future employee reconciliation separate from reporting-group membership.
 
@@ -89,19 +89,19 @@ The API stores tenant-specific decisions in `directory_reviews` and audits chang
 
 The preferred source for the organisational chart is an explicit link between a synced Entra group and a Workforce organisation node. AD administrators maintain group membership. The local portal reads the synced group through Microsoft Graph. No OU traversal or individual object ID entry is required.
 
-1. As a designated reporting administrator, open [Organisation structure](https://localhost:9443/attendance/organisation). Choose an active ministry, agency, division or unit.
+1. As the Administrator, open [Organisation structure](https://localhost:9443/attendance/organisation). Choose an active ministry, agency, division or unit.
 2. In **Reporting groups**, search by the start of the group name or paste its Entra group object ID. Check the returned name and ID before choosing **Link group**. This enables scheduled membership reads. Use the separate operational sync controls only when employee changes are intended.
-3. Open [Reporting lines](https://localhost:9443/attendance/organisation?view=reporting-lines). The designated administrator sees all active linked groups by default. With no active links the chart is empty. There is no environment-based fallback. Choose **Refresh from Entra** or wait for the scheduled refresh. **View reporting lines** beside an individual link opens that group alone. Choose **View all reporting groups** to return.
+3. Open [Reporting lines](https://localhost:9443/attendance/organisation?view=reporting-lines). The Administrator sees all active linked groups where the Directory module is on by default. With no active links the chart is empty. There is no environment-based fallback. Choose **Refresh from Entra** or wait for the scheduled refresh. **View reporting lines** beside an individual link opens that group alone. Choose **View all reporting groups** to return.
 4. Choose **Ministry or agency**, then **Division**. Both use the paths of linked groups in the Workforce tree, including links on descendant units. A person in several groups appears once in each applicable view. Managers outside a selection are marked as filtered. Maintain group membership and manager relationships in AD, allow the changes to sync to Entra, then refresh the portal. The linked chart is read-only.
 5. Use **Unlink** on the original node to remove a reporting link before moving it. The next request rejects a snapshot whose link set or paths changed. Inactive branches are excluded. Unlinking leaves the group in AD and Entra intact.
 
 Each tenant group has one target. A node can have many groups. Nested membership is included. The chart deduplicates enabled users by Entra object ID and preserves every source link. The most specific node on one branch takes precedence. Unrelated branches leave placement unresolved and appear in **Needs review**. Placement comes from linked nodes alone.
 
-Only designated directory administrators can access the combined linked snapshot. The browser filters that authorised snapshot. Group selection does not confer access or restrict an administrator to one group. The ICTS Employee Directory, pilot reviewers, operational sync and leave routing remain separate. An unavailable linked group can interrupt the combined refresh. Verify access to all links and refresh after changes.
+The server cuts the combined snapshot to the units each person covers before sending it. The Employee Directory, operational sync and leave routing remain separate. An unavailable linked group can interrupt the combined refresh. Verify access to all links and refresh after changes.
 
 **ICTS link verified locally.** ICTSU-GrpIT was linked through Organisation to SIG ICT Services Division (SIG-ICTS). The live linked chart showed 71 active members, 15 connected and 56 unresolved. The linked chart and its filters use the saved group and organisation path. Use **Unlink** to remove it. Changing the environment file cannot restore a removed link.
 
-**Directory boundary.** The migration reads the original WORKFORCE_ICTS_GROUP_IDS setting once to preserve approval of the existing ICTS group and division pair in directory_group_approvals. At runtime, the Employee Directory and pilot reviewers require both this approval and an active Organisation link. Linking other groups for reporting gives them no reconciliation access. Re-linking the approved group to the same division restores its eligibility. The scheduler reads the new link on its next run. Ministry-delegated chart access and national employee reconciliation remain pending.
+**Directory boundary.** The Employee Directory reads only groups marked **Approved for directory**, on units where the Directory module is on. Linking a group for reporting gives no directory access. The approval of the original ICTS group was carried forward. See [Step 1 as built](#step-1-as-built).
 
 ### Remaining Phase 4 decisions
 
@@ -111,7 +111,7 @@ Only designated directory administrators can access the combined linked snapshot
 
 ## Directory and Workflow as configurable modules
 
-**Decided 25 December 2026. Not built.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
+**Decided 25 December 2026. Step 1 is built in the local environment; step 2 is not built.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
 
 ### Decisions
 
@@ -144,15 +144,17 @@ The Entra connection details, the refresh interval and `WORKFORCE_REPORTING_ENAB
 
 | Permission module | Create | Read | Update |
 |---|---|---|---|
-| `reporting_lines` | | See the chart | Link groups and refresh |
-| `directory` | Link staff to employee records | See the directory | Approve groups for the directory, remove staff links |
+| `reporting_lines` | | See the chart | Refresh. Link groups, for roles that cover everyone |
+| `directory` | Link staff to employee records | See the directory | Review placements, remove staff links. Approve groups, for roles that cover everyone |
 | `directory_changes` | Request a manager change | See requests | Act on HR steps |
 | `directory_apply` | | See approved AD tasks | Mark them applied |
 | `workflows` | Draft a workflow, record office holders and teams | See workflows | Publish or retire a workflow |
 
+**Linking and approving groups stays central.** Otherwise a ministry's HR could link another ministry's group to its own unit and see its members.
+
 **Access changes when the user ID lists are removed.** The built-in Administrator role receives these permissions, so every Administrator could see the directory, not only those listed today. Check who holds that role first. Chart reviewers need a role with `reporting_lines` read.
 
-Results must be limited on the server before any ministry other than ICTS is switched on. Today the browser filters the full linked chart. A manager outside the viewer's organisation is shown as outside it, without a name.
+The server limits every answer to the units the person covers. A manager outside the viewer's organisation is shown as outside it, without a name.
 
 ### The workflow engine
 
@@ -196,21 +198,33 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 
 ### Acceptance
 
-- [ ] ICTS sees no change in its chart, directory or links after the move.
+- [x] ICTS sees no change in its chart and directory after the move. There were no staff links to compare.
 - [ ] A second test unit is switched on, linked, approved and given a workflow entirely on screen.
-- [ ] An HR officer cannot see or count people outside their organisation through any endpoint, export or search.
+- [x] An HR officer cannot see or count people outside their organisation through the chart, directory or matching. Repeat for each new endpoint.
 - [ ] Each safety lock is tested against a direct API request.
 - [ ] Switching a module off stops new requests, and open ones can still be finished.
 - [ ] A new version does not alter an open request.
 
 ### Build order
 
-| Order | Work |
-|---|---|
-| 1 | Module switches, permissions and server-side limits. Move ICTS onto them. |
-| 2 | Workflow engine, workflow screens, offices and teams |
-| 3 | Phase 4D manager changes, as the first workflow |
-| 4 | Phase 5A leave, in check mode first |
+| Order | Work | Status |
+|---|---|---|
+| 1 | Module switches, permissions and server-side limits. Move ICTS onto them. | Built locally 25 December 2026 |
+| 2 | Workflow engine, workflow screens, offices and teams | Next |
+| 3 | Phase 4D manager changes, as the first workflow | Not started |
+| 4 | Phase 5A leave, in check mode first | Not started |
+
+### Step 1 as built
+
+- **Administration → Modules** has the Directory module. Workflow is added there when step 2 is built. The permissions for steps 2 and 3 are also added with those steps.
+- The migration switched Directory on for the unit that already had an approved group, SIG ICT Services, and gave the Administrator role both new permissions. No other role received them.
+- `WORKFORCE_ADMIN_IDS` and `WORKFORCE_REVIEWER_IDS` are no longer read and can be deleted from the settings files.
+- A group is approved for the directory under **Organisation → Reporting groups**. Unlinking a group now also removes its approval, so linking it again needs a new one.
+- **Refresh from Entra** refreshes the chart and then the directory.
+- Someone without a placement is taken to belong to the unit of their linked group. A reviewed placement can only choose a unit where the module is on.
+- `WORKFORCE_ICTS_DIRECTOR_ID` still works, but only while one unit is approved for the directory. Office holders replace it in step 2.
+- ICTS showed the same result before and after: 71 members, 15 connected and 56 unresolved.
+- Checks: the API test suite, and `scripts/attendance/modules-selftest.php` on the real database.
 
 ## Phase 4D — Manager change requests
 

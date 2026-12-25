@@ -29,7 +29,7 @@ With no Director configured, a group member reporting outside ICTS starts a cand
 
 ## Local live chart
 
-After the diagnostic succeeds, keep the private file in place. In the project `.env`, set `WORKFORCE_REPORTING_LOCAL_FILE=true`, `WORKFORCE_REPORTING_DEMO=false`, `WORKFORCE_REPORTING_ENABLED=true` and set `WORKFORCE_ADMIN_IDS` to the verified local administrator account ID. Leave the reviewer list empty for administrator-only access.
+After the diagnostic succeeds, keep the private file in place. In the project `.env`, set `WORKFORCE_REPORTING_LOCAL_FILE=true`, `WORKFORCE_REPORTING_DEMO=false`, and `WORKFORCE_REPORTING_ENABLED=true`. Then switch the Directory module on for the unit under **Administration → Modules** and give roles the Reporting lines or Employee directory permission. The Administrator role has both.
 
 The local `scripts/compose.sh` wrapper reads the four private settings as literal values and maps the credentials to reporting-only variables. It does not enable operational Entra sign-in or employee sync. Recreate both services with `scripts/compose.sh up -d --build attendance-api reporting-scheduler`. Use `scripts/compose.sh exec -T attendance-api php artisan workforce:refresh` to initialise a new scope. After rotating credentials recreate both services again. Use `config --quiet` for Compose validation to avoid displaying secrets.
 
@@ -44,13 +44,11 @@ Both modes default off. Demo mode takes precedence in local development and is u
 | `WORKFORCE_ICTS_GROUP_IDS` | Comma-separated approved Entra group object IDs, including nested members |
 | `WORKFORCE_ICTS_DIRECTOR_ID` | Optional confirmed Director's Entra user object ID |
 | `ENTRA_TENANT_ID` | Existing tenant GUID for the Graph client |
-| `WORKFORCE_REVIEWER_IDS` | Comma-separated Workforce users.id values for read access |
-| `WORKFORCE_ADMIN_IDS` | Workforce users.id values for read and refresh access |
 | `WORKFORCE_REFRESH_MINUTES` | Refresh interval, default 30 minutes |
 
 Keep operational group links and `ENTRA_SYNC_GROUP_ID` unchanged. The preview uses the existing Graph credentials. It never calls employee sync. A malformed scope, missing explicitly configured Director, conflicting account status, incomplete page or failed batch stops publication. Other disconnected staff appear in the unresolved set. The result omits external manager IDs.
 
-The authenticated API serves `GET /attendance/api/v1/org/reporting-lines` and permits three manual requests per minute per designated account at `POST /attendance/api/v1/org/reporting-lines/refresh`. Search runs in the browser. The encrypted snapshot in the shared database cache expires 24 hours after success. A temporary failure preserves the previous chart. A denied group read clears it. A changed scope suppresses it. Each view and completed refresh writes summary counts to the audit log.
+The authenticated API serves `GET /attendance/api/v1/org/reporting-lines` and permits three manual requests per minute per account with the update permission at `POST /attendance/api/v1/org/reporting-lines/refresh`. Search runs in the browser. The encrypted snapshot in the shared database cache expires 24 hours after success. A temporary failure preserves the previous chart. A denied group read clears it. A changed scope suppresses it. Each view and completed refresh writes summary counts to the audit log.
 
 Local Compose runs the scheduler. On UAT, configure the host scheduler to run `php artisan workforce:refresh` inside the attendance-api container every minute when the pilot is authorised. The command checks the interval and uses a shared lock. Recreate the API and scheduler after configuration changes. To disable, set both flags false and recreate the services.
 

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
 
-export type GroupLink = { id: number; name: string; group_id: string; unit_id: number; path: string; active: boolean };
+export type GroupLink = { id: number; name: string; group_id: string; unit_id: number; path: string; active: boolean; module_on?: boolean; directory?: boolean };
 type Match = { id: string; displayName: string };
 const url = '/org/reporting-groups';
 
 export function ReportingGroups({ unit }: { unit: { id: number; name: string; active: boolean } }) {
+  const { may, user } = useAuth();
   const [links, setLinks] = useState<GroupLink[]>([]);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Match[]>();
@@ -20,17 +22,27 @@ export function ReportingGroups({ unit }: { unit: { id: number; name: string; ac
     setError('');
     setBusy(true);
     try { await action(); }
-    catch (e) { setError(e instanceof ApiError ? e.fields.group_id?.[0] || describeError(e) : describeError(e)); }
+    catch (e) { setError(e instanceof ApiError ? Object.values(e.fields).flat()[0] || describeError(e) : describeError(e)); }
     finally { setBusy(false); }
   }
   function change(item: Match, unlink?: number) {
     if (!window.confirm(unlink ? `Remove ${item.displayName} from reporting at ${unit.name}?`
-      : `Link ${item.displayName} to ${unit.name}? Reporting administrators will see its active members, including nested groups.`)) return;
+      : `Link ${item.displayName} to ${unit.name}? People with access to reporting lines here will see its active members, including nested groups.`)) return;
     void run(async () => {
       await api(unlink ? url + '/' + unlink : url, unlink ? { method: 'DELETE' }
         : { method: 'POST', body: { unit_id: unit.id, group_id: item.id } });
       setResults(undefined);
       setQuery('');
+      await reload();
+    });
+  }
+  function approve(link: GroupLink) {
+    const reference = window.prompt(link.directory
+      ? `Withdraw ${link.name} from the Employee Directory? Staff links already made are kept but not shown. Enter the HR reference.`
+      : `Approve ${link.name} for the Employee Directory? Work emails and employee numbers of its members are then read, and staff can be matched. Enter the HR approval reference.`);
+    if (!reference?.trim()) return;
+    void run(async () => {
+      await api(`${url}/${link.id}/directory`, { method: 'PUT', body: { approved: !link.directory, reference: reference.trim() } });
       await reload();
     });
   }
@@ -42,7 +54,10 @@ export function ReportingGroups({ unit }: { unit: { id: number; name: string; ac
     {here.map(link => <div className="rg-row" key={link.id}>
       <span><strong>{link.name}</strong><br />{link.active
         ? <Link to={'/organisation?view=reporting-lines&group=' + link.id}>View reporting lines</Link>
-        : 'Inactive organisation'}</span>
+        : 'Inactive organisation'}
+        {link.active && !link.module_on && <><br />Not read: the Directory module is off here. {user.role === 'super_admin' && <Link to="/modules">Modules</Link>}</>}
+        <br /><small>{link.directory ? 'Approved for directory' : 'Chart only, not approved for directory'}</small></span>
+      {may('directory', 'update') && <button disabled={busy} onClick={() => approve(link)}>{link.directory ? 'Withdraw approval' : 'Approve for directory'}</button>}
       <button disabled={busy} onClick={() => change({ id: link.group_id, displayName: link.name }, link.id)}>Unlink</button>
     </div>)}
     {unit.active && <form className="rg-row" onSubmit={e => {
