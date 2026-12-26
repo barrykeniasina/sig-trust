@@ -50,6 +50,39 @@ class DirectoryLinksTest extends DirectoryTestCase
         $this->assertDatabaseCount('directory_links', 0);
     }
 
+    public function test_entra_name_and_title_are_copied_only_as_reviewed(): void
+    {
+        $this->postJson(self::URL.'/links', $this->review())->assertNoContent();
+        DB::statement('ALTER TABLE users ADD COLUMN updated_at TEXT');
+        DB::table('users')->where('id', 8)->update(['display_name' => 'Employee A']);
+        DB::table('employees')->where('employee_id', 'A')->update(['position_title' => 'Clerk']);
+        $this->getJson(self::URL)->assertOk()->assertJsonPath('members.0.record', ['name' => 'Employee A', 'title' => 'Clerk']);
+        $url = self::URL.'/links/1/details';
+        $data = ['name' => 'Test', 'title' => null, 'record_name' => 'Employee A', 'record_title' => 'Clerk',
+            'approval_reference' => 'HR-124', 'confirmed' => true];
+        foreach (['name' => 'Someone', 'title' => 'Chief', 'record_name' => 'Old', 'record_title' => null, 'confirmed' => false, 'approval_reference' => ''] as $field => $value) {
+            $this->postJson($url, [$field => $value] + $data)->assertUnprocessable();
+        }
+        $this->postJson(self::URL.'/links/99/details', $data)->assertUnprocessable();
+        $this->actingAs(User::findOrFail(8))->postJson($url, $data)->assertForbidden();
+        $this->actingAs(User::findOrFail(7));
+        DB::table('users')->where('id', 7)->update(['employee_id' => 'A']);
+        $this->actingAs(User::findOrFail(7))->postJson($url, $data)->assertUnprocessable(); // their own record
+        DB::table('users')->where('id', 7)->update(['employee_id' => null]);
+        $this->actingAs(User::findOrFail(7));
+        DB::table('employees')->where('employee_id', 'A')->update(['department_id' => 2]);
+        $this->postJson($url, $data)->assertUnprocessable(); // outside the directory's units
+        DB::table('employees')->where('employee_id', 'A')->update(['department_id' => 1]);
+        $this->assertDatabaseMissing('audit_events', ['action' => 'employee.details_from_entra']);
+
+        $this->postJson($url, $data)->assertNoContent();
+        // A title missing in Entra keeps the recorded one.
+        $this->assertDatabaseHas('employees', ['employee_id' => 'A', 'display_name' => 'Test', 'position_title' => 'Clerk']);
+        $this->assertDatabaseHas('users', ['id' => 8, 'display_name' => 'Test', 'role' => 'officer', 'active' => 1]);
+        $this->assertDatabaseHas('audit_events', ['action' => 'employee.details_from_entra', 'object_ref' => 'employee:A']);
+        $this->postJson($url, ['record_name' => 'Test'] + $data)->assertUnprocessable(); // nothing left to copy
+    }
+
     public function test_officer_cannot_review_link_or_unlink(): void
     {
         $this->actingAs(User::findOrFail(8));

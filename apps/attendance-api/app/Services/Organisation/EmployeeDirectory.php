@@ -29,7 +29,7 @@ final class EmployeeDirectory
         }
         $local = Employee::whereIn('department_id', app(DirectoryLinks::class)->units())
             ->whereInList('employee_id', $links->pluck('employee_id')->all())->whereNull('status_hold')
-            ->get(['employee_id', 'employment_status', 'supervisor_id', 'supervisor_source', 'entra_object_id'])->keyBy('employee_id');
+            ->get(['employee_id', 'employment_status', 'supervisor_id', 'supervisor_source', 'entra_object_id', 'display_name', 'position_title'])->keyBy('employee_id');
         $logins = User::whereIn('id', $links->pluck('user_id')->filter()->all())->whereNull('deleted_at')
             ->get(['id', 'employee_id', 'active', 'entra_object_id'])->keyBy('id');
         $approved = [];
@@ -99,6 +99,8 @@ final class EmployeeDirectory
                 'account' => $account ? ($account->active ? 'active' : 'inactive') : null,
                 'supervisor' => $supervisor, 'supervisorSource' => $employee?->supervisor_source,
                 'flags' => $flags, 'linkId' => $approved[$id]['id'] ?? null,
+                // Only for approved links: what the employee record says, to compare with Entra.
+                'record' => $employee && isset($approved[$id]) ? ['name' => $employee->display_name, 'title' => $employee->position_title] : null,
             ];
         }
 

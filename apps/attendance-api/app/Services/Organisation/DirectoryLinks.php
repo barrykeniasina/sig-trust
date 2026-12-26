@@ -197,6 +197,60 @@ final class DirectoryLinks
         }
     }
 
+    /**
+     * Copy the name and job title from Entra to the linked employee record, and the name to their
+     * login. $shown is what the reviewer saw; any difference since then is refused. A title missing
+     * in Entra never clears the one recorded here.
+     *
+     * @param  array{name: string, title: ?string, record_name: string, record_title: ?string, approval_reference: string}  $shown
+     */
+    public function useDetails(array $state, int $id, array $shown, User $actor): void
+    {
+        DB::transaction(function () use ($state, $id, $shown, $actor) {
+            $chart = $state['chart'];
+            if ($state['demo'] || ! $chart || $state['failure'] || ! $state['success']
+                || strtotime($state['success']) < now()->timestamp - ($state['interval'] + 2) * 60) {
+                $this->reject('Refresh Reporting lines from Entra before copying details.');
+            }
+            $link = DB::table('directory_links')->where('id', $id)->where('tenant_id', $chart['tenant'])->lockForUpdate()->first();
+            $person = $link ? ($chart['connected'][$link->object_id] ?? $chart['unresolved'][$link->object_id] ?? null) : null;
+            $identity = $link ? ($chart['directory'][$link->object_id] ?? null) : null;
+            if (! $person || ! $identity || ! empty($identity['disabled']) || ! empty($identity['conflict'])
+                || in_array('conflicting_records', $person['issues'], true)
+                || ! isset($this->review->members($state, $actor)[$link->object_id])) {
+                $this->reject('This link is no longer available. Reload the directory.');
+            }
+            $employee = Employee::whereIn('department_id', $this->units($actor))->whereNull('status_hold')
+                ->where('employment_status', 'active')->whereNull('entra_object_id')->lockForUpdate()->find($link->employee_id);
+            if (! $employee) {
+                $this->reject('This employee record is not active in your organisation.');
+            }
+            if ($actor->employee_id !== null && (string) $actor->employee_id === (string) $employee->employee_id) {
+                $this->reject('Someone else must update your own record.');
+            }
+            $name = trim((string) $person['displayName']);
+            $title = trim((string) ($person['jobTitle'] ?? '')) ?: null;
+            if ($name !== $shown['name'] || $title !== $shown['title'] || $employee->display_name !== $shown['record_name']
+                || $employee->position_title !== $shown['record_title']) {
+                $this->reject('The details changed. Reload the directory and check them again.');
+            }
+            if ($name === '' || mb_strlen($name) > 200 || mb_strlen((string) $title) > 200) {
+                $this->reject('Check the name and job title in AD first.');
+            }
+            $old = ['name' => $employee->display_name, 'title' => $employee->position_title];
+            $new = ['name' => $name, 'title' => $title ?? $employee->position_title];
+            if ($old === $new) {
+                $this->reject('The employee record already matches Entra.');
+            }
+            $employee->fill(['display_name' => $new['name'], 'position_title' => $new['title']])->save();
+            // Approvals and the leave form show the login's name.
+            $logins = $old['name'] === $new['name'] ? 0 : User::where('employee_id', $employee->employee_id)->whereNull('deleted_at')
+                ->where('display_name', $old['name'])->update(['display_name' => $new['name']]);
+            Audit::record(Audit::actorFor($actor), 'employee.details_from_entra', 'employee:'.$employee->employee_id,
+                ['old' => $old, 'new' => $new, 'logins' => $logins, 'snapshot' => $state['success'], 'approval' => $shown['approval_reference']]);
+        });
+    }
+
     public function unlink(array $state, int $id, string $reference, User $actor): void
     {
         DB::transaction(function () use ($state, $id, $reference, $actor) {

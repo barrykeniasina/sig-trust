@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Network, RefreshCw, Search } from 'lucide-react';
 import { api, describeError } from '../api';
 import { useAuth } from '../auth';
+import DirectoryDetails, { differs } from './DirectoryDetails';
 import DirectoryMatch from './DirectoryMatch';
 import Notice from '../components/Notice';
 import { ReviewForm, useOrganisationFilter, type ReviewUnit } from './OrganisationReview';
@@ -13,6 +14,7 @@ export type Member = {
   managerOverride?: boolean;
   reviewManager?: string;
   linkId: number | null;
+  record?: { name: string; title: string | null } | null;
   id: string;
   name: string;
   disabled: boolean;
@@ -55,6 +57,7 @@ const filters: [string, (m: Member) => boolean][] = [
   ['No login link', m => !m.disabled && verified(m) && !m.account],
   ['Missing manager', m => !m.disabled && m.managerIssue === 'not_set'],
   ['Missing title', m => !m.disabled && !m.title],
+  ['Details differ', m => !m.disabled && differs(m)],
   ['Conflicts', m => m.flags.length > 0],
   ['Unassigned', m => !m.disabled && !m.unitId],
   ['Disabled in Entra', m => m.disabled],
@@ -190,6 +193,9 @@ export default function EmployeeDirectory() {
                 {person.employment && <><dt>Employment status</dt><dd>{person.employment}</dd></>}
                 {person.supervisor && <><dt>Supervisor comparison</dt><dd>{person.supervisor} · {person.supervisorSource || 'Source unknown'}</dd></>}
               </dl>
+              {!data.demo && person.linkId && differs(person) &&
+                <DirectoryDetails key={'details' + person.id + data.success} member={person} canEdit={may('directory', 'update') && !data.failure}
+                  onDone={message => { setDecision(message); void load(); }} />}
               {!data.demo && may('directory', person.linkId ? 'update' : 'create') && (person.linkId || (!person.disabled && !person.employeeNumber && !person.account && !person.flags.length)) &&
                 <DirectoryMatch key={person.id + ':' + person.linkId} member={person} success={data.success} stale={!!data.failure}
                   onDone={message => { setDecision(message); void load(); }} />}

@@ -59,6 +59,20 @@ final class DirectoryLinkController
         return response()->noContent();
     }
 
+    /** Copy the Entra name and job title to the linked employee record, as shown to the reviewer. */
+    public function details(Request $request, int $id)
+    {
+        $this->authorize($request, 'update');
+        $data = $request->validate([
+            'name' => 'required|string|max:200', 'title' => 'present|nullable|string|max:200',
+            'record_name' => 'required|string|max:200', 'record_title' => 'present|nullable|string|max:200',
+            'approval_reference' => self::REFERENCE, 'confirmed' => 'accepted',
+        ]);
+        $this->snapshot->withCurrent(fn ($state) => $this->links->useDetails($state, $id, $data, $request->user()));
+
+        return response()->noContent();
+    }
+
     public function destroy(Request $request, int $id)
     {
         $this->authorize($request, 'update');

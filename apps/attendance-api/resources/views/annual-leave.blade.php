@@ -11,7 +11,9 @@ header { top: -123pt; border-bottom: 1.5pt solid #b29648; height: 99pt; }
 header img { height: 58pt; width: auto; vertical-align: middle; }
 /* Account for the transparent border around the coat of arms. */
 header img.arms { height: 63pt; margin-left: -14pt; }
-header div { float: right; text-align: center; width: 62%; }
+/* Never float inside header or footer: dompdf then narrows every line of the page body. */
+header div { position: absolute; top: 0; right: 0; text-align: center; width: 62%; }
+footer span.ref { position: absolute; top: 7pt; right: 0; }
 footer { bottom: -35pt; border-top: .6pt solid #bdcad7; padding-top: 7pt; color: #475f77; }
 .right { float: right; }
 .center { text-align: center; }
@@ -37,7 +39,7 @@ td:first-child { width: 36%; color: #455969; }
 <img src="{{ $logo }}" alt="SIG Workforce"><img class="arms" src="{{ $coatOfArms }}" alt="Solomon Islands coat of arms"><br>Solomon Islands Government
 </header>
 <footer>
-<span class="right">{{ $reference }}</span>
+<span class="ref">{{ $reference }}</span>
 @if($test)<span class="test">LOCAL TEST &nbsp; · &nbsp; </span>@endif SIG Workforce &nbsp; / &nbsp; Annual leave
 </footer>
 <div class="center">SOLOMON ISLANDS

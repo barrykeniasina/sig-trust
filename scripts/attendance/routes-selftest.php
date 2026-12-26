@@ -58,6 +58,7 @@ $expect = [
     ['GET', '/reports/summary.csv', 'AttendanceController@summaryCsv', ['perm:reports,read']],
     ['GET', '/directory-changes/supervisors', 'SupervisorConfirmationController@index', []],
     ['POST', '/org/employee-directory/onboard', 'DirectoryLinkController@onboard', []],
+    ['POST', '/org/employee-directory/links/1/details', 'DirectoryLinkController@details', []],
     ['POST', '/directory-changes/supervisors', 'SupervisorConfirmationController@store', []],
     ['PUT', '/leave/balances/bulk', 'LeaveController@bulkBalances', ['perm:leave_admin,update']],
     ['GET', '/leave-requests/assigned', 'LeaveController@assigned', ['role']],

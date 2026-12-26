@@ -83,6 +83,16 @@ The server rechecks the current snapshot, permissions, unit, identity and possib
 | POST | `/links` | Revalidate the selected pair and record the decision |
 | DELETE | `/links/{id}` | Remove a directory association after confirmation |
 
+### Use Entra name and job title
+
+**Built locally 26 December 2026.** For a linked employee, the Employee Directory compares the name and job title in Entra with the employee record. The **Details differ** filter lists everyone to check. An operator with Employee directory → Update enters an HR reference and clicks **Use Entra name and job title**.
+
+- Nothing is copied by a refresh. Each person is confirmed separately and the old and new values are audited.
+- The server compares the values shown with the current ones and refuses if either side changed.
+- A job title missing in Entra never clears the one in Workforce. Nobody updates their own record.
+- The name on the person's login changes too, because approvals and the leave form use it. Usernames, roles and sign-in stay the same.
+- The leave form reads the current record, so forms downloaded again show the new name and title.
+
 ### Phase 4A — Whole-of-SIG discovery
 
 [Read-only Entra audit completed on 25 December 2026](sig-workforce-entra-discovery.md). Of 6,745 enabled member accounts, 6,669 had company labels and 31 had manager links. The proposed next step is an HR-reviewed Fisheries and Marine Resources comparison. The live portal remains scoped to ICTS.

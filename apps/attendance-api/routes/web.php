@@ -63,6 +63,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/org/employee-directory/matches', [DirectoryLinkController::class, 'matches']);
             Route::post('/org/employee-directory/onboard', [DirectoryLinkController::class, 'onboard']);
             Route::post('/org/employee-directory/links', [DirectoryLinkController::class, 'store']);
+            Route::post('/org/employee-directory/links/{id}/details', [DirectoryLinkController::class, 'details'])->whereNumber('id');
             Route::delete('/org/employee-directory/links/{id}', [DirectoryLinkController::class, 'destroy'])->whereNumber('id');
             Route::get('/org/reporting-groups', [ReportingGroupController::class, 'index']);
             Route::post('/org/reporting-groups', [ReportingGroupController::class, 'store']);
