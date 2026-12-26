@@ -1,4 +1,4 @@
-import { AnnualDialog } from './AnnualLeaveForm';
+import { AnnualDialog, Corrections } from './AnnualLeaveForm';
 import type { ReactNode } from 'react';
 import { LEAVE_STATUS, dateRange, daysText, type LeaveRequest } from '../types';
 
@@ -65,6 +65,7 @@ export default function LeaveRequestsTable({
                       : entry.decision === 'return' ? 'Returned' : 'Rejected'}
                     {entry.note && <em> — “{entry.note}”</em>}
                   </div>)}
+                  <Corrections request={r} />
                   {!r.workflow && r.supervisor && (
                     <>
                       <br />

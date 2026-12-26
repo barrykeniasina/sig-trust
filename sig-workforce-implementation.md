@@ -561,6 +561,71 @@ The separate Holiday Passage test uses a test-only route and assumes eligibility
 
 Phase 5B adds the passage as its own request linked to the leave, with Finance and Payroll steps. Its first task opens only when the leave is final. A delay there never changes the leave. It needs people outside ICTS, so it waits for MoFT to confirm the Finance team, the Payroll team, the eligibility rules and the financial delegation.
 
+### Correcting a returned request
+
+**Built locally 26 December 2026.** When an approver returns Annual Leave, the applicant uses **Correct and send again** in My leave to change the dates, the application form and the reason. The kind of leave cannot change; cancel and apply again for that.
+
+- Working days, overlaps and the balance are checked again. The resume date must follow the new last day. Dates linked to an Outlook absence must still touch it.
+- The request starts again at the first step, on the same workflow version.
+- The earlier answers are kept in `leave_request_versions`, one row for each return, with the form encrypted. Approvers see **Corrected** with the old and new values. Form answers show only to the applicant and the current approver.
+- The audit entry has the old and new dates and the names of changed form fields, never the answers.
+
+### Different routes for different staff
+
+**Decided 26 December 2026: keep version 2 as the normal process for now.** Everyone's Annual Leave goes to the Management Team, the Director Team and then the Corporate Team, including staff who report straight to the Director. The rule below is recorded for later and is not built.
+
+#### Comments from ICTS, 26 December 2026
+
+> Could we make a rule that if the person is applying does not have any of his/her supervisor in the group then that group can be skipped for approval and directly goes to the group where at least has their supervisor. If they don't have any supervisor in the groups then and only then, they should be approved by the people in the last stage (stage 3).
+
+| Question | Answer |
+|---|---|
+| Who should approve Steve's leave: the Permanent Secretary or someone else? | "Corporate Team likely Jacinta or Costello or Someone in the HR in Ministry of Finance." |
+| Is it right that only the applicant's own supervisor recommends, rather than either deputy? | "Yes, i put team of deputies in case one is [on] leave." |
+
+#### The requested rule
+
+The three teams stay. A request starts at the first team that contains the applicant's supervisor and skips the teams before it. If no team contains the supervisor, it goes only to the last team, which approves it.
+
+| Applicant | Supervisor | Route under the rule |
+|---|---|---|
+| John, Gideon | Barry | Management Team, Director Team, Corporate Team |
+| Costello, Jacinta, Barry, Cornell, Charlie | Steve | Director Team, Corporate Team |
+| Steve | Nobody in the teams | Corporate Team approves |
+
+The applicant's own supervisor recommends. The other deputy acts when the supervisor is away.
+
+**To settle before building**
+
+1. **Missing supervisors.** Someone with no supervisor recorded must not be treated like Steve, or their leave would skip both approvals. Proposed: hold the request for review until HR records a supervisor or confirms that the person has none in the teams.
+2. **The last step cannot approve today.** "Check and complete" is not an approval, and every route needs one. The rule needs the Corporate Team's step to count as the approval in this case only, with the leave form naming that person.
+3. **Who in the last team approves the Director.** Jacinta and Costello both report to Steve. Confirm with MoFT whether they may approve the Director's leave, or whether an HR officer in the Ministry of Finance and Treasury should.
+4. **When the other deputy may act.** At present either deputy can act at any time. Decide whether the other one waits for a recorded absence (Stand-ins) or a number of days.
+
+#### Earlier option
+
+This needs less new work, but replaces the Management and Director teams with named people. The requested rule above is preferred. Each request would follow the person's supervisor:
+
+| Step | Who | Action |
+|---|---|---|
+| 1 | Person's supervisor | Recommend |
+| 2 | Director (office) | Approve |
+| 3 | ICTS Corporate Team | Check and complete |
+
+The engine already skips step 1 when the supervisor is also the Director. A trial with rolled-back data gave these routes:
+
+| Applicant | Route |
+|---|---|
+| John, Gideon | Barry, then Steve, then the Corporate Team |
+| Costello | Steve, then Jacinta |
+| Jacinta | Steve, then Costello |
+| Barry, Cornell, Charlie | Steve, then the Corporate Team |
+| Steve | Nobody for steps 1 and 2. A separate rule is needed. |
+
+- **Needed first:** record supervisors for John (Barry), Costello, Cornell and Charlie (Steve). Entra already shows a manager for all but Costello.
+- **The Director step must name the office, not the Director Team.** The skip works only when a step names one person. Charlie would act through Stand-ins.
+- **The Director's own leave:** earlier proposal, replaced by the comments above, "If the applicant holds this office, send the step to another named office", such as the Permanent Secretary. That person needs an employee record and login. MoFT must confirm who it is.
+
 ### Approval by another ministry
 
 **Proposed 26 December 2026. No live workflow uses this.** A step can go to an office or team that belongs to any ministry, so annual leave can need approval from the Ministry of Public Service (MPS). An automated test runs this route:
@@ -613,7 +678,7 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 2. **ICTS:** name the AD administrator, an alternate, and the ICT Corporate Services team members.
 3. **HR and the Director:** confirm that leave is final after the Corporate Services check.
 4. **ICTS and HR:** decide when a second person starts publishing workflows, and who it is. Until then the Administrator does both.
-5. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
+5. **MoFT:** confirm who the Director reports to and who approves the Director's leave. ICTS suggests the Corporate Team (Jacinta or Costello) or an HR officer in the Ministry of Finance and Treasury. See [Different routes for different staff](#different-routes-for-different-staff).
 6. **MPS:** confirm which leave needs its approval and who approves. See [Approval by another ministry](#approval-by-another-ministry).
 
 ## Phase 5C — Application access and Entra identity governance

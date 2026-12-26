@@ -505,6 +505,7 @@ class WorkflowTest extends TestCase
             end_date TEXT, days INTEGER, reason TEXT, status TEXT, requested_by INTEGER, created_at TEXT,
             supervisor_decided_by INTEGER, supervisor_decided_at TEXT, supervisor_note TEXT, hr_decided_by INTEGER, hr_decided_at TEXT,
             hr_note TEXT, cancelled_by INTEGER, cancelled_at TEXT, cancel_note TEXT)');
+        (require database_path('migrations/2026_12_26_000130_leave_request_versions.php'))->up();
         foreach (['code TEXT', 'tracks_balance INTEGER', 'default_days INTEGER', 'hr_approval INTEGER'] as $field) {
             DB::statement("ALTER TABLE leave_types ADD COLUMN $field");
         }
@@ -756,6 +757,67 @@ class WorkflowTest extends TestCase
         $this->assertSame([], $this->inbox('D'));
         $this->assertDatabaseHas('approval_requests', ['status' => 'cancelled', 'round' => 2]);
         $this->assertDatabaseCount('leave_and_duty', 0);
+    }
+
+    public function test_a_returned_request_is_fully_corrected_and_keeps_the_old_answers(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $form = ['applied' => '1', 'destination' => 'Tulagi', 'out_name' => 'Private spouse', 'resume_date' => '2026-12-30'];
+        $id = $this->actingAs($this->u['O'])->postJson(self::URL.'/me/leave-requests',
+            ['leave_type_id' => 1, 'start_date' => '2026-12-29', 'end_date' => '2026-12-29', 'reason' => 'First', 'annual_form' => $form])->assertCreated()->json('id');
+        $other = $this->submitLeave('O', 1, '2026-12-28');
+        $url = self::URL."/me/leave-requests/$id/resubmit";
+        $body = ['reason' => 'Dates corrected', 'start_date' => '2026-12-30', 'end_date' => '2026-12-31',
+            'annual_form' => ['applied' => '2', 'destination' => 'Auki', 'resume_date' => '2027-01-04'] + $form];
+        $this->postJson($url, $body)->assertConflict()->assertJsonPath('error', 'NOT_RETURNED');
+        $this->assertDatabaseCount('leave_request_versions', 0); // a refusal keeps nothing
+        $decide = function (string $who, string $decision) use ($id) {
+            $task = collect($this->inbox($who))->firstWhere('id', $id)['workflow']['task_id'];
+            $this->postJson(self::URL."/leave-requests/$id/decision", ['decision' => $decision, 'task_id' => $task, 'note' => 'n'])->assertOk();
+        };
+        $decide('M', 'return');
+
+        $this->actingAs($this->u['X'])->postJson($url, $body)->assertNotFound();
+        $this->actingAs($this->u['O']);
+        $refuse = fn (array $with, int $status, ?string $error = null) => tap($this->postJson($url, $with + $body)->assertStatus($status),
+            fn ($r) => $error && $r->assertJsonPath('error', $error));
+        $refuse(['start_date' => '2026-12-28', 'end_date' => '2026-12-29'], 409, 'LEAVE_OVERLAP'); // the other request
+        $refuse(['end_date' => '2027-01-04'], 422); // two years
+        $refuse(['end_date' => '2026-12-29'], 422); // ends before it starts
+        $refuse(['start_date' => '2026-01-05', 'end_date' => '2026-01-06'], 422); // too far back
+        $refuse(['annual_form' => ['resume_date' => '2026-12-31']], 422); // back at work during the leave
+        $refuse(['start_date' => '2027-01-04', 'end_date' => '2027-01-11', 'annual_form' => ['resume_date' => '2027-01-12']], 409, 'INSUFFICIENT_BALANCE'); // old days are not lent to another year
+        $this->postJson($url, array_diff_key($body, ['annual_form' => 1]))->assertUnprocessable();
+        $this->assertDatabaseHas('leave_requests', ['id' => $id, 'days' => 1, 'reason' => 'First']);
+        $this->assertDatabaseCount('leave_request_versions', 0);
+
+        $this->postJson($url, $body)->assertNoContent();
+        $this->assertDatabaseHas('leave_requests', ['id' => $id, 'days' => 2, 'reason' => 'Dates corrected', 'status' => 'pending_supervisor']);
+        $this->assertStringNotContainsString('Private spouse', DB::table('leave_request_versions')->value('annual_form'));
+        $this->assertStringNotContainsString('Auki', DB::table('audit_events')->where('action', 'leave.corrected')->value('metadata'));
+        $this->postJson($url, $body)->assertConflict();
+
+        // The next approver sees what changed; a second correction is kept separately.
+        $changes = collect(collect($this->inbox('M'))->firstWhere('id', $id)['corrections'][0]['changes'])->keyBy('field');
+        $this->assertSame(['2026-12-29', '2026-12-30'], [$changes['start_date']['from'], $changes['start_date']['to']]);
+        $this->assertSame(['Tulagi', 'Auki'], [$changes['destination']['from'], $changes['destination']['to']]);
+        $this->assertFalse($changes->has('out_name'));
+        $decide('M', 'approve');
+        $decide('D', 'return');
+        $this->actingAs($this->u['O'])->postJson($url, ['reason' => 'Only the reason'])->assertNoContent();
+        $list = $this->getJson(self::URL.'/me/leave?year=2026')->assertOk()->json('requests');
+        $this->assertSame([['reason']], array_map(fn ($c) => array_column($c['changes'], 'field'), array_slice(collect($list)->firstWhere('id', $id)['corrections'], 1)));
+        // Someone who can list the leave but not read the form never sees form answers.
+        DB::table('role_permissions')->insert(['role_id' => DB::table('roles')->where('code', 'hr')->value('id'), 'module' => 'leave_approval', 'can_read' => 1]);
+        $all = $this->actingAs(User::findOrFail($this->u['H2']->id))->getJson(self::URL.'/leave-requests')->assertOk();
+        $this->assertCount(2, collect($all->json('requests'))->firstWhere('id', $id)['corrections']);
+        $this->assertStringNotContainsString('Auki', $all->content());
+        foreach (['M', 'D', 'C1', 'H'] as $who) {
+            $decide($who, 'approve');
+        }
+        $this->assertDatabaseHas('leave_and_duty', ['leave_request_id' => $id, 'days' => 2]);
+        $this->assertDatabaseHas('leave_requests', ['id' => $other, 'status' => 'pending_supervisor']);
     }
 
     public function test_publish_does_not_capture_old_requests_other_units_or_other_types(): void

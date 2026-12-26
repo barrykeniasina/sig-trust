@@ -145,6 +145,8 @@ const MESSAGES: Record<string, string> = {
   HOLIDAY_EXISTS: 'This holiday is already in the list.',
   // Leave
   NO_WORKING_DAYS: 'Those dates have no working days in your schedule (days off and public holidays do not count).',
+  NOT_RETURNED: 'This request is no longer waiting for your correction. Reload the page.',
+  OUTSIDE_NOTICE_DATES: 'These dates are outside the Outlook absence this request is linked to.',
   LEAVE_OVERLAP: 'You already have leave, or a request waiting, on some of those days.',
   INSUFFICIENT_BALANCE: 'Not enough leave left for those dates.',
   LEAVE_TYPE_INACTIVE: 'This kind of leave is no longer offered.',

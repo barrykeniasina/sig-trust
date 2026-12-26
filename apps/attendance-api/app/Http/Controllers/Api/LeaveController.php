@@ -52,7 +52,7 @@ class LeaveController extends Controller
             'types' => $types->map->toPublic(),
             'balances' => $types->filter(fn ($t) => isset($balances[$t->id]))->values()
                 ->map(fn (LeaveType $t) => ['type' => $t->toPublic()] + $balances[$t->id]),
-            'requests' => LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee', 'currentRecord'])
+            'requests' => LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee', 'currentRecord', 'versions'])
                 ->where('employee_id', $user->employee_id)
                 ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
                 ->orderByDesc('start_date')->limit(100)->get()
@@ -126,7 +126,7 @@ class LeaveController extends Controller
         $data = $request->validate(['status' => 'nullable|in:pending,approved,rejected,cancelled,all']);
         $status = $data['status'] ?? 'pending';
         $year = $this->year($request);
-        $requests = LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee'])
+        $requests = LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee', 'versions'])
             ->tap(fn ($q) => $user->limitToVisible($q))
             ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
             ->when($status === 'pending', fn ($q) => $q->whereIn('status', LeaveRequest::PENDING))
@@ -142,7 +142,7 @@ class LeaveController extends Controller
     public function assigned(Request $request)
     {
         $ids = $this->leave->workflow->assigned($request->user());
-        $requests = LeaveRequest::with(['employee', 'type', 'requester', 'supervisorDecider', 'hrDecider'])
+        $requests = LeaveRequest::with(['employee', 'type', 'requester', 'supervisorDecider', 'hrDecider', 'versions'])
             ->whereInList('id', $ids)->whereIn('status', LeaveRequest::PENDING)->orderBy('created_at')->get();
 
         return response()->json(['requests' => $requests->map(fn ($r) => $this->present($r, $request))
@@ -163,25 +163,34 @@ class LeaveController extends Controller
         return isset($result['error']) ? $this->refused($result) : $result;
     }
 
+    /** POST /me/leave-requests/{id}/resubmit: correct a returned request (dates, form, reason) and send it again. */
     public function resubmit(Request $request, int $id)
     {
         $data = $request->validate(['reason' => 'required|string|max:1000']);
         try {
             return DB::transaction(function () use ($request, $id, $data) {
-                $leave = LeaveRequest::where('employee_id', $request->user()->employee_id)
-                    ->where('requested_by', $request->user()->id)->lockForUpdate()->findOrFail($id);
-                $check = $this->leave->check($leave->employee, $leave->type,
-                    $leave->start_date->toDateString(), $leave->end_date->toDateString(), $id);
-                if (isset($check['error'])) {
-                    return $this->refused($check);
+                $user = $request->user();
+                $leave = LeaveRequest::where('employee_id', $user->employee_id)
+                    ->where('requested_by', $user->id)->lockForUpdate()->findOrFail($id);
+                $from = $leave->start_date->toDateString();
+                $to = $leave->end_date->toDateString();
+                if ($request->hasAny(['start_date', 'end_date'])) {
+                    // Dates that stay the same are not held to the limit on how far back leave can start.
+                    $same = $request->input('start_date') === $from;
+                    $dates = $request->validate($this->dateRules($request, ! $same), self::DATE_MESSAGES);
+                    $moved = [$from, $to] !== [$dates['start_date'], $dates['end_date']];
+                    [$from, $to] = [$dates['start_date'], $dates['end_date']];
+                    if ($moved && $leave->annual_form !== null) {
+                        $request->validate(['annual_form' => 'required']); // its dates must be checked too
+                    }
+                    if ($moved && ! OutlookNotices::linkedOverlap($leave->id, $from, $to)) {
+                        return response()->json(['error' => 'OUTSIDE_NOTICE_DATES'], 422);
+                    }
                 }
-                $form = AnnualLeaveForm::read($request, $leave->type->code, $leave->end_date->toDateString(), $leave->annual_form);
-                if ($form !== null) {
-                    $leave->annual_form = $form;
-                }
-                $this->leave->workflow->resubmit($leave, $request->user(), $data['reason']);
+                $form = AnnualLeaveForm::read($request, $leave->type->code, $to, $leave->annual_form);
+                $result = $this->leave->correct($user, $leave, $from, $to, $data['reason'], $form);
 
-                return response()->noContent();
+                return isset($result['error']) ? $this->refused($result) : response()->noContent();
             });
         } catch (WorkflowException $e) {
             return response()->json(['error' => $e->reason], $e->status);
@@ -451,6 +460,7 @@ class LeaveController extends Controller
         $own = $user->employee_id !== null && (string) $user->employee_id === (string) $r->employee_id;
         $workflow = $this->leave->workflow->details($r, $user);
         $step = $this->leave->decisionFor($user, $r);
+        $reads = $own || $step || ($workflow['task_id'] ?? null);
         $when = fn ($at) => $at ? Carbon::parse($at)->setTimezone($tz)->format('Y-m-d H:i') : null;
 
         return [
@@ -471,26 +481,51 @@ class LeaveController extends Controller
             // The decision this user may give now: supervisor, hr, or null.
             'workflow' => $workflow,
             'step' => $step,
-            'annual_form' => ($own || $step || ($workflow['task_id'] ?? null)) ? $r->annual_form : null,
+            'annual_form' => $reads ? $r->annual_form : null,
+            'corrections' => $workflow ? $this->corrections($r, $reads) : [],
             'certificate' => $own && $r->status === 'approved' && $r->type->code === 'annual'
                 && $r->currentRecord?->category === 'annual',
             'can_cancel' => ($own && $r->isPending()) || ($user->may('leave_admin', 'delete') && ! $own && ($r->isPending() || $r->status === 'approved')),
         ];
     }
 
-    private function validateDates(Request $request): array
+    private const DATE_MESSAGES = ['start_date.after_or_equal' => 'Leave can start at most '.LeaveService::MAX_DAYS_BACK.' days ago.'];
+
+    private function dateRules(Request $request, bool $limitBack = true): array
     {
         $earliest = Carbon::now(config('attendance.timezone'))->subDays(LeaveService::MAX_DAYS_BACK)->toDateString();
 
-        return $request->validate([
-            'leave_type_id' => ['required', 'integer', Rule::exists('leave_types', 'id')->where('active', true)],
-            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest],
+        return [
+            'start_date' => ['required', 'date_format:Y-m-d', ...($limitBack ? ['after_or_equal:'.$earliest] : [])],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date', function ($attribute, $value, $fail) use ($request) {
                 if (substr((string) $value, 0, 4) !== substr((string) $request->input('start_date'), 0, 4)) {
                     $fail('Leave cannot run into the next year. Make one request per year.');
                 }
             }],
-        ], ['start_date.after_or_equal' => 'Leave can start at most '.LeaveService::MAX_DAYS_BACK.' days ago.']);
+        ];
+    }
+
+    private function validateDates(Request $request): array
+    {
+        return $request->validate([
+            'leave_type_id' => ['required', 'integer', Rule::exists('leave_types', 'id')->where('active', true)],
+        ] + $this->dateRules($request), self::DATE_MESSAGES);
+    }
+
+    /** What the officer changed each time the request was returned. Form answers only for those who may read the form. */
+    private function corrections(LeaveRequest $r, bool $form): array
+    {
+        $states = [...$r->versions, $r];
+        $facts = fn ($v) => ['start_date' => $v->start_date->toDateString(), 'end_date' => $v->end_date->toDateString(),
+            'days' => $v->days, 'reason' => $v->reason] + ($form ? $v->annual_form ?? [] : []);
+        $out = [];
+        foreach ($r->versions as $i => $version) {
+            $changes = LeaveService::changes($facts($version), $facts($states[$i + 1]));
+            $out[] = ['round' => $version->round + 1, 'at' => Carbon::parse($version->replaced_at)->setTimezone(config('attendance.timezone'))->format('Y-m-d H:i'),
+                'changes' => array_map(fn ($key) => ['field' => $key, 'from' => $changes[$key][0], 'to' => $changes[$key][1]], array_keys($changes))];
+        }
+
+        return $out;
     }
 
     private function validateType(Request $request, ?LeaveType $type = null): array

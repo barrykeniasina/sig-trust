@@ -221,6 +221,8 @@ export interface LeaveBalance {
 export interface LeaveRequest {
   annual_form?: Record<string, string | null> | null;
   certificate?: boolean;
+  /** What the officer changed each time the request was returned. */
+  corrections?: { round: number; at: string; changes: { field: string; from: string | number | null; to: string | number | null }[] }[];
   id: number;
   employee_id: string;
   employee_name: string | null;

@@ -402,6 +402,17 @@ final class OutlookNotices
         return $from <= $last && $to >= $first;
     }
 
+    /** Would these dates still touch every notice the request is linked to? */
+    public static function linkedOverlap(int $requestId, string $from, string $to): bool
+    {
+        if (! config('attendance.calendar.pilot')) {
+            return true;
+        }
+
+        return DB::table('outlook_notices')->whereIn('id', DB::table('outlook_notice_links')->where('leave_request_id', $requestId)->select('notice_id'))
+            ->get()->every(fn ($notice) => self::overlaps($notice, $from, $to));
+    }
+
     public static function ownNotice(User $user, int $noticeId): object
     {
         return self::own($user, $noticeId);

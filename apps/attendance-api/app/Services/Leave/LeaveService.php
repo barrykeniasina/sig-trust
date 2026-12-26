@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\LeaveEntitlement;
 use App\Models\LeaveRecord;
 use App\Models\LeaveRequest;
+use App\Models\LeaveRequestVersion;
 use App\Models\LeaveType;
 use App\Models\Role;
 use App\Models\User;
@@ -140,9 +141,9 @@ class LeaveService
         }
         if ($type->tracks_balance) {
             $available = $this->available($employee, $type, (int) substr($from, 0, 4));
-            // A pending request being approved is already counted as pending.
+            // A pending request being approved or corrected is already counted as pending, in its own year.
             if ($ignoreRequest) {
-                $available += (float) LeaveRequest::find($ignoreRequest)?->days;
+                $available += (float) LeaveRequest::whereKey($ignoreRequest)->whereYear('start_date', substr($from, 0, 4))->first()?->days;
             }
             if ($days > $available) {
                 return ['error' => 'INSUFFICIENT_BALANCE', 'status' => 409, 'detail' => ['days' => $days, 'available' => $available]];
@@ -184,6 +185,49 @@ class LeaveService
         $this->notifyDeciders($request, $actor);
 
         return $request;
+    }
+
+    /**
+     * The officer corrects a returned request and sends it again from the first step. Call inside a
+     * transaction, with $leave locked. The earlier answers are kept as a version.
+     */
+    public function correct(User $actor, LeaveRequest $leave, string $from, string $to, string $reason, ?array $form): array
+    {
+        $employee = Employee::whereKey($leave->employee_id)->lockForUpdate()->firstOrFail();
+        $check = $this->check($employee, $leave->type, $from, $to, $leave->id);
+        if (isset($check['error'])) {
+            return $check;
+        }
+        $old = ['start_date' => $leave->start_date->toDateString(), 'end_date' => $leave->end_date->toDateString(), 'days' => $leave->days];
+        $new = ['start_date' => $from, 'end_date' => $to, 'days' => $check['days']];
+        $before = $leave->annual_form ?? [];
+        LeaveRequestVersion::create($old + ['leave_request_id' => $leave->id, 'round' => (int) $this->workflow->route($leave)?->round,
+            'reason' => $leave->reason, 'annual_form' => $leave->annual_form, 'replaced_by' => $actor->id, 'replaced_at' => now()]);
+        $leave->fill($new);
+        if ($form !== null) {
+            $leave->annual_form = $form;
+        }
+        // Refuses unless the request was returned to this officer; the caller's transaction then undoes the above.
+        $this->workflow->resubmit($leave, $actor, $reason);
+        Audit::record(Audit::actorFor($actor), 'leave.corrected', 'leave-request:'.$leave->id, ['old' => $old, 'new' => $new,
+            // Field names only: the form can hold family details.
+            'form' => $form === null ? [] : array_keys(self::changes($before, $form))]);
+
+        return ['days' => $check['days']];
+    }
+
+    /** @return array<string, array{0: mixed, 1: mixed}> fields that differ, blank and missing being the same */
+    public static function changes(array $before, array $after): array
+    {
+        $out = [];
+        foreach (array_keys($before + $after) as $key) {
+            [$a, $b] = [($before[$key] ?? null) ?: null, ($after[$key] ?? null) ?: null];
+            if ((string) $a !== (string) $b) {
+                $out[$key] = [$before[$key] ?? null, $after[$key] ?? null];
+            }
+        }
+
+        return $out;
     }
 
     /** Which decision this user may give now: 'supervisor', 'hr', or null. */

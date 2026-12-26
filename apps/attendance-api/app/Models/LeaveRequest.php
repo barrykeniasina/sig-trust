@@ -13,6 +13,12 @@ class LeaveRequest extends Model
 
     protected $hidden = ['annual_form'];
 
+    /** Earlier versions, oldest first. */
+    public function versions()
+    {
+        return $this->hasMany(LeaveRequestVersion::class)->orderBy('round');
+    }
+
     public function currentRecord()
     {
         return $this->hasOne(LeaveRecord::class, 'leave_request_id')->current();

@@ -84,20 +84,6 @@ export default function MyLeave() {
     }
   }
 
-  async function resubmit(r: LeaveRequest) {
-    const reason = window.prompt('Update the reason or supporting details. To change dates, cancel and submit a new request.', r.reason ?? '');
-    if (!reason?.trim()) return;
-    setError('');
-    setDone('');
-    try {
-      await api(`/me/leave-requests/${r.id}/resubmit`, { method: 'POST', body: { reason } });
-      setDone('Request resubmitted for review.');
-      load();
-    } catch (e) {
-      setError(describeError(e));
-    }
-  }
-
   async function cancel(r: LeaveRequest) {
     if (!window.confirm(`Cancel your ${r.type.name.toLowerCase()} request for ${r.start_date}?`)) return;
     try {
@@ -227,9 +213,7 @@ export default function MyLeave() {
       <section className="card">
         <h2>{target ? 'Leave request' : 'My requests'}</h2>
         <LeaveRequestsTable requests={(data?.requests ?? []).filter(r => !target || r.id === target)} showEmployee={false} onCancel={cancel}
-          actions={r => r.workflow?.returned && (r.type.code === 'annual'
-            ? <AnnualDialog request={r} saved={() => { setDone('Request resubmitted for review.'); load(); }} />
-            : <button type="button" className="small primary" onClick={() => resubmit(r)}>Edit and resubmit</button>)} empty={target ? 'Request unavailable.' : 'No leave requests yet.'} />
+          actions={r => r.workflow?.returned && <AnnualDialog request={r} saved={() => { setError(''); setDone('Correction sent. It starts again at the first step.'); load(); }} />} empty={target ? 'Request unavailable.' : 'No leave requests yet.'} />
       </section>
     </>
   );
