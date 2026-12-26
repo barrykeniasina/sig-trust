@@ -97,7 +97,7 @@ final class Workflows
         DB::table('approval_route_steps')->where('route_id', $route)->delete();
         foreach (array_values($steps) as $i => $s) {
             DB::table('approval_route_steps')->insert(['route_id' => $route, 'position' => $i + 1, 'name' => trim($s['name']), 'who' => $s['who'],
-                'party_id' => $s['party_id'] ?? null, 'action' => $s['action'], 'leave_type_id' => $s['leave_type_id'] ?? null,
+                'party_id' => $s['party_id'] ?? null, 'skip_party_id' => $s['skip_party_id'] ?? null, 'action' => $s['action'], 'leave_type_id' => $s['leave_type_id'] ?? null,
                 'remind_days' => $s['remind_days'] ?? 3]);
         }
     }
@@ -124,7 +124,7 @@ final class Workflows
     {
         DB::transaction(function () use ($id, $steps, $revision, $actor) {
             $route = $this->lockDraft($id, $revision);
-            $this->validate($route, array_map(fn ($s) => (object) ($s + ['party_id' => null, 'leave_type_id' => null]), $steps));
+            $this->validate($route, array_map(fn ($s) => (object) ($s + ['party_id' => null, 'leave_type_id' => null, 'skip_party_id' => null]), $steps));
             $this->store($id, $steps);
             // Whoever last changed the draft is its drafter, so they cannot also be the second person.
             DB::table('approval_routes')->where('id', $id)->update(['revision' => $revision + 1, 'drafted_by' => $actor->id, 'drafted_at' => self::now()]);
@@ -156,6 +156,14 @@ final class Workflows
             }
             if (! $named && $s->party_id) {
                 $fail($n.'only an office or a team step names one.');
+            }
+            if ($s->skip_party_id) {
+                if (! ($parties->get((int) $s->skip_party_id)?->active)) {
+                    $fail($n.'choose an active office or team for the people who start after this step.');
+                }
+                if ($i === count($steps) - 1) {
+                    $fail($n.'nobody can start after the last step.');
+                }
             }
             if ($s->leave_type_id && $route->request_type !== 'leave') {
                 $fail($n.'a leave type applies to leave only.');

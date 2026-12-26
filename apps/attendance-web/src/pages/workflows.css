@@ -4,6 +4,7 @@
 .wf-steps { margin: 8px 0 12px; padding-left: 22px; }
 .wf-steps li { margin: 4px 0; }
 .wf-draft { border: 1px solid var(--ax-border); border-radius: 10px; padding: 14px; margin: 10px 0; }
+.wf-live { border: 1px solid var(--ax-positive-border); border-left: 5px solid var(--ax-positive-strong); border-radius: 10px; background: var(--ax-positive-soft); padding: 14px; margin: 10px 0; }
 .wf-step { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; border: 1px solid var(--ax-border); border-radius: 8px; padding: 8px 12px 12px; margin: 0 0 10px; }
 .wf-step legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
 .wf-step label { flex: 1 1 150px; }
@@ -35,6 +36,7 @@
 .wf-assignment { gap: 3px; font-size: 13px; }
 .wf-version { display: inline-block; border-radius: 5px; padding: 2px 6px; font-size: 12px; font-weight: 600; background: var(--ax-surface-sunken); }
 .wf-version-published { color: var(--ax-brand-hover); background: var(--ax-brand-soft); }
+.wf-version-live { color: var(--ax-positive-strong); background: var(--ax-positive-soft); }
 .wf-version-draft { color: var(--ax-pending-strong); background: var(--ax-pending-soft); }
 .wf-party-body { padding: 14px; overflow-wrap: anywhere; }
 .wf-party-body .wf-assignment { margin: 10px 0; }

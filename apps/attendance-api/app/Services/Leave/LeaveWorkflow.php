@@ -73,7 +73,7 @@ final class LeaveWorkflow
         $may = $task && $this->engine->authority($user, $task, $route) !== null;
         $history = DB::table('approval_tasks as t')->join('approval_route_steps as s', 's.id', '=', 't.step_id')
             ->join('users as u', 'u.id', '=', 't.decided_by')->where('t.request_id', $route->id)
-            ->orderBy('t.round')->orderBy('t.position')->get(['s.name', 's.action', 'u.display_name as actor', 't.decision', 't.note', 't.round']);
+            ->orderBy('t.round')->orderBy('t.position')->get(['s.name', DB::raw('COALESCE(t.action, s.action) as action'), 'u.display_name as actor', 't.decision', 't.note', 't.round']);
 
         return ['name' => $route->status === 'returned' ? 'Returned for changes' : $task?->name,
             'returned' => $route->status === 'returned', 'history' => $history,

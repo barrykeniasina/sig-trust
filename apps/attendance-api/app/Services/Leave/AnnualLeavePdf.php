@@ -23,7 +23,7 @@ final class AnnualLeavePdf
             // A "complete" action can follow the officer granting leave.
             $approval = User::join('approval_tasks as t', 'users.id', '=', 't.decided_by')
                 ->join('approval_route_steps as s', 's.id', '=', 't.step_id')
-                ->where('t.request_id', $route->id)->where('t.decision', 'approve')->where('s.action', 'approve')
+                ->where('t.request_id', $route->id)->where('t.decision', 'approve')->whereRaw("COALESCE(t.action, s.action) = 'approve'")
                 ->orderByDesc('t.round')->orderByDesc('t.position')->first(['users.*']);
         } else {
             $approval = $final;

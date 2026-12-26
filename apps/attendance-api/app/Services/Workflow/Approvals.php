@@ -49,6 +49,12 @@ final class Approvals
         return $id;
     }
 
+    /** A task's own action wins over its step's (see StepResolver::plan). */
+    private static function columns(): array
+    {
+        return ['t.*', 's.name', 's.who', 's.party_id', 's.remind_days', DB::raw('COALESCE(t.action, s.action) as action')];
+    }
+
     public function request(int $id, bool $lock = false): object
     {
         return DB::table('approval_requests')->where('id', $id)->when($lock, fn ($q) => $q->lockForUpdate())->first()
@@ -60,7 +66,7 @@ final class Approvals
     {
         return DB::table('approval_tasks as t')->join('approval_route_steps as s', 's.id', '=', 't.step_id')
             ->where('t.request_id', $request->id)->where('t.round', $request->round)->orderBy('t.position')
-            ->get(['t.*', 's.name', 's.who', 's.action', 's.party_id', 's.remind_days']);
+            ->get(self::columns());
     }
 
     private function plan(object $request): ?object
@@ -68,7 +74,8 @@ final class Approvals
         foreach ($this->resolver->plan($this->workflows->steps((int) $request->route_id), $request) as $row) {
             DB::table('approval_tasks')->insert(['request_id' => $request->id, 'round' => $request->round, 'step_id' => $row['step']->id,
                 'position' => $row['step']->position, 'status' => $row['status'], 'assigned_to' => $row['assigned_to'],
-                'reason' => $row['reason']]);
+                'reason' => $row['reason'],
+                'action' => $row['action'] === $row['step']->action ? null : $row['action']]);
         }
 
         return $this->open($request);
@@ -90,7 +97,7 @@ final class Approvals
     public function task(int $id): object
     {
         return DB::table('approval_tasks as t')->join('approval_route_steps as s', 's.id', '=', 't.step_id')->where('t.id', $id)
-            ->first(['t.*', 's.name', 's.who', 's.action', 's.party_id', 's.remind_days'])
+            ->first(self::columns())
             ?? throw new WorkflowException('NOT_FOUND', 'This step no longer exists.', 404);
     }
 

@@ -46,6 +46,7 @@ class WorkflowTest extends TestCase
         $this->role('hr', 'organisation', ['leave_admin' => 'RU']);
         $this->role('officer', 'own', []);
         (require database_path('migrations/2026_12_25_000080_workflows.php'))->up();
+        (require database_path('migrations/2026_12_26_000160_workflow_starts_after.php'))->up();
         foreach (self::PEOPLE as $id => $boss) {
             DB::table('employees')->insert(['employee_id' => $id, 'display_name' => 'Person '.$id, 'department_id' => $id === 'X' ? 9 : 2,
                 'employment_status' => 'active', 'supervisor_id' => $boss]);
@@ -88,7 +89,7 @@ class WorkflowTest extends TestCase
     private function steps(array $steps): array
     {
         return array_map(fn ($s) => ['name' => $s[0], 'who' => $s[1], 'action' => $s[2], 'party_id' => $s[3] ?? null,
-            'leave_type_id' => $s[4] ?? null, 'remind_days' => 2], $steps);
+            'leave_type_id' => $s[4] ?? null, 'skip_party_id' => $s[5] ?? null, 'remind_days' => 2], $steps);
     }
 
     /** The ICTS leave workflow of the plan: manager, Director, Corporate Services. */
@@ -704,6 +705,83 @@ class WorkflowTest extends TestCase
         $notifier->send([$this->u['H']], 'test', 'Blocked');
         $http::assertSentCount(3);
         $this->assertDatabaseHas('notifications', ['title' => 'Blocked', 'mail_status' => 'failed']);
+    }
+
+    /** Staff take every step, deputies and heads start at the Director, the Director at the last team. */
+    public function test_deputies_and_the_director_start_later_in_the_same_workflow(): void
+    {
+        $this->leaveTables();
+        $office = $this->party('office', 'Director', ['D']);
+        $heads = $this->party('team', 'Deputies and Heads', ['M', 'C1']);
+        $last = $this->party('team', 'Corporate Team', ['C1', 'C2']);
+        $steps = [
+            ['Management', 'team', 'recommend', $this->party('team', 'Management Team', ['M']), 1, $heads],
+            ['Director', 'team', 'approve', $this->party('team', 'Director Team', ['D', 'H']), 1, $office],
+            ['Corporate', 'team', 'complete', $last, 1],
+        ];
+        $id = $this->postJson(self::URL.'/workflows', ['type' => 'leave', 'unit_id' => 2])->assertCreated()->json('id');
+        $url = self::URL."/workflows/$id";
+        $wrong = $steps;
+        $wrong[2][5] = $heads;
+        $this->putJson($url, ['revision' => 1, 'steps' => $this->steps($wrong)])->assertUnprocessable(); // nothing after the last step
+        $this->putJson($url, ['revision' => 1, 'steps' => $this->steps($steps)])->assertNoContent();
+        $try = fn (string $who) => collect($this->actingAs($this->u['admin'])->postJson($url.'/try', ['employee_id' => $who, 'leave_type_id' => 1])->assertOk()->json('steps'));
+        $this->assertSame([false, false, false], $try('O')->pluck('skipped')->all());
+        $this->assertSame([true, false, false], $try('M')->pluck('skipped')->all());
+        $this->assertSame(['recommend', 'approve', 'complete'], $try('M')->pluck('action')->all());
+        $this->assertSame([true, true, false], $try('D')->pluck('skipped')->all());
+        $this->assertSame('approve', $try('D')[2]['action']);
+        $this->postJson($url.'/publish', ['revision' => 2, 'reference' => 'TEST-ONLY'])->assertNoContent();
+        $party = self::URL.'/approval-parties/'.$heads;
+        $this->putJson($party, ['name' => 'Deputies and Heads', 'active' => false])->assertConflict(); // in use
+
+        $act = function (string $who, int $leave, string $decision = 'approve') {
+            $row = collect($this->inbox($who))->firstWhere('id', $leave);
+            $this->assertNotNull($row, "$who cannot see $leave");
+
+            return $this->postJson(self::URL."/leave-requests/$leave/decision", ['task_id' => $row['workflow']['task_id'], 'decision' => $decision, 'note' => 'because'])->assertOk();
+        };
+        $unseen = function (array $people, int $leave) {
+            foreach ($people as $who) {
+                $this->assertNull(collect($this->inbox($who))->firstWhere('id', $leave), "$who should not see $leave");
+            }
+        };
+        $done = fn (int $leave) => $this->assertDatabaseHas('leave_requests', ['id' => $leave, 'status' => 'approved']);
+
+        $officer = $this->submitLeave('O');
+        $unseen(['D', 'H', 'C1', 'C2'], $officer);
+        foreach (['M', 'D', 'C1'] as $who) {
+            $act($who, $officer);
+        }
+        $done($officer);
+
+        $deputy = $this->submitLeave('M');
+        $unseen(['M', 'C1', 'C2'], $deputy);
+        $act('D', $deputy, 'return');
+        $this->actingAs($this->u['M'])->postJson(self::URL."/me/leave-requests/$deputy/resubmit", ['reason' => 'corrected']);
+        $unseen(['M', 'C1'], $deputy); // sent again: still from the Director
+        $act('H', $deputy);
+        $act('C1', $deputy);
+        $done($deputy);
+
+        $head = $this->submitLeave('C1'); // also in the last team: a colleague completes
+        $unseen(['M', 'C1', 'C2'], $head);
+        $act('D', $head);
+        $unseen(['C1'], $head);
+        $act('C2', $head);
+        $done($head);
+
+        $director = $this->submitLeave('D');
+        $unseen(['D', 'H', 'M'], $director);
+        $row = collect($this->inbox('C2'))->firstWhere('id', $director)['workflow'];
+        $this->assertSame('approve', $row['action']);
+        $this->assertSame(['approve', 'return', 'reject'], $row['decisions']);
+        $act('C2', $director);
+        $done($director);
+        $this->assertDatabaseHas('leave_requests', ['id' => $director, 'supervisor_decided_by' => $this->u['C2']->id]);
+        $request = DB::table('approval_requests')->where('subject_id', $director)->value('id');
+        $this->assertSame(1, DB::table('approval_tasks')->where('request_id', $request)->where('action', 'approve')->where('decision', 'approve')->count());
+        $this->assertDatabaseCount('leave_and_duty', 4);
     }
 
     public function test_annual_form_and_certificate_are_private_and_require_final_active_approval(): void

@@ -41,7 +41,7 @@ final class Parties
             $party = $this->find($id);
             $this->unique((int) $party->unit_id, $name, $id);
             if (! $active && DB::table('approval_route_steps as s')->join('approval_routes as r', 'r.id', '=', 's.route_id')
-                ->where('s.party_id', $id)->where('r.status', 'published')->exists()) {
+                ->where(fn ($q) => $q->where('s.party_id', $id)->orWhere('s.skip_party_id', $id))->where('r.status', 'published')->exists()) {
                 throw new WorkflowException('IN_USE', 'A published workflow uses this. Publish a version without it first.', 409);
             }
             DB::table('approval_parties')->where('id', $id)->update(['name' => $name, 'active' => $active]);

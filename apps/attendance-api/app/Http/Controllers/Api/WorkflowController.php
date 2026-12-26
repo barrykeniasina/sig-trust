@@ -83,6 +83,7 @@ final class WorkflowController
                 'retired_at' => $r->retired_at,
                 'steps' => ($steps[$r->id] ?? collect())->map(fn ($s) => ['name' => $s->name, 'who' => $s->who, 'action' => $s->action,
                     'party_id' => $s->party_id ? (int) $s->party_id : null, 'leave_type_id' => $s->leave_type_id ? (int) $s->leave_type_id : null,
+                    'skip_party_id' => $s->skip_party_id ? (int) $s->skip_party_id : null,
                     'remind_days' => (int) $s->remind_days])->values(),
             ])->values(),
             'parties' => DB::table('approval_parties')->orderBy('name')->get()->filter($covered)->map(fn ($p) => [
@@ -122,15 +123,17 @@ final class WorkflowController
         $data = $request->validate([
             'revision' => 'required|integer:strict', 'steps' => 'required|array|list|min:1|max:10',
             'steps.*.name' => 'required|string|max:80', 'steps.*.who' => ['required', Rule::in(['direct_manager', 'new_manager', 'office', 'team', 'hr'])],
-            'steps.*.action' => ['required', Rule::in(Workflows::ACTIONS)], 'steps.*.party_id' => 'nullable|integer:strict',
+            'steps.*.action' => ['required', Rule::in(Workflows::ACTIONS)], 'steps.*.party_id' => 'nullable|integer:strict', 'steps.*.skip_party_id' => 'nullable|integer:strict',
             'steps.*.leave_type_id' => 'nullable|integer:strict|exists:leave_types,id', 'steps.*.remind_days' => 'required|integer:strict|min:1|max:30',
         ]);
 
         return $this->guarded(function () use ($request, $id, $data) {
             $this->route($request, $id);
             foreach ($data['steps'] as $step) {
-                if (! empty($step['party_id'])) {
-                    $this->party($request, $step['party_id']);
+                foreach (['party_id', 'skip_party_id'] as $key) {
+                    if (! empty($step[$key])) {
+                        $this->party($request, $step[$key]);
+                    }
                 }
             }
             $this->workflows->save($id, $data['steps'], $data['revision'], $request->user());
@@ -207,7 +210,7 @@ final class WorkflowController
             $covered = $person->department_id && in_array((int) $route->unit_id, array_map(fn ($u) => (int) $u->id, $this->org->chain($person->department_id)), true);
 
             return response()->json(['name' => $person->display_name, 'covered' => $covered, 'steps' => array_map(fn ($row) => [
-                'name' => $row['step']->name, 'action' => $row['step']->action, 'skipped' => $row['status'] === 'skipped',
+                'name' => $row['step']->name, 'action' => $row['action'], 'skipped' => $row['status'] === 'skipped',
                 'needs_review' => $row['needs_review'], 'reason' => $row['reason'],
                 'people' => $row['users']->take(10)->map(fn ($u) => $u->display_name)->values(), 'count' => $row['users']->count(),
             ], $plan)]);

@@ -18,6 +18,7 @@ class SupervisorConfirmationTest extends DirectoryTestCase
         config(['reporting.tenant_id' => null, 'attendance.entra.tenant_id' => self::OTHER]);
         DB::statement('CREATE TABLE leave_types(id INTEGER PRIMARY KEY, name TEXT, active INTEGER)');
         (require database_path('migrations/2026_12_25_000080_workflows.php'))->up();
+        (require database_path('migrations/2026_12_26_000160_workflow_starts_after.php'))->up();
         foreach ([self::OID => 'A', self::OTHER => 'E', self::THIRD => 'D'] as $oid => $employee) {
             DB::table('directory_links')->insert(['tenant_id' => self::OTHER, 'object_id' => $oid, 'employee_id' => $employee,
                 'approval_reference' => 'HR-123', 'created_by' => 7, 'created_at' => now()]);

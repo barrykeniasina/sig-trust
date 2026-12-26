@@ -594,6 +594,23 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 
 ### Different routes for different staff
 
+**Built locally 26 December 2026 with a simpler rule than the one below.** ICTS now has teams under the division, so the question of who skips what is settled by position, not by who supervises whom:
+
+| Applicant | Route |
+|---|---|
+| Staff in the teams | Management Team recommends, Director Team approves, Corporate Team checks and completes |
+| Deputy Directors and the Head of Corporate Services | Director Team approves, Corporate Team checks and completes |
+| Director | Corporate Team approves |
+
+- Each step has a setting, **Who starts after this step**, naming an office or team. Its members' own requests skip that step and every step before it. It is one workflow for the division, not one for each unit.
+- For ICTS, the first step names the new team **ICTS Deputies and Heads** and the second names the office **Director**. When someone takes or leaves such a post, change the team or office, not the workflow.
+- If skipping leaves no approval, the last step approves for that request, with approve, return and reject. The leave form names that person. A published workflow must still have an approval step for everyone else.
+- Nobody decides their own request. **Try it** shows the steps for any person before publishing.
+- Team leaders who are not deputies, such as those of Client Support and Assets, take all three steps.
+- **MoFT still has to confirm** that Jacinta or Costello, who work under the Director, may approve the Director's leave. Do not use this on UAT before then.
+
+The earlier decision and the supervisor-based rule are kept below for the record.
+
 **Decided 26 December 2026: keep version 2 as the normal process for now.** Everyone's Annual Leave goes to the Management Team, the Director Team and then the Corporate Team, including staff who report straight to the Director. The rule below is recorded for later and is not built.
 
 #### Comments from ICTS, 26 December 2026

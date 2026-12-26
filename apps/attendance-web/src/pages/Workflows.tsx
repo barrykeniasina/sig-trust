@@ -8,7 +8,7 @@ import { localToday } from '../types';
 import './workflows.css';
 
 type Who = 'direct_manager' | 'new_manager' | 'office' | 'team' | 'hr';
-type Step = { name: string; who: Who; action: 'recommend' | 'approve' | 'complete'; party_id: number | null; leave_type_id: number | null; remind_days: number };
+type Step = { name: string; who: Who; action: 'recommend' | 'approve' | 'complete'; party_id: number | null; skip_party_id: number | null; leave_type_id: number | null; remind_days: number };
 type Workflow = {
   id: number; type: string; unit_id: number; path: string; version: number; status: 'draft' | 'published' | 'retired'; revision: number;
   reference: string | null; module_on: boolean; drafted: { by: string | null; at: string; me: boolean }; published: { by: string | null; at: string } | null;
@@ -150,14 +150,17 @@ function StepList({ steps, data }: { steps: Step[]; data: Data }) {
   return <ol className="wf-steps">{steps.map((s, i) => <li key={i}>
     <strong>{s.name}</strong> · {ACTION[s.action]} · {s.party_id ? data.parties.find(p => p.id === s.party_id)?.name : WHO[s.who]}
     {s.leave_type_id && <> · only {data.leave_types.find(t => t.id === s.leave_type_id)?.name ?? 'one leave type'}</>}
+    {s.skip_party_id && <> · <em>{data.parties.find(p => p.id === s.skip_party_id)?.name ?? 'one team'} start after this step</em></>}
     <span className="muted"> · reminder after {s.remind_days} working {s.remind_days === 1 ? 'day' : 'days'}</span>
   </li>)}</ol>;
 }
 
 function Published({ workflow: w, type, data, busy, run, canPublish }: { workflow: Workflow; type: Type; data: Data; busy: boolean; run: Run; canPublish: boolean }) {
   const [reference, setReference] = useState('');
-  return <div>
-    <p><strong>{STATUS[w.status]} · version {w.version}</strong> <span className="muted">by {w.published?.by} on {w.published && when(w.published.at)} · {w.reference}</span></p>
+  // Green only where requests really use it: published, connected and the module on.
+  const inUse = type.live && w.module_on;
+  return <div className={inUse ? 'wf-live' : undefined}>
+    <p>{inUse && <><span className="status status-active">In use now</span>{' '}</>}<strong>{STATUS[w.status]} · version {w.version}</strong> <span className="muted">by {w.published?.by} on {w.published && when(w.published.at)} · {w.reference}</span></p>
     <StepList steps={w.steps} data={data} />
     <TryIt workflow={w} type={type} data={data} />
     {canPublish && <details><summary>Retire this workflow</summary>
@@ -187,7 +190,7 @@ function Draft({ workflow: w, type, data, busy, run, canDraft, canPublish }: {
   // "Check and complete" must stay last, so a new step goes above it.
   const add = () => {
     const at = steps[steps.length - 1]?.action === 'complete' ? steps.length - 1 : steps.length;
-    setSteps([...steps.slice(0, at), { name: '', who: 'hr', action: 'approve', party_id: null, leave_type_id: null, remind_days: 3 }, ...steps.slice(at)]);
+    setSteps([...steps.slice(0, at), { name: '', who: 'hr', action: 'approve', party_id: null, skip_party_id: null, leave_type_id: null, remind_days: 3 }, ...steps.slice(at)]);
   };
   const blocked = data.second_person && w.drafted.me;
   function save(event: FormEvent) {
@@ -222,6 +225,12 @@ function Draft({ workflow: w, type, data, busy, run, canDraft, canPublish }: {
             {data.leave_types.map(t => <option key={t.id} value={t.id}>Only {t.name}</option>)}
           </select>
         </label>}
+        {(i < steps.length - 1 || s.skip_party_id) && <label>Who starts after this step
+          <select value={s.skip_party_id ?? ''} onChange={e => set(i, { skip_party_id: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Nobody</option>
+            {data.parties.filter(p => p.active || p.id === s.skip_party_id).map(p => <option key={p.id} value={p.id}>{p.name} ({p.path})</option>)}
+          </select>
+        </label>}
         <label>Reminder after (working days)<input type="number" min={1} max={30} required value={s.remind_days} onChange={e => set(i, { remind_days: Number(e.target.value) })} /></label>
         <div className="wf-move">
           <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
@@ -229,6 +238,9 @@ function Draft({ workflow: w, type, data, busy, run, canDraft, canPublish }: {
           <button type="button" aria-label={`Remove step ${i + 1}`} disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, n) => n !== i))}><Trash2 size={14} /></button>
         </div>
       </fieldset>)}
+      <p className="muted">
+        When someone in "Who starts after this step" asks for leave, this step and the ones before it are skipped. If no approval is left, the last step approves.
+      </p>
       <div className="wf-actions">
         <button type="button" disabled={busy || steps.length >= 10} onClick={add}><Plus size={14} /> Add step</button>
         <button className="primary" disabled={busy || !changed}>Save draft</button>
@@ -305,12 +317,13 @@ function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data:
         <strong>{s.name}</strong> · {ACTION[s.action]} · {s.skipped ? <span className="muted">Skipped. {s.reason}</span>
           : s.needs_review ? <span className="wf-warn">Nobody. It would wait in the review queue.</span>
           : s.people.join(', ') + (s.count > s.people.length ? ` and ${s.count - s.people.length} more` : '')}
+        {!s.skipped && !s.needs_review && s.reason && <span className="muted"> · {s.reason}</span>}
       </li>)}</ol>
     </>}
   </details>;
 }
 
-type Usage = { workflow: Workflow; label: string; step: string; position: number };
+type Usage = { workflow: Workflow; label: string; step: string; position: number; live: boolean };
 
 function workflowName(data: Data, workflow: Workflow) {
   const type = data.types.find(t => t.key === workflow.type);
@@ -323,10 +336,13 @@ function partyUsage(data: Data) {
   const workflows = [...data.workflows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   for (const workflow of workflows) {
     const label = workflowName(data, workflow);
+    const live = data.types.find(t => t.key === workflow.type)?.live ?? false;
     workflow.steps.forEach((step, index) => {
+      if (step.skip_party_id) uses.set(step.skip_party_id, [...(uses.get(step.skip_party_id) ?? []),
+        { workflow, label, step: `their own requests start after ${step.name}`, position: index + 1, live }]);
       if (!step.party_id || (step.who !== 'office' && step.who !== 'team')) return;
       const list = uses.get(step.party_id) ?? [];
-      list.push({ workflow, label, step: step.name, position: index + 1 });
+      list.push({ workflow, label, step: step.name, position: index + 1, live });
       uses.set(step.party_id, list);
     });
   }
@@ -388,9 +404,10 @@ function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run:
 }
 
 function Assignment({ usage, party }: { usage: Usage; party: Party }) {
-  const { workflow, label, step, position } = usage;
+  const { workflow, label, step, position, live } = usage;
+  const inUse = live && workflow.status === 'published' && workflow.module_on;
   return <span className="wf-assignment">
-    <span><strong>{label}</strong> <span className={`wf-version wf-version-${workflow.status}`}>{STATUS[workflow.status]} · v{workflow.version}</span></span>
+    <span><strong>{label}</strong> <span className={`wf-version wf-version-${inUse ? 'live' : workflow.status}`}>{inUse ? 'In use' : STATUS[workflow.status]} · v{workflow.version}</span></span>
     <span>Step {position} · {step}</span>
     {workflow.unit_id !== party.unit_id && <small className="muted">{workflow.path}</small>}
     {!workflow.module_on && <small className="wf-warn">Workflow module off</small>}

@@ -117,8 +117,11 @@ final class StepResolver
      * Who each step would go to. When one person holds several steps in a row, a single approval
      * covers them: the earlier steps are skipped. A last check is always made by someone else.
      *
+     * Members of a step's "starts after" party skip it and all before it. If no approval is left for
+     * them, the last step approves, so their request still has one ('action' on the row).
+     *
      * @param  iterable<object>  $steps
-     * @return list<array{step: object, status: string, assigned_to: ?string, users: Collection, reason: ?string, needs_review: bool}>
+     * @return list<array{step: object, action: string, status: string, assigned_to: ?string, users: Collection, reason: ?string, needs_review: bool}>
      */
     public function plan(iterable $steps, object $request): array
     {
@@ -129,9 +132,30 @@ final class StepResolver
             }
             $users = $this->users($step, $request);
             $single = in_array($step->who, self::SINGLE, true);
-            $plan[] = ['step' => $step, 'status' => 'waiting', 'users' => $users, 'needs_review' => $users->isEmpty(),
+            $plan[] = ['step' => $step, 'action' => $step->action, 'status' => 'waiting', 'users' => $users, 'needs_review' => $users->isEmpty(),
                 'assigned_to' => $single && $users->isNotEmpty() ? (string) $users->first()->employee_id : null,
                 'reason' => $users->isEmpty() ? 'Nobody can take this step.' : null];
+        }
+        $from = -1;
+        foreach ($plan as $i => $row) {
+            if ($row['step']->skip_party_id && $request->applicant_id !== null
+                && in_array((string) $request->applicant_id, $this->members((int) $row['step']->skip_party_id), true)) {
+                $from = $i;
+            }
+        }
+        // Never past the last step, whatever a leave type filter left.
+        $from = min($from, count($plan) - 2);
+        for ($i = 0; $i <= $from; $i++) {
+            $plan[$i] = ['status' => 'skipped', 'assigned_to' => null, 'needs_review' => false,
+                'reason' => 'Their request starts after "'.$plan[$from]['step']->name.'".'] + $plan[$i];
+        }
+        if ($from >= 0 && ! collect($plan)->slice($from + 1)->contains(fn ($row) => $row['action'] === 'approve')) {
+            $last = array_key_last($plan);
+            $step = clone $plan[$last]['step'];
+            $step->action = 'approve';
+            $users = $this->users($step, $request);
+            $plan[$last] = ['action' => 'approve', 'users' => $users, 'needs_review' => $users->isEmpty(),
+                'reason' => $users->isEmpty() ? 'Nobody can take this step.' : 'Approves, because no other approval step applies.'] + $plan[$last];
         }
         foreach ($plan as $i => $row) {
             foreach (array_slice($plan, $i + 1) as $later) {
