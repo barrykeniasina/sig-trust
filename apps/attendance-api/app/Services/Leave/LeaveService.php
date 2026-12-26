@@ -159,7 +159,8 @@ class LeaveService
      */
     public function submit(User $actor, Employee $employee, LeaveType $type, string $from, string $to, ?string $reason, ?callable $linked = null): LeaveRequest|array
     {
-        $status = $this->supervisorsFor($employee)->isEmpty() ? 'pending_hr' : 'pending_supervisor';
+        $supervisors = $this->supervisorsFor($employee);
+        $status = $supervisors->isEmpty() ? 'pending_hr' : 'pending_supervisor';
         $request = DB::transaction(function () use ($actor, $employee, $type, $from, $to, $reason, $status, $linked) {
             $employee = Employee::whereKey($employee->employee_id)->lockForUpdate()->firstOrFail();
             $check = $this->check($employee, $type, $from, $to);
@@ -182,6 +183,7 @@ class LeaveService
         if (is_array($request)) {
             return $request;
         }
+        $this->workflow->check($request, $employee, $actor, $supervisors->pluck('display_name')->all());
         $this->notifyDeciders($request, $actor);
 
         return $request;

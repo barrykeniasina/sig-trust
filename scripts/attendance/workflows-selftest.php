@@ -142,6 +142,18 @@ try {
     $r3 = $start($director, 900003);
     check('a request with nobody to decide goes to review', (bool) $a->tasks($a->request($r3))->firstWhere('status', 'open')->needs_review);
     check('time decides nothing', is_array($a->sweep()) && $a->request($r2)->status === 'in_progress');
+    // Check mode: the leave request keeps its present approval, and the page shows who the workflow would have asked.
+    config(['attendance.leave_workflow' => 'check']);
+    $leave = \App\Models\LeaveRequest::create(['employee_id' => 'ST-OFFICER', 'leave_type_id' => DB::table('leave_types')->where('code', 'annual')->value('id'),
+        'start_date' => $today, 'end_date' => $today, 'days' => 1, 'status' => 'pending_supervisor', 'requested_by' => $officer->id]);
+    $service = app(\App\Services\Leave\LeaveWorkflow::class);
+    $person = \App\Models\Employee::find('ST-OFFICER');
+    check('check mode does not start the workflow', ! $service->start($leave, $person, $officer) && ! $service->route($leave));
+    $service->check($leave, $person, $officer, ['Selftest manager']);
+    [$status, $page] = call('index', $admin, [], [], 'GET');
+    $row = collect($page['checks'] ?? [])->firstWhere('id', $leave->id);
+    check('check mode shows who it would have asked', $status === 200 && $page['leave_mode'] === 'check' && $row && ! $row['unresolved']
+        && $row['asked'] === ['Selftest manager'] && array_column($row['steps'], 'count') === [1, 1, 2], "HTTP $status");
     check('decisions are in the audit trail', DB::table('audit_events')->where('action', 'approval.approve')->whereIn('object_ref', ["approval:$r", "approval:$r2"])
         ->whereIn('actor', array_map(Audit::actorFor(...), [$manager, $director, $one]))->count() === 4);
 } finally {

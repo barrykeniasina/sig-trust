@@ -18,7 +18,12 @@ type Member = { id: number; employee_id: string; name: string; starts_on: string
 type Party = { id: number; unit_id: number; path: string; kind: 'office' | 'team'; name: string; active: boolean; has_login: boolean; members: Member[] };
 type Type = { key: string; name: string; who: Who[]; live: boolean };
 type ReviewTask = { id: number; title: string; step: string; blocked: boolean };
+type Check = {
+  id: number; name: string; status: string; at: string; version: number; unresolved: boolean; supervisor: string | null; hr: string | null;
+  asked: string[]; steps: Result['steps'];
+};
 type Data = {
+  leave_mode: 'off' | 'check' | 'on'; checks: Check[];
   review: ReviewTask[];
   types: Type[]; second_person: boolean; workflows: Workflow[]; parties: Party[];
   units: { id: number; path: string }[]; leave_types: { id: number; name: string }[];
@@ -115,7 +120,9 @@ function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
     <section className="card">
       <h2>{type.name}</h2>
       {type.live && type.key === 'leave' && <Notice kind="info">Published routes apply to new Annual Leave requests only. Other leave types keep their existing approvals.</Notice>}
-      {!type.live && <Notice kind="info">You can prepare and publish this workflow now. Requests do not use it yet: that part is still to be built.</Notice>}
+      {type.key === 'leave' && data.leave_mode === 'check' && <Notice kind="info">Check mode: leave is still approved by the supervisor and HR. For each new Annual Leave request, Workforce records who this workflow would have asked.</Notice>}
+      {type.key === 'leave' && data.leave_mode === 'off' && <Notice kind="info">Leave does not use this workflow on this server. The supervisor and HR approve it, as before.</Notice>}
+      {!type.live && type.key !== 'leave' && <Notice kind="info">You can prepare and publish this workflow now. Requests do not use it yet: that part is still to be built.</Notice>}
       {!units.length && <p>No workflow yet.</p>}
       {units.map(id => {
         const mine = all.filter(w => w.unit_id === id);
@@ -133,6 +140,7 @@ function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
           </details>}
         </div>;
       })}
+      {type.key === 'leave' && data.checks.length > 0 && <Checks checks={data.checks} />}
       {canDraft && free.length > 0 && <form className="module-form" onSubmit={e => { e.preventDefault(); void start(Number(unit)).then(ok => ok && setUnit('')); }}>
         <label>Add a workflow for
           <select required value={unit} onChange={e => setUnit(e.target.value)}>
@@ -144,6 +152,32 @@ function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
       </form>}
     </section>
   );
+}
+
+/** Check mode: the present approval beside the workflow's. */
+function Checks({ checks }: { checks: Check[] }) {
+  const gaps = checks.filter(c => c.unresolved).length;
+  return <details open>
+    <summary>Check mode results ({checks.length}{gaps ? `, ${gaps} with a step nobody could take` : ''})</summary>
+    <div className="table-wrap"><table>
+      <thead><tr><th>Request</th><th>Asked and decided now</th><th>The workflow would ask</th></tr></thead>
+      <tbody>{checks.map(c => <tr key={c.id}>
+        <td><strong>{c.name}</strong><br /><span className="muted">No. {c.id} · {when(c.at)}<br />{c.status.replace(/_/g, ' ')}</span></td>
+        <td>Asked first: {c.asked.length ? c.asked.join(', ') : 'HR'}
+          {c.supervisor && <><br />Supervisor step: {c.supervisor}</>}{c.hr && <><br />HR step: {c.hr}</>}</td>
+        <td><span className="muted">Version {c.version}</span><PlanList steps={c.steps} /></td>
+      </tr>)}</tbody>
+    </table></div>
+  </details>;
+}
+
+function PlanList({ steps }: { steps: Result['steps'] }) {
+  return <ol className="wf-steps">{steps.map((s, i) => <li key={i}>
+    <strong>{s.name}</strong> · {ACTION[s.action]} · {s.skipped ? <span className="muted">Skipped. {s.reason}</span>
+      : s.needs_review ? <span className="wf-warn">Nobody. It would wait in the review queue.</span>
+      : s.people.join(', ') + (s.count > s.people.length ? ` and ${s.count - s.people.length} more` : '')}
+    {!s.skipped && !s.needs_review && s.reason && <span className="muted"> · {s.reason}</span>}
+  </li>)}</ol>;
 }
 
 function StepList({ steps, data }: { steps: Step[]; data: Data }) {
@@ -313,12 +347,7 @@ function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data:
     {result && <>
       {!result.covered && <p className="wf-warn">{result.name} is not in a unit this workflow covers.</p>}
       {!result.steps.length && <p className="wf-warn">No steps apply to this selection. Choose a leave type covered by this workflow.</p>}
-      <ol className="wf-steps">{result.steps.map((s, i) => <li key={i}>
-        <strong>{s.name}</strong> · {ACTION[s.action]} · {s.skipped ? <span className="muted">Skipped. {s.reason}</span>
-          : s.needs_review ? <span className="wf-warn">Nobody. It would wait in the review queue.</span>
-          : s.people.join(', ') + (s.count > s.people.length ? ` and ${s.count - s.people.length} more` : '')}
-        {!s.skipped && !s.needs_review && s.reason && <span className="muted"> · {s.reason}</span>}
-      </li>)}</ol>
+      <PlanList steps={result.steps} />
     </>}
   </details>;
 }

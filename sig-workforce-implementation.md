@@ -20,7 +20,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce` for MoFT, starting with ICTS. Compare membership before enforcing access. |
 | 6. My Team and leave rollout | Planned | Validate team scope, publish approved routes and show assigned work on the team dashboard. |
 | 7. Executive reporting | Planned | Aggregated workforce measures with scoped access. |
-| 8. UAT | Planned | Release package, migration checks, acceptance evidence and rollback. |
+| 8. UAT | 1.1.26 in preparation | Release package, migration checks, acceptance evidence and rollback. |
 
 The first live check on 25 December found 71 enabled members, two candidate branches, five people in those branches and 66 unresolved. These are historical observations. Use the latest successful refresh in the portal for current counts.
 
@@ -239,7 +239,7 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 | 1 | Module switches, permissions and server-side limits. Move ICTS onto them. | Built locally 25 December 2026 |
 | 2 | Workflow engine, workflow screens, offices and teams | Built locally 25 December 2026 |
 | 3 | Phase 4D manager changes, as the first workflow | Supervisor confirmation available separately. Change requests next. |
-| 4 | Phase 5A leave, in check mode first | Not started |
+| 4 | Phase 5A leave, in check mode first | On in local Docker. Check mode built 27 December 2026 for UAT 1.1.26 |
 
 ### Step 1 as built
 
@@ -529,6 +529,14 @@ Entra group membership and job titles never give approval authority. Office hold
 - The Director's decision fills the existing supervisor fields and step 4 fills the existing HR fields. The full history is in the route tasks.
 
 Leave uses the shared workflow tables, screens and safety locks. It adds no tables of its own.
+
+### Check mode as built
+
+Built 27 December 2026 for UAT 1.1.26. `ATTENDANCE_LEAVE_WORKFLOW` is `off`, `check` or `on`. It is on in local Docker and off on UAT unless set.
+
+- In check mode the supervisor and HR approve as before. When an Annual Leave request is sent, Workforce stores who was asked and who each step of the published workflow would have gone to that day. It notifies nobody. A failure in the check is logged and never stops the request.
+- **Workflows** lists the newest 200 checked requests in the reader's units, for people who may publish. It marks steps nobody could take. The list is hidden once the setting is `on`.
+- A request keeps the approval it started with, whatever the setting becomes.
 
 ### Proposed checks before deployment beyond local Docker
 

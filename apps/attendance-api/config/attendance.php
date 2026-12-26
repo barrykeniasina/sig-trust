@@ -87,6 +87,11 @@ return [
         'url' => env('FACE_SERVICE_URL'),
     ],
 
+    // Annual leave on the published workflow (Administration → Workflows). off: the supervisor and HR
+    // steps, as before. check: the same, and record who the workflow would have asked. on: the workflow
+    // decides. Requests already on a workflow finish on it whatever this says. Anything else means off.
+    'leave_workflow' => env('ATTENDANCE_LEAVE_WORKFLOW') ?: (in_array(env('APP_ENV'), ['local', 'testing'], true) ? 'on' : 'off'),
+
     // Self-registration: officers request an account, HR or an administrator approves it.
     'self_registration' => filter_var(env('ATTENDANCE_SELF_REGISTRATION', true), FILTER_VALIDATE_BOOL),
 

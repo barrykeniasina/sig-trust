@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\ActingSupervisor;
 use App\Models\Employee;
 use App\Models\LeaveType;
+use App\Services\Leave\LeaveWorkflow;
 use App\Services\Organisation\OrgStructure;
 use App\Services\Organisation\UnitModules;
 use App\Services\Workflow\Approvals;
@@ -72,7 +73,10 @@ final class WorkflowController
                 ->orderBy('t.id')->get(['t.id', 'r.unit_id', 'r.title', 's.name', 't.needs_review'])
                 ->filter($covered)->values()->map(fn ($t) => ['id' => (int) $t->id, 'title' => $t->title,
                     'step' => $t->name, 'blocked' => (bool) $t->needs_review]),
-            'types' => collect(Workflows::TYPES)->map(fn ($t, $key) => ['key' => $key, 'name' => $t['name'], 'who' => $t['who'], 'live' => $key === 'leave' ? app()->environment('local', 'testing') : $t['live']])->values(),
+            'types' => collect(Workflows::TYPES)->map(fn ($t, $key) => ['key' => $key, 'name' => $t['name'], 'who' => $t['who'], 'live' => $key === 'leave' ? LeaveWorkflow::mode() === 'on' : $t['live']])->values(),
+            'leave_mode' => LeaveWorkflow::mode(),
+            // To compare before switching the workflow on; not needed after.
+            'checks' => LeaveWorkflow::mode() !== 'on' && $user->may('workflows', 'update') ? $this->checks($covered) : [],
             'second_person' => $this->workflows->secondPerson(),
             'workflows' => DB::table('approval_routes')->orderByDesc('version')->get()->filter($covered)->map(fn ($r) => [
                 'id' => (int) $r->id, 'type' => $r->request_type, 'unit_id' => (int) $r->unit_id, 'path' => $this->org->path((int) $r->unit_id),
@@ -98,6 +102,19 @@ final class WorkflowController
                 ->map(fn ($id) => ['id' => $id, 'path' => $this->org->path($id)])->sortBy('path')->values(),
             'leave_types' => LeaveType::where('active', true)->orderBy('name')->get(['id', 'name']),
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Check mode: the newest requests, who was asked and decided, and who the workflow would have asked. */
+    private function checks(callable $covered): array
+    {
+        return DB::table('leave_workflow_checks as c')->join('leave_requests as l', 'l.id', '=', 'c.leave_request_id')
+            ->join('employees as e', 'e.employee_id', '=', 'l.employee_id')->join('approval_routes as r', 'r.id', '=', 'c.route_id')
+            ->leftJoin('users as s', 's.id', '=', 'l.supervisor_decided_by')->leftJoin('users as h', 'h.id', '=', 'l.hr_decided_by')
+            ->orderByDesc('c.created_at')->limit(200)
+            ->get(['l.id', 'c.unit_id', 'e.display_name', 'l.status', 'c.plan', 'c.unresolved', 'c.created_at', 'r.version', 's.display_name as supervisor', 'h.display_name as hr'])
+            ->filter($covered)->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->display_name, 'status' => $c->status, 'at' => $c->created_at,
+                'version' => (int) $c->version, 'unresolved' => (bool) $c->unresolved, 'supervisor' => $c->supervisor, 'hr' => $c->hr]
+                + json_decode($c->plan, true))->values()->all();
     }
 
     /** Staff to choose from, within scope. */

@@ -11,7 +11,8 @@
 #   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
 #   ./uat.sh seed NAME     Add a prepared staff list, e.g. ./uat.sh seed SigIctsStaffSeeder (safe to run again)
 #   ./uat.sh seed NAME preview   Show what it would do and save nothing (IctsWorkforceSeeder only)
-#   ./uat.sh reminders     Remind people still clocked in to clock out; clear old web clock-in photos (cron, every 5 minutes)
+#   ./uat.sh reminders     Remind people still clocked in to clock out; clear old web clock-in photos;
+#                          remind about late approvals; read the Application access groups and the directory when due (cron, every 5 minutes)
 #   ./uat.sh reminders-schedule   Run reminders every 5 minutes (cron)
 #   ./uat.sh logs [part]   Show the last log lines
 #   ./uat.sh stop          Stop everything. The data stays
@@ -492,12 +493,18 @@ backup_upload() {
   done
 }
 # Reminders to clock out, before each schedule ends (ATTENDANCE_CLOCKOUT_REMINDER_MINUTES), and
-# web clock-in photos cleared after ATTENDANCE_WEB_CLOCK_PHOTO_DAYS (1.1.25).
+# web clock-in photos cleared after ATTENDANCE_WEB_CLOCK_PHOTO_DAYS (1.1.25). From 1.1.26 also the
+# other background work: late approval steps, Application access groups and the directory.
 reminders() {
   load_settings
   job_lock reminders 6 || return 0
-  dc exec -T attendance-api php artisan attendance:clockout-reminders < /dev/null
-  dc exec -T attendance-api php artisan attendance:web-clock-photos < /dev/null
+  local job failed=0
+  # Each command decides itself whether it is due. One failure must not stop the others.
+  for job in attendance:clockout-reminders attendance:web-clock-photos attendance:approvals access:sync workforce:refresh; do
+    [[ $job != workforce:refresh || ${WORKFORCE_REPORTING_ENABLED:-false} == true ]] || continue
+    dc exec -T attendance-api php artisan "$job" < /dev/null || { stamp "$job failed"; failed=1; }
+  done
+  return $failed
 }
 reminders_schedule() {
   { crontab -l 2>/dev/null | grep -v 'uat.sh reminders' || true

@@ -47,6 +47,7 @@ class WorkflowTest extends TestCase
         $this->role('officer', 'own', []);
         (require database_path('migrations/2026_12_25_000080_workflows.php'))->up();
         (require database_path('migrations/2026_12_26_000160_workflow_starts_after.php'))->up();
+        (require database_path('migrations/2026_12_27_000170_leave_workflow_checks.php'))->up();
         foreach (self::PEOPLE as $id => $boss) {
             DB::table('employees')->insert(['employee_id' => $id, 'display_name' => 'Person '.$id, 'department_id' => $id === 'X' ? 9 : 2,
                 'employment_status' => 'active', 'supervisor_id' => $boss]);
@@ -598,6 +599,59 @@ class WorkflowTest extends TestCase
         $this->assertDatabaseHas('leave_requests', ['status' => 'approved', 'hr_decided_by' => $this->u['H']->id]);
         $this->actingAs($this->u['O'])->getJson(self::URL.'/me/leave?year=2026')->assertOk()
             ->assertJsonPath('balances.0.available', 4)->assertJsonCount(4, 'requests.0.workflow.history');
+    }
+
+    public function test_leave_setting_off_and_check_keep_the_present_approval(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $page = fn () => $this->actingAs($this->u['admin'])->getJson(self::URL.'/workflows')->assertOk();
+        foreach (['off', 'yes please'] as $value) {
+            config(['attendance.leave_workflow' => $value]);
+            $leave = $this->submitLeave('O', 1, $value === 'off' ? '2026-12-29' : '2026-12-30');
+            $this->assertDatabaseHas('leave_requests', ['id' => $leave, 'status' => 'pending_hr']);
+            $page()->assertJsonPath('leave_mode', 'off')->assertJsonPath('types.0.live', false)->assertJsonPath('checks', []);
+        }
+        $this->assertDatabaseCount('leave_workflow_checks', 0);
+
+        config(['attendance.leave_workflow' => 'check']);
+        $leave = $this->submitLeave('O', 1, '2026-12-31');
+        $this->submitLeave('O', 2, '2027-01-04'); // not annual leave
+        $this->submitLeave('X'); // no workflow there
+        DB::table('employees')->where('employee_id', 'C1')->update(['supervisor_id' => null]);
+        $gap = $this->submitLeave('C1');
+        $this->assertDatabaseCount('approval_requests', 0);
+        $this->assertDatabaseCount('approval_tasks', 0);
+        $this->assertDatabaseCount('leave_workflow_checks', 2);
+        $this->assertDatabaseHas('leave_requests', ['id' => $leave, 'status' => 'pending_hr']);
+        $checks = collect($page()->assertJsonPath('leave_mode', 'check')->json('checks'))->keyBy('id');
+        $this->assertSame([['Person M'], ['Person D'], ['Person C1', 'Person C2'], ['Person H', 'Person H2']], array_column($checks[$leave]['steps'], 'people'));
+        $this->assertFalse($checks[$leave]['unresolved']);
+        $this->assertSame([], $checks[$leave]['asked']);
+        $this->assertTrue($checks[$gap]['unresolved']);
+
+        // The present approval still decides, and the page then shows who did.
+        $this->actingAs($this->u['H'])->postJson(self::URL."/leave-requests/$leave/decision", ['decision' => 'approve'])->assertOk()->assertJsonPath('status', 'approved');
+        $this->assertSame('Person H', collect($page()->json('checks'))->firstWhere('id', $leave)['hr']);
+
+        // A failure while checking never stops the request.
+        DB::statement('DROP TABLE leave_workflow_checks');
+        \Illuminate\Support\Facades\Exceptions::fake();
+        $this->submitLeave('C2');
+        \Illuminate\Support\Facades\Exceptions::assertReportedCount(1);
+    }
+
+    public function test_requests_on_a_workflow_finish_after_it_is_switched_off(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $leave = $this->submitLeave();
+        config(['attendance.leave_workflow' => 'off']);
+        foreach (['M', 'D', 'C1', 'H'] as $who) {
+            $id = $this->inbox($who)[0]['workflow']['task_id'];
+            $this->postJson(self::URL."/leave-requests/$leave/decision", ['task_id' => $id, 'decision' => 'approve'])->assertOk();
+        }
+        $this->assertDatabaseHas('leave_requests', ['id' => $leave, 'status' => 'approved']);
     }
 
     /** X belongs to unit 9, another ministry where the Workflow module is off. */

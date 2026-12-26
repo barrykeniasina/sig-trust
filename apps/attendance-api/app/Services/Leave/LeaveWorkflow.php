@@ -6,17 +6,27 @@ use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\User;
 use App\Services\Workflow\Approvals;
+use App\Services\Workflow\StepResolver;
 use App\Services\Workflow\WorkflowException;
+use App\Services\Workflow\Workflows;
 use Illuminate\Support\Facades\DB;
 
 /** Connects leave to its saved workflow. Never resolve an existing request from today's route. */
 final class LeaveWorkflow
 {
-    public function __construct(private Approvals $engine) {}
+    public function __construct(private Approvals $engine, private Workflows $workflows, private StepResolver $resolver) {}
+
+    /** 'off', 'check' or 'on' (ATTENDANCE_LEAVE_WORKFLOW). */
+    public static function mode(): string
+    {
+        $mode = strtolower(trim((string) config('attendance.leave_workflow')));
+
+        return in_array($mode, ['check', 'on'], true) ? $mode : 'off';
+    }
 
     public function start(LeaveRequest $leave, Employee $employee, User $actor): bool
     {
-        if (! app()->environment('local', 'testing') || $leave->type->code !== 'annual' || ! $employee->department_id) {
+        if (self::mode() !== 'on' || $leave->type->code !== 'annual' || ! $employee->department_id) {
             return false;
         }
         $id = $this->engine->start('leave', [
@@ -29,6 +39,38 @@ final class LeaveWorkflow
         $this->syncPending($leave, $this->engine->request($id));
 
         return true;
+    }
+
+    /**
+     * Check mode: keep who the published workflow would have asked, next to who was really asked.
+     * Nobody is told, and a failure here never stops the request.
+     *
+     * @param  list<string>  $asked  names the present approval asked first; empty: HR
+     */
+    public function check(LeaveRequest $leave, Employee $employee, User $actor, array $asked): void
+    {
+        if (self::mode() !== 'check' || $leave->type->code !== 'annual' || ! $employee->department_id) {
+            return;
+        }
+        try {
+            $route = $this->workflows->for('leave', (int) $employee->department_id);
+            $plan = $route ? $this->resolver->plan($this->workflows->steps((int) $route->id), (object) ['request_type' => 'leave',
+                'unit_id' => (int) $employee->department_id, 'applicant_id' => $leave->employee_id, 'new_manager_id' => null,
+                'leave_type_id' => $leave->leave_type_id, 'requested_by' => $actor->id]) : [];
+            if (! $plan) {
+                return;
+            }
+            DB::table('leave_workflow_checks')->insert(['leave_request_id' => $leave->id, 'route_id' => $route->id,
+                'unit_id' => $employee->department_id, 'created_at' => Workflows::now(),
+                'unresolved' => collect($plan)->contains(fn ($row) => $row['needs_review']),
+                'plan' => json_encode(['asked' => $asked, 'steps' => array_map(fn ($row) => [
+                    'name' => $row['step']->name, 'action' => $row['action'], 'skipped' => $row['status'] === 'skipped',
+                    'needs_review' => $row['needs_review'], 'reason' => $row['reason'],
+                    'people' => $row['users']->take(10)->pluck('display_name')->values()->all(), 'count' => $row['users']->count(),
+                ], $plan)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     public function route(LeaveRequest $leave): ?object

@@ -60,9 +60,12 @@ try {
         $before++;
     }
 
+    // Some may be there already, as on a server where the list was used.
+    $numbered = fn () => Employee::where('employee_id', 'like', 'ICTS-%')->whereIn(DB::raw('LOWER(email)'), $emails)->count();
+    $had = $numbered();
     $icts->update(['active' => false]);
     $r = (new SigIctsStaffSeeder)->run();
-    check('unit missing or inactive: nothing added', $r['unit_missing'] && Employee::where('employee_id', 'like', 'ICTS-%')->whereIn(DB::raw('LOWER(email)'), $emails)->count() === 0);
+    check('unit missing or inactive: nothing added', $r['unit_missing'] && $numbered() === $had);
     $icts->update(['active' => true]);
 
     $r = (new SigIctsStaffSeeder)->run();
