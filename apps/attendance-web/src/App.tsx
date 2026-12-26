@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Blocks, KeyRound, ContactRound, FileText, Workflow, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  Blocks, Eye, KeyRound, ContactRound, FileText, Workflow, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -27,6 +27,7 @@ import EmployeeDirectory from './pages/EmployeeDirectory';
 import Payroll from './pages/Payroll';
 import Roles from './pages/Roles';
 import Supervisors from './pages/Supervisors';
+import ViewAs from './pages/ViewAs';
 import Workflows from './pages/Workflows';
 import Modules from './pages/Modules';
 import Organisation from './pages/Organisation';
@@ -169,6 +170,7 @@ function Portal() {
           <Route path="/modules" element={<Guard show={showFor('/modules')}><Modules /></Guard>} />
           <Route path="/application-access" element={<Guard show={showFor('/application-access')}><ApplicationAccess /></Guard>} />
           <Route path="/email-delivery" element={<Guard show={showFor('/email-delivery')}><EmailDelivery /></Guard>} />
+          <Route path="/view-as" element={<Guard show={(u) => u.role === 'super_admin'}><ViewAs /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
           <Route path="/absence" element={<Guard show={showFor('/absence')}><Absence /></Guard>} />
@@ -292,7 +294,7 @@ function Shell({
               <span className="ax-dot is-pending" />
               {ENV_NAME}
             </span>
-            <Bell />
+            {!user.viewing && <Bell />}
             <div className="ax-user" ref={menuRef}>
               <button type="button" className="ax-user-button" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
                 <span className="ax-avatar" aria-hidden>
@@ -319,6 +321,12 @@ function Shell({
                     </span>
                   </div>
                   <div className="ax-menu-divider" />
+                  {user.role === 'super_admin' && (
+                    <Link to="/view-as" className="ax-menu-item" role="menuitem">
+                      <Eye size={14} aria-hidden />
+                      View as…
+                    </Link>
+                  )}
                   <button type="button" className="ax-menu-item" role="menuitem" onClick={logout}>
                     <LogOut size={14} aria-hidden />
                     Sign out
@@ -354,7 +362,7 @@ function Shell({
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
             <Link to="/">SIG Workforce</Link>
             <ChevronRight size={13} aria-hidden />
-            <span className="ax-breadcrumb-current">{current?.label ?? 'Home'}</span>
+            <span className="ax-breadcrumb-current">{current?.label ?? (location.pathname === '/view-as' ? 'View as' : 'Home')}</span>
           </nav>
           <span className="ax-context-chip" title="Your access">
             <span className="ax-dot is-live" />
@@ -363,6 +371,15 @@ function Shell({
         </div>
       </div>
 
+      {user.viewing && (
+        <div className="ax-viewing" role="status">
+          <Eye size={16} aria-hidden />
+          <span>Viewing as <strong>{user.role_name}</strong> for <strong>{user.viewing}</strong>. Nothing can be changed.</span>
+          <button type="button" className="secondary small" onClick={() => {
+            void api('/view-as', { method: 'DELETE' }).finally(() => window.location.assign('/attendance/view-as'));
+          }}>Exit view</button>
+        </div>
+      )}
       <main className="ax-main page">{children}</main>
       <footer className="ax-footer">
         <span className="ax-footer-group">

@@ -2,6 +2,8 @@ import { ActivityCell, type CalendarView } from '../components/Outlook';
 import { useEffect, useState } from 'react';
 import { api, ApiError, describeError } from '../api';
 import Notice from '../components/Notice';
+import UnitOptions from '../components/UnitOptions';
+import { ancestor, chain, type Unit } from '../units';
 import { FLAG_LABELS, type DaySummary, type Reference } from '../types';
 
 const labels = {
@@ -10,46 +12,35 @@ const labels = {
 };
 type Day = DaySummary & { calendar?: CalendarView | null; category: keyof typeof labels; department_id: number | null; due: boolean; review: boolean };
 type Snapshot = { days: Day[]; as_of: string };
-type Unit = Reference['departments'][number];
-
-function ancestor(unit: Unit | undefined, kind: string, units: Map<number, Unit>) {
-  const seen = new Set<number>();
-  while (unit && !seen.has(unit.id)) {
-    if (unit.kind === kind || (kind === 'ministry' && unit.kind === 'agency')) return unit;
-    seen.add(unit.id);
-    unit = units.get(unit.parent_id ?? 0);
-  }
-}
 
 export default function Today() {
   const [ref, setRef] = useState<Reference>();
   const [error, setError] = useState('');
-  const [ministry, setMinistry] = useState('');
-  const [division, setDivision] = useState('');
+  const [department, setDepartment] = useState('');
+  const [officer, setOfficer] = useState('');
   const [site, setSite] = useState('');
   useEffect(() => {
     api<Reference>('/reference').then(setRef).catch(e => setError(describeError(e)));
   }, []);
   const units = new Map(ref?.departments.map(d => [d.id, d]));
   const params = new URLSearchParams();
-  if (division || ministry) params.set('department_id', division || ministry);
+  if (department) params.set('department_id', department);
   if (site) params.set('site_id', site);
+  // Officers of the chosen department and everything below it.
+  const officersIn = (unit: string) => (ref?.employees ?? []).filter(e => e.employment_status === 'active' && (!unit || chain(e.department_id, units).has(Number(unit))));
+  const officers = officersIn(department);
   return (
     <section className="today">
       <h1>Attendance today</h1>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">
-        <label>Ministry or agency
-          <select value={ministry} onChange={e => { setMinistry(e.target.value); setDivision(''); }}>
+        <label>Department
+          <select value={department} onChange={e => {
+            setDepartment(e.target.value);
+            if (!officersIn(e.target.value).some(o => o.employee_id === officer)) setOfficer('');
+          }}>
             <option value="">All in scope</option>
-            {ref?.departments.filter(d => d.kind === 'ministry' || d.kind === 'agency').map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>
-        <label>Division or unit
-          <select value={division} onChange={e => setDivision(e.target.value)}>
-            <option value="">All in scope</option>
-            {ref?.departments.filter(d => d.kind !== 'ministry' && d.kind !== 'agency' && (!ministry || ancestor(d, 'ministry', units)?.id === Number(ministry)))
-              .map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            <UnitOptions units={ref?.departments ?? []} />
           </select>
         </label>
         <label>Event site
@@ -58,13 +49,19 @@ export default function Today() {
             {ref?.sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        <label>Officer
+          <select value={officer} onChange={e => setOfficer(e.target.value)}>
+            <option value="">{ref && !officers.length ? 'No officers here' : 'All'}</option>
+            {officers.map(e => <option key={e.employee_id} value={e.employee_id}>{e.display_name}</option>)}
+          </select>
+        </label>
       </div>
-      {ref && <LiveReport key={params.toString()} query={params.toString()} units={units} site={!!site} />}
+      {ref && <LiveReport key={params.toString()} query={params.toString()} units={units} site={!!site} officer={officer} />}
     </section>
   );
 }
 
-function LiveReport({ query, units, site }: { query: string; units: Map<number, Unit>; site: boolean }) {
+function LiveReport({ query, units, site, officer }: { query: string; units: Map<number, Unit>; site: boolean; officer: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,7 +98,10 @@ function LiveReport({ query, units, site }: { query: string; units: Map<number, 
     };
   }, [query, refresh]);
 
-  const days = snapshot?.days ?? [];
+  // A tile or division picked for another officer would hide this one.
+  useEffect(() => { setSelected(''); setGroup(undefined); }, [officer]);
+
+  const days = (snapshot?.days ?? []).filter(d => !officer || d.employee_id === officer);
   const groups = new Map<number, { name: string; rows: Day[] }>();
   for (const day of days) {
     const unit = units.get(day.department_id ?? 0);

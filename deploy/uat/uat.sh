@@ -10,7 +10,7 @@
 #   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
 #   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
 #   ./uat.sh seed NAME     Add a prepared staff list, e.g. ./uat.sh seed SigIctsStaffSeeder (safe to run again)
-#   ./uat.sh seed NAME preview   Show what it would do and save nothing (IctsWorkforceSeeder only)
+#   ./uat.sh seed NAME preview   Show what it would do and save nothing (IctsWorkforceSeeder and CorporateServicesSeeder)
 #   ./uat.sh reminders     Remind people still clocked in to clock out; clear old web clock-in photos;
 #                          remind about late approvals; read the Application access groups and the directory when due (cron, every 5 minutes)
 #   ./uat.sh reminders-schedule   Run reminders every 5 minutes (cron)
@@ -388,7 +388,7 @@ seed() {
   local preview=0
   if [[ -n ${2:-} ]]; then
     # The other lists have no preview: they would save.
-    [[ $2 == preview && $1 == IctsWorkforceSeeder ]] || die 'Only "./uat.sh seed IctsWorkforceSeeder preview" can be previewed.'
+    [[ $2 == preview && $1 =~ ^(IctsWorkforce|CorporateServices)Seeder$ ]] || die 'Only IctsWorkforceSeeder and CorporateServicesSeeder can be previewed.'
     preview=1
   fi
   load_settings

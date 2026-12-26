@@ -579,6 +579,22 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 - A first Microsoft sign-in creates an Officer account. Create the advisor's account first, or change its role afterwards.
 - First people: David Air and Lewis Harold Herbertson, agreed 26 December 2026. Both still need an employee record and a login. Neither is in `GrpSIGWorkforce` yet.
 
+### Corporate Services officer
+
+Built 27 December 2026 for UAT 1.1.27. MoFT Corporate Services Support Division is the ministry's human resources and administration. The role reads reports, performance, leave records, staff, organisation and schedules, and has its own attendance and leave. It changes nothing. It leaves out absence and lateness reasons, because they hold medical documents, and the payroll check.
+
+The account's unit decides whose records it sees. `CorporateServicesSeeder` gives Frank Wate the Ministry of Finance and Treasury, with a staff record in the division and a placeholder employee number. HR officers who decide leave or change records keep the HR officer role.
+
+### View as another role
+
+Built 27 December 2026 for UAT 1.1.27. The Administrator chooses **View as…** in the menu under their name, then a role and a ministry, division or unit. Workforce then shows the menu, pages and people that role would have there. Any role with the scope Organisation can be chosen.
+
+- The server applies the role and unit to every request, so the view follows the real permission, module and unit rules.
+- Nothing can be changed during a view. The server refuses every change with `VIEW_ONLY`.
+- The Administrator's account is never altered. The choice is kept in their session and ends with **Exit view** or signing out.
+- My attendance, My leave and notifications are left out, because they would be the Administrator's own.
+- Starting and ending a view is in the audit trail under the Administrator's name.
+
 ### Menus and My Identity
 
 **Built locally 26 December 2026.** **Leave approvals & balances** shows only to people who approve or manage leave: approval roles, supervisors, members of an approval office or team, stand-ins, and anyone given an open step. **My attendance** has a third tab, **My Identity**, with the phone credential and the QR that were under **My days**. The staff guides in `docs/officer-guide` still say My days and need updating with the UAT release.

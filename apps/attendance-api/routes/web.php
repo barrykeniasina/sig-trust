@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PayrollCheckController;
 use App\Http\Controllers\Api\WalletAppController;
+use App\Http\Controllers\Api\ViewAsController;
 use App\Http\Controllers\Api\WorkflowController;
 use Illuminate\Support\Facades\Route;
 
@@ -56,6 +57,9 @@ Route::prefix('attendance/api')->group(function () {
         // perm:module,action (see App\Support\Modules and the Roles and permissions screen).
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
+            Route::get('/view-as', [ViewAsController::class, 'index']);
+            Route::post('/view-as', [ViewAsController::class, 'store']);
+            Route::delete('/view-as', [ViewAsController::class, 'destroy']);
             Route::get('/directory-changes/supervisors', [SupervisorConfirmationController::class, 'index']);
             Route::post('/directory-changes/supervisors', [SupervisorConfirmationController::class, 'store']);
             Route::get('/org/employee-directory', [ReportingController::class, 'directory']);

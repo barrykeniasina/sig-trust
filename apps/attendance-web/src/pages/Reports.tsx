@@ -4,6 +4,8 @@ import { api, ApiError, csvUrl, dailyPdfUrl, describeError } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
 import Notice from '../components/Notice';
+import UnitOptions from '../components/UnitOptions';
+import { chain } from '../units';
 import { hours, localToday, type DaySummary, type ReconciliationEntry, type ReportActivity, type Reference } from '../types';
 
 interface Report {
@@ -96,6 +98,13 @@ export default function Reports() {
     } finally { setReviewing(false); }
   }
 
+  // Officers of the chosen department and everything below it.
+  const units = new Map(ref?.departments.map((d) => [d.id, d]));
+  const officersIn = (department: string) => (ref?.employees ?? []).filter((e) => !department || chain(e.department_id, units).has(Number(department)));
+  const officers = officersIn(filters.department_id);
+  const setDepartment = (department: string) => setFilters({ ...filters, department_id: department,
+    // An officer from elsewhere would leave an empty report.
+    employee_id: officersIn(department).some((e) => e.employee_id === filters.employee_id) ? filters.employee_id : '' });
   const set = (key: keyof typeof filters) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
   const canEnterManual = may('attendance_review', 'create');
 
@@ -113,13 +122,9 @@ export default function Reports() {
         {user.scope !== 'team' && (
           <label>
             Department
-            <select value={filters.department_id} onChange={set('department_id')}>
+            <select value={filters.department_id} onChange={(e) => setDepartment(e.target.value)}>
               <option value="">All</option>
-              {ref?.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              <UnitOptions units={ref?.departments ?? []} />
             </select>
           </label>
         )}
@@ -137,8 +142,8 @@ export default function Reports() {
         <label>
           Officer
           <select value={filters.employee_id} onChange={set('employee_id')}>
-            <option value="">All</option>
-            {ref?.employees.map((e) => (
+            <option value="">{ref && !officers.length ? 'No officers here' : 'All'}</option>
+            {officers.map((e) => (
               <option key={e.employee_id} value={e.employee_id}>
                 {e.display_name}
               </option>

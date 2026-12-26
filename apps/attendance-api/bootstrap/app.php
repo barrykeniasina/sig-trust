@@ -23,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'in_scope' => \App\Http\Middleware\EmployeeInScope::class,
         ]);
         $middleware->append(CorrelationId::class);
+        // After the session is open, before any permission check.
+        $middleware->web(append: [\App\Http\Middleware\ViewAs::class]);
         // JSON API: never redirect unauthenticated requests.
         $middleware->redirectGuestsTo(fn () => null);
         // The gateway terminates TLS and speaks FastCGI directly (HTTPS=on).

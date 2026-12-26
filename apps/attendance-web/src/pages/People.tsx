@@ -5,6 +5,9 @@ import { useAuth } from '../auth';
 import CredentialOffer, { type Offer } from '../components/CredentialOffer';
 import Notice from '../components/Notice';
 import CameraCapture from '../components/CameraCapture';
+import type { Reference } from '../types';
+import UnitFilters, { ANYWHERE } from '../components/UnitFilters';
+import { chain, type Unit } from '../units';
 import PrintedCard, { type PrintableCard } from '../components/PrintedCard';
 
 const PHOTO_BASE = '/attendance/api/v1';
@@ -13,6 +16,7 @@ interface Person {
   employee_id: string;
   display_name: string;
   department: string | null;
+  department_id: number | null;
   employment_status: string;
   /** Disabled by HR here: syncs keep it disabled until HR enables it. */
   hold: { by: string | null; at: string; reason: string | null } | null;
@@ -61,6 +65,12 @@ export default function People() {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [entra, setEntra] = useState<EntraStatus | null>(null);
   const [filter, setFilter] = useState('');
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [place, setPlace] = useState(ANYWHERE);
+  // View only without these (the Corporate Services officer): the server refuses the rest too.
+  const canCreate = may('people', 'create');
+  const canUpdate = may('people', 'update');
+  const seesRequests = may('registrations');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -73,19 +83,21 @@ export default function People() {
 
   const load = useCallback(async () => {
     try {
-      const [p, r, e] = await Promise.all([
+      const [p, r, e, ref] = await Promise.all([
         api<{ employees: Person[] }>('/people'),
-        api<{ registrations: Registration[] }>('/registrations'),
+        seesRequests ? api<{ registrations: Registration[] }>('/registrations') : { registrations: [] },
         api<EntraStatus>('/entra/status'),
+        api<Reference>('/reference'),
       ]);
       setPeople(p.employees);
       setRegistrations(r.registrations);
       setEntra(e);
+      setUnits(ref.departments);
       setVersion((v) => v + 1);
     } catch (e) {
       setError(describeError(e));
     }
-  }, []);
+  }, [seesRequests]);
 
   useEffect(() => {
     load();
@@ -210,7 +222,11 @@ export default function People() {
   const pending = registrations.filter((r) => r.status === 'pending');
   const decided = registrations.filter((r) => r.status !== 'pending').slice(0, 10);
   const q = filter.trim().toLowerCase();
-  const shown = q ? people.filter((p) => `${p.employee_id} ${p.display_name} ${p.department ?? ''} ${p.email ?? ''}`.toLowerCase().includes(q)) : people;
+  const byId = new Map(units.map((u) => [u.id, u]));
+  // The lowest one chosen counts, with everything below it.
+  const within = Number(place.unit || place.division || place.ministry);
+  const shown = people.filter((p) => (!q || `${p.employee_id} ${p.display_name} ${p.department ?? ''} ${p.email ?? ''}`.toLowerCase().includes(q))
+    && (!within || chain(p.department_id, byId).has(within)));
 
   return (
     <>
@@ -236,7 +252,7 @@ export default function People() {
         />
       )}
 
-      <section className="card">
+      {seesRequests && <section className="card">
         <h2>Account requests {pending.length > 0 && <span className="badge">{pending.length} waiting</span>}</h2>
         <p className="hint">
           Officers without a government Microsoft account can request an account. Check each request against HR records before
@@ -245,7 +261,7 @@ export default function People() {
         {pending.length === 0 ? (
           <p className="muted">No requests waiting.</p>
         ) : (
-          <table>
+          <div className="table-wrap"><table>
             <thead>
               <tr>
                 <th scope="col">Requested</th>
@@ -307,7 +323,7 @@ export default function People() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         {decided.length > 0 && (
           <details>
@@ -322,7 +338,7 @@ export default function People() {
             </ul>
           </details>
         )}
-      </section>
+      </section>}
 
       {entra && (
         <section className="card">
@@ -361,16 +377,23 @@ export default function People() {
         </section>
       )}
 
-      <AddEmployee onSaved={(text) => { setMessage(text); load(); }} />
+      {canCreate && <AddEmployee onSaved={(text) => { setMessage(text); load(); }} />}
 
       <section className="card">
         <h2>Employees</h2>
         <p className="hint">
-          From the HR registry file, Entra ID and approved self-registrations. Issue a credential while the officer is present: they
-          scan the QR code with SIG Identity and enter the one-time code.
+          From the HR registry file, Entra ID and approved self-registrations.
+          {canCreate && ' Issue a credential while the officer is present: they scan the QR code with SIG Identity and enter the one-time code.'}
         </p>
-        <input className="filter" placeholder="Filter by name, number, department or email" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <table>
+        <div className="toolbar unit-filters">
+          <UnitFilters units={units} place={place} onChange={setPlace} />
+          <label>Search
+            <input placeholder="Name, number, department or email" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </label>
+          {(q || within > 0) && <button className="secondary" onClick={() => { setFilter(''); setPlace(ANYWHERE); }}>Clear</button>}
+        </div>
+        <p className="muted" role="status">{shown.length === people.length ? `${people.length} employees` : `${shown.length} of ${people.length} employees`}</p>
+        <div className="table-wrap"><table>
           <thead>
             <tr>
               <th scope="col">Employee</th>
@@ -380,7 +403,7 @@ export default function People() {
               <th scope="col">Status</th>
               <th scope="col">Photo</th>
               <th scope="col">QR card</th>
-              <th scope="col">Wallet credential</th>
+              {canCreate && <th scope="col">Wallet credential</th>}
             </tr>
           </thead>
           <tbody>
@@ -467,9 +490,9 @@ export default function People() {
                         </span>
                       ) : null}
                       <br />
-                      <button className="secondary small" disabled={!!busy || p.employment_status !== 'active'} onClick={() => { setPhotoFor(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                      {canUpdate && <button className="secondary small" disabled={!!busy || p.employment_status !== 'active'} onClick={() => { setPhotoFor(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
                         {p.photo.pending || p.photo.self_provided ? 'Review' : p.photo.approved ? 'Retake' : 'Take photo'}
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 </td>
@@ -482,25 +505,27 @@ export default function People() {
                         until {p.card.expires_on}
                       </small>
                       <div className="actions">
-                        <button className="secondary small" disabled={!!busy || own(p)} onClick={() => reprint(p)}>
+                        {canUpdate && <button className="secondary small" disabled={!!busy || own(p)} onClick={() => reprint(p)}>
                           Print
-                        </button>
-                        <button
+                        </button>}
+                        {canUpdate && <button
                           className="secondary small"
                           disabled={!!busy || own(p)}
                           title="Show only the QR code, to photograph with a phone or print"
                           onClick={() => reprint(p, 'qr')}
                         >
                           QR only
-                        </button>
-                        <button className="secondary small" disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved} onClick={() => printNew(p)}>
+                        </button>}
+                        {canCreate && <button className="secondary small" disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved} onClick={() => printNew(p)}>
                           New
-                        </button>
-                        <button className="danger small" disabled={!!busy} onClick={() => cancelCard(p)}>
+                        </button>}
+                        {may('people', 'delete') && <button className="danger small" disabled={!!busy} onClick={() => cancelCard(p)}>
                           Cancel
-                        </button>
+                        </button>}
                       </div>
                     </>
+                  ) : !canCreate ? (
+                    '—'
                   ) : (
                     <button
                       className="secondary small"
@@ -511,7 +536,7 @@ export default function People() {
                       {busy === `card:${p.employee_id}` ? 'Creating…' : 'Print card'}
                     </button>
                   )}
-                  {!p.card && (
+                  {!p.card && canCreate && (
                     <button
                       className="secondary small"
                       disabled={!!busy || own(p) || p.employment_status !== 'active' || !p.photo.approved}
@@ -522,7 +547,7 @@ export default function People() {
                     </button>
                   )}
                 </td>
-                <td>
+                {canCreate && <td>
                   <button
                     className="secondary small"
                     disabled={!!busy || p.employment_status !== 'active'}
@@ -530,11 +555,11 @@ export default function People() {
                   >
                     {busy === `issue:${p.employee_id}` ? 'Creating…' : 'Issue credential'}
                   </button>
-                </td>
+                </td>}
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </>
   );

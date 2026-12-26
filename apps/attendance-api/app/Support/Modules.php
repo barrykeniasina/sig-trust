@@ -151,6 +151,9 @@ final class Modules
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
+        'corporate_services' => ['Corporate Services officer', 'organisation', 'Sees attendance reports, staff, teams, schedules and leave records of their ministry or division. Changes nothing.', [
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'leave_admin' => 'R', 'people' => 'R', 'organisation' => 'R', 'schedules' => 'R',
+        ]],
         'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Decides absence and lateness reasons; does not decide leave or corrections.', [
             'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
             'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',

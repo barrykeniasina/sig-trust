@@ -22,6 +22,8 @@ export interface User {
   directory_access?: boolean;
   employee_id: string | null;
   department: string | null;
+  /** The Administrator is viewing as this role: the unit it is for. Nothing can be changed. */
+  viewing?: string | null;
   auth_source?: 'local' | 'entra';
   department_id?: number | null;
   /** Supervisors this user stands in for today (their duties are in permissions). */

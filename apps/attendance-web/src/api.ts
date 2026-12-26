@@ -94,6 +94,7 @@ const MESSAGES: Record<string, string> = {
   ABSENCE_OVERLAP: 'A reason is already given (or waiting for a decision) for some of these days. Withdraw it first, or choose other dates.',
   TOO_MANY_ATTEMPTS: 'Too many attempts. Wait a few minutes and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
+  VIEW_ONLY: 'You are viewing as another role, so nothing can be changed. Exit the view first.',
   FORBIDDEN: 'You do not have permission for this action.',
   CSRF_TOKEN_INVALID: 'The page expired. Reload and try again.',
   ACCESS_EXPIRED: 'Your sign-in to the site has expired. Reload the page and sign in again.',

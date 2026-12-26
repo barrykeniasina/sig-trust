@@ -45,6 +45,10 @@ function call(string $controller, string $action, ?User $user, string $method = 
 DB::beginTransaction();
 try {
     config(['reporting.enabled' => true, 'reporting.demo' => false]);
+    // Without a tenant (a server not connected to Microsoft) the pages answer 503. Nothing is sent to this one.
+    if (! config('reporting.tenant_id') && ! config('attendance.entra.tenant_id')) {
+        config(['reporting.tenant_id' => '00000000-0000-4000-8000-000000000001']);
+    }
     $root = DB::table('departments')->insertGetId(['name' => 'Selftest ministry', 'kind' => 'ministry', 'active' => 1]);
     $child = DB::table('departments')->insertGetId(['name' => 'Selftest division', 'kind' => 'division', 'parent_id' => $root, 'active' => 1]);
     $role = DB::table('roles')->insertGetId(['code' => 'selftest_dir', 'name' => 'Selftest directory', 'scope' => 'organisation', 'built_in' => 0]);

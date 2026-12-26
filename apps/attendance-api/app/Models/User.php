@@ -16,12 +16,35 @@ class User extends Authenticatable
     /** @var list<string>|null people this user sees only as a stand-in */
     private ?array $actingIdsCache = null;
 
+    /** The Administrator is looking at Workforce as another role (ViewAs middleware). */
+    private bool $viewing = false;
+
     protected $fillable = ['username', 'display_name', 'password', 'role', 'employee_id', 'department_id', 'active',
         'auth_source', 'email', 'entra_object_id'];
 
     protected $hidden = ['password'];
 
     protected $dateFormat = 'Y-m-d H:i:s.v';
+
+    protected static function booted(): void
+    {
+        // The role and unit of a view are for reading only. They must never reach the database.
+        static::saving(function (User $user) {
+            if ($user->viewing) {
+                throw new \LogicException('A "view as" account cannot be saved.');
+            }
+        });
+    }
+
+    /** A copy with this role and unit, for one request. Personal records are left out: they are the Administrator's own. */
+    public function viewingAs(string $role, int $unitId): self
+    {
+        $copy = (new self)->setRawAttributes(['role' => $role, 'department_id' => $unitId, 'employee_id' => null] + $this->getAttributes(), true);
+        $copy->exists = true;
+        $copy->viewing = true;
+
+        return $copy;
+    }
 
     protected function casts(): array
     {
@@ -51,6 +74,10 @@ class User extends Authenticatable
             }
         }
 
+        if ($this->viewing) {
+            unset($grants['self_service'], $grants['my_leave']);
+        }
+
         return $this->grantsCache = $grants;
     }
 
@@ -71,7 +98,7 @@ class User extends Authenticatable
         if ($this->actingCache !== null) {
             return $this->actingCache;
         }
-        if (! $this->id || ! $this->active) {
+        if (! $this->id || ! $this->active || $this->viewing) {
             return $this->actingCache = collect();
         }
 
@@ -269,6 +296,7 @@ class User extends Authenticatable
             'employee_id' => $this->employee_id,
             'department' => $this->department?->name,
             'department_id' => $this->department_id,
+            'viewing' => $this->viewing ? app(\App\Services\Organisation\OrgStructure::class)->path($this->department_id) : null,
             'auth_source' => $this->auth_source ?? 'local',
             // Supervisors this user stands in for today (their duties are in permissions).
             'acting_for' => $this->actingFor()->map(fn (User $u) => ['display_name' => $u->display_name, 'username' => $u->username])->values(),

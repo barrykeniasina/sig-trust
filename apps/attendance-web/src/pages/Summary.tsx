@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, describeError, summaryCsvUrl, summaryPdfUrl } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
+import UnitOptions from '../components/UnitOptions';
 import PersonPerformance from '../components/PersonPerformance';
 import { BandChip, BandTile, Change, METHOD_COLOURS, pct, unaccounted, type Measures } from '../components/performance';
 import { hours, localToday, type Reference } from '../types';
@@ -112,11 +113,7 @@ export default function SummaryReport() {
             Unit
             <select value={unit} onChange={(e) => { setUnit(e.target.value); setOfficer(''); }}>
               <option value="">All in my scope</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              <UnitOptions units={departments} />
             </select>
           </label>
         )}

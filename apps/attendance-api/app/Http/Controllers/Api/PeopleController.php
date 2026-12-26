@@ -37,6 +37,7 @@ class PeopleController extends Controller
             'employee_id' => $e->employee_id,
             'display_name' => $e->display_name,
             'department' => $e->department?->name,
+            'department_id' => $e->department_id,
             'employment_status' => $e->employment_status,
             // Disabled by HR (People page): who, when and why.
             'hold' => $e->status_hold ? ['by' => $e->status_hold_by, 'at' => \Illuminate\Support\Carbon::parse($e->status_hold_at)

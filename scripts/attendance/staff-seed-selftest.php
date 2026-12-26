@@ -64,6 +64,8 @@ try {
     $numbered = fn () => Employee::where('employee_id', 'like', 'ICTS-%')->whereIn(DB::raw('LOWER(email)'), $emails)->count();
     $had = $numbered();
     $icts->update(['active' => false]);
+    $audits = fn () => DB::table('audit_events')->where('action', 'employee.created')->where('actor', 'system:seed')->count();
+    $auditsBefore = $audits();
     $r = (new SigIctsStaffSeeder)->run();
     check('unit missing or inactive: nothing added', $r['unit_missing'] && $numbered() === $had);
     $icts->update(['active' => true]);
@@ -81,7 +83,7 @@ try {
     check('HR-entered (email matching and HR edits apply), active', $seeded->every(fn ($e) => $e->source === 'manual' && $e->employment_status === 'active'));
     check('existing record left where it was, not duplicated', Employee::whereRaw('LOWER(email) = ?', ['fkabolo@sig.gov.sb'])->count() === 1
         && collect($r['already'])->contains(fn ($l) => str_starts_with($l, 'Faynold Kabolo: already')));
-    check('audited', DB::table('audit_events')->where('action', 'employee.created')->where('actor', 'system:seed')->count() === count($r['added']));
+    check('audited', $audits() - $auditsBefore === count($r['added']));
     $again = (new SigIctsStaffSeeder)->run();
     check('run again: nothing added', $again['added'] === [] && count($again['already']) === $count);
 
