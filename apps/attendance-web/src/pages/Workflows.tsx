@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
@@ -17,7 +17,9 @@ type Workflow = {
 type Member = { id: number; employee_id: string; name: string; starts_on: string; ends_on: string | null; reference: string; ended: boolean };
 type Party = { id: number; unit_id: number; path: string; kind: 'office' | 'team'; name: string; active: boolean; has_login: boolean; members: Member[] };
 type Type = { key: string; name: string; who: Who[]; live: boolean };
+type ReviewTask = { id: number; title: string; step: string; blocked: boolean };
 type Data = {
+  review: ReviewTask[];
   types: Type[]; second_person: boolean; workflows: Workflow[]; parties: Party[];
   units: { id: number; path: string }[]; leave_types: { id: number; name: string }[];
 };
@@ -67,6 +69,7 @@ export default function Workflows() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
       {data && !data.units.length && <Notice kind="info">The Workflow module is off everywhere. {user.role === 'super_admin' && <>Turn it on for a unit under <Link to="/modules">Modules</Link>.</>}</Notice>}
+      {canPublish && data?.review?.map(task => <ReviewStep key={task.id} task={task} run={run} busy={busy} />)}
       {data?.types.map(type => <TypeCard key={type.key} type={type} data={data} busy={busy} run={run} canDraft={canDraft} canPublish={canPublish} />)}
       {data && <Parties data={data} busy={busy} run={run} canEdit={canDraft} />}
       {data && user.scope === 'all' && canPublish && <section className="card">
@@ -81,6 +84,25 @@ export default function Workflows() {
   );
 }
 
+function ReviewStep({ task, run, busy }: { task: ReviewTask; run: Run; busy: boolean }) {
+  const [person, setPerson] = useState<Person | null>(null);
+  const [reason, setReason] = useState('');
+  return <section className="card">
+    <h2>{task.title}</h2>
+    <p>{task.step} · {task.blocked ? 'No eligible reviewer' : 'Overdue'}</p>
+    <form className="module-form" onSubmit={e => {
+      e.preventDefault();
+      if (person) void run(() => api(`/workflows/tasks/${task.id}/reassign`, {
+        method: 'POST', body: { employee_id: person.employee_id, reason: reason.trim() },
+      }), 'Step reassigned. The new reviewer can now decide.');
+    }}>
+      <PersonPicker label="Authorised replacement" value={person} onChange={setPerson} />
+      <label>Reason for reassignment<input required minLength={3} maxLength={200} value={reason} onChange={e => setReason(e.target.value)} /></label>
+      <button disabled={busy || !person || reason.trim().length < 3}>Reassign step</button>
+    </form>
+  </section>;
+}
+
 function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
   type: Type; data: Data; busy: boolean; run: Run; canDraft: boolean; canPublish: boolean;
 }) {
@@ -92,6 +114,7 @@ function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
   return (
     <section className="card">
       <h2>{type.name}</h2>
+      {type.live && type.key === 'leave' && <Notice kind="info">Published routes apply to new Annual Leave requests only. Other leave types keep their existing approvals.</Notice>}
       {!type.live && <Notice kind="info">You can prepare and publish this workflow now. Requests do not use it yet: that part is still to be built.</Notice>}
       {!units.length && <p>No workflow yet.</p>}
       {units.map(id => {
@@ -251,7 +274,10 @@ type Result = { name: string; covered: boolean; steps: { name: string; action: S
 function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data: Data }) {
   const [person, setPerson] = useState<Person | null>(null);
   const [manager, setManager] = useState<Person | null>(null);
-  const [leave, setLeave] = useState('');
+  const [leave, setLeave] = useState(() => {
+    const first = workflow.steps[0]?.leave_type_id;
+    return first && workflow.steps.every(step => step.leave_type_id === first) ? String(first) : '';
+  });
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState('');
   async function go(event: FormEvent) {
@@ -274,6 +300,7 @@ function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data:
     <Notice kind="error">{error}</Notice>
     {result && <>
       {!result.covered && <p className="wf-warn">{result.name} is not in a unit this workflow covers.</p>}
+      {!result.steps.length && <p className="wf-warn">No steps apply to this selection. Choose a leave type covered by this workflow.</p>}
       <ol className="wf-steps">{result.steps.map((s, i) => <li key={i}>
         <strong>{s.name}</strong> · {ACTION[s.action]} · {s.skipped ? <span className="muted">Skipped. {s.reason}</span>
           : s.needs_review ? <span className="wf-warn">Nobody. It would wait in the review queue.</span>
@@ -283,15 +310,68 @@ function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data:
   </details>;
 }
 
+type Usage = { workflow: Workflow; label: string; step: string; position: number };
+
+function workflowName(data: Data, workflow: Workflow) {
+  const type = data.types.find(t => t.key === workflow.type);
+  return type?.live && workflow.type === 'leave' ? 'Annual Leave' : type?.name ?? workflow.type;
+}
+
+function partyUsage(data: Data) {
+  const uses = new Map<number, Usage[]>();
+  const order = ['published', 'draft', 'retired'];
+  const workflows = [...data.workflows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  for (const workflow of workflows) {
+    const label = workflowName(data, workflow);
+    workflow.steps.forEach((step, index) => {
+      if (!step.party_id || (step.who !== 'office' && step.who !== 'team')) return;
+      const list = uses.get(step.party_id) ?? [];
+      list.push({ workflow, label, step: step.name, position: index + 1 });
+      uses.set(step.party_id, list);
+    });
+  }
+  return { uses, workflows };
+}
+
 function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run: Run; canEdit: boolean }) {
   const [form, setForm] = useState({ kind: 'office', unit: '', name: '' });
+  const [filter, setFilter] = useState('');
+  const { uses, workflows } = partyUsage(data);
+  const selected = workflows.find(w => String(w.id) === filter);
+  const value = selected || filter === 'unused' || filter === 'closed' ? filter : '';
+  const rows = data.parties.filter(party => value === 'closed' ? !party.active : party.active).map(party => {
+    const all = uses.get(party.id) ?? [];
+    const current = all.filter(u => u.workflow.status !== 'retired');
+    const visible = selected ? all.filter(u => u.workflow.id === selected.id) : current;
+    const rank = current.some(u => u.workflow.status === 'published') ? 0 : current.length ? 1 : 2;
+    return { party, visible, earlier: all.filter(u => u.workflow.status === 'retired'), rank };
+  }).filter(row => selected ? row.visible.length > 0 : value !== 'unused' || row.visible.length === 0)
+    .sort((a, b) => a.rank - b.rank || (a.visible[0]?.position ?? 0) - (b.visible[0]?.position ?? 0));
+
   return (
-    <section className="card">
-      <h2>Offices and teams</h2>
-      <p className="muted">An office has one holder at a time, such as ICTS Director. A team has several members, and any one of them can act. Recording someone here lets them
-        act on workflow steps. It gives no other access.</p>
-      {!data.parties.length && <p>None recorded.</p>}
-      {data.parties.map(p => <PartyRow key={p.id} party={p} busy={busy} run={run} canEdit={canEdit} />)}
+    <section className="card wf-parties">
+      <div className="wf-party-heading">
+        <div>
+          <h2>Offices and teams</h2>
+          <p className="muted">Expand a row to see appointments and manage members.</p>
+        </div>
+        <label>Filter by workflow
+          <select value={value} onChange={e => setFilter(e.target.value)}>
+            <option value="">All active offices and teams</option>
+            {workflows.map(w => <option key={w.id} value={w.id}>
+              {workflowName(data, w)} · {STATUS[w.status]} v{w.version} · {w.path}
+            </option>)}
+            <option value="unused">No published or draft assignment</option>
+            <option value="closed">Closed</option>
+          </select>
+        </label>
+      </div>
+      <div className="wf-party-grid wf-party-columns" aria-hidden="true">
+        <span>Office or team</span><span>Workflow and step</span><span>Current members</span>
+      </div>
+      {!rows.length && <p className="empty">{data.parties.length ? 'No offices or teams match this filter.' : 'None recorded.'}</p>}
+      {rows.map(({ party, visible, earlier }) => <PartyRow key={party.id} party={party} uses={visible}
+        earlier={selected?.status === 'retired' ? [] : earlier} busy={busy} run={run} canEdit={canEdit} />)}
       {canEdit && data.units.length > 0 && <form className="module-form" onSubmit={e => {
         e.preventDefault();
         void run(() => api('/approval-parties', { method: 'POST', body: { unit_id: Number(form.unit), kind: form.kind, name: form.name.trim() } }), `${form.name.trim()} added.`)
@@ -307,7 +387,17 @@ function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run:
   );
 }
 
-function PartyRow({ party, busy, run, canEdit }: { party: Party; busy: boolean; run: Run; canEdit: boolean }) {
+function Assignment({ usage, party }: { usage: Usage; party: Party }) {
+  const { workflow, label, step, position } = usage;
+  return <span className="wf-assignment">
+    <span><strong>{label}</strong> <span className={`wf-version wf-version-${workflow.status}`}>{STATUS[workflow.status]} · v{workflow.version}</span></span>
+    <span>Step {position} · {step}</span>
+    {workflow.unit_id !== party.unit_id && <small className="muted">{workflow.path}</small>}
+    {!workflow.module_on && <small className="wf-warn">Workflow module off</small>}
+  </span>;
+}
+
+function PartyRow({ party, uses, earlier, busy, run, canEdit }: { party: Party; uses: Usage[]; earlier: Usage[]; busy: boolean; run: Run; canEdit: boolean }) {
   const [person, setPerson] = useState<Person | null>(null);
   const [from, setFrom] = useState(localToday());
   const [to, setTo] = useState('');
@@ -317,36 +407,58 @@ function PartyRow({ party, busy, run, canEdit }: { party: Party; busy: boolean; 
   const past = party.members.filter(m => m.ended);
   const url = `/approval-parties/${party.id}`;
   const dates = (m: Member) => `from ${m.starts_on}${m.ends_on ? ' to ' + m.ends_on : ''} · ${m.reference}`;
-  return <div className="wf-unit">
-    <h3>{party.name} <span className="muted">{party.kind === 'office' ? 'Office' : 'Team'} · {party.path}{!party.active && ' · Closed'}</span></h3>
-    {party.active && !party.has_login && <p className="wf-warn">Nobody here can act today: record {party.kind === 'office' ? 'the holder' : 'a member'} with an active login.</p>}
-    <ul>{current.map(m => <li key={m.id}><strong>{m.name}</strong> <span className="muted">{dates(m)}</span>{' '}
-      {canEdit && ending?.id !== m.id && <button className="link" disabled={busy} onClick={() => setEnding({ id: m.id, day: localToday(), reference: '' })}>End</button>}
-      {ending?.id === m.id && <form className="module-form" onSubmit={e => {
-        e.preventDefault();
-        void run(() => api(`/approval-party-members/${m.id}/end`, { method: 'POST', body: { last_day: ending.day, reference: ending.reference.trim() } }), `End date recorded for ${m.name}.`).then(ok => ok && setEnding(null));
-      }}>
-        <label>Last day<input type="date" required value={ending.day} onChange={e => setEnding({ ...ending, day: e.target.value })} /></label>
-        <label>Approval reference<input {...REFERENCE} value={ending.reference} onChange={e => setEnding({ ...ending, reference: e.target.value })} /></label>
-        <button disabled={busy}>Save</button><button type="button" onClick={() => setEnding(null)}>Cancel</button>
-      </form>}
-    </li>)}</ul>
-    {past.length > 0 && <details><summary>Past ({past.length})</summary><ul>{past.map(m => <li key={m.id}>{m.name} <span className="muted">{dates(m)}</span></li>)}</ul></details>}
-    {canEdit && party.active && <details><summary>{party.kind === 'office' ? 'Record a holder' : 'Add a member'}</summary>
-      <form className="module-form" onSubmit={e => {
-        e.preventDefault();
-        if (!person) return;
-        void run(() => api(url + '/members', { method: 'POST', body: { employee_id: person.employee_id, starts_on: from, ends_on: to || null, reference: reference.trim() } }), `${person.display_name} added to ${party.name}.`)
-          .then(ok => { if (ok) { setPerson(null); setReference(''); setTo(''); } });
-      }}>
-        <PersonPicker label="Person" value={person} onChange={setPerson} />
-        <label>First day<input type="date" required min={localToday()} value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label>Last day (optional)<input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} /></label>
-        <label>Approval reference<input {...REFERENCE} value={reference} onChange={e => setReference(e.target.value)} /></label>
-        <button disabled={busy || !person}>Save</button>
-      </form>
-    </details>}
-    {canEdit && <button className="link" disabled={busy} onClick={() => (!party.active || window.confirm(`Close ${party.name}? It can be opened again.`))
-      && void run(() => api(url, { method: 'PUT', body: { name: party.name, active: !party.active } }), party.active ? `${party.name} closed.` : `${party.name} opened.`)}>{party.active ? 'Close' : 'Open again'}</button>}
-  </div>;
+  const today = current.filter(m => m.starts_on <= localToday());
+  return <details className="wf-party">
+    <summary className="wf-party-grid">
+      <span>
+        <strong>{party.name}</strong> <small className="muted">{party.kind === 'office' ? 'Office' : 'Team'}{!party.active && ' · Closed'}</small>
+        <small className="muted wf-party-path">{party.path}</small>
+      </span>
+      <span className="wf-assignments">
+        {uses.map(u => <Assignment key={u.workflow.id + '-' + u.position} usage={u} party={party} />)}
+        {!uses.length && <span className="muted">{earlier.length ? 'Earlier versions only' : 'No visible workflow assignment'}</span>}
+      </span>
+      <span>
+        {party.active ? today.slice(0, 2).map(m => <span className="wf-member" key={m.id}>{m.name}</span>) : 'Closed'}
+        {party.active && today.length > 2 && <small>+ {today.length - 2} more</small>}
+        {party.active && !party.has_login && <span className="wf-member wf-warn">No active reviewer</span>}
+      </span>
+      <ChevronRight size={17} aria-hidden="true" />
+    </summary>
+    <div className="wf-party-body">
+      {earlier.length > 0 && <details><summary>Earlier workflow steps ({earlier.length})</summary>
+        {earlier.map(u => <Assignment key={u.workflow.id + '-' + u.position} usage={u} party={party} />)}
+      </details>}
+      <strong>{party.kind === 'office' ? 'Office holders' : 'Team members'}</strong>
+      {party.active && !party.has_login && <p className="wf-warn">Record {party.kind === 'office' ? 'a holder' : 'a member'} with an active login to handle assigned steps.</p>}
+      <ul>{current.map(m => <li key={m.id}><strong>{m.name}</strong> <span className="muted">{dates(m)}</span>{' '}
+        {canEdit && ending?.id !== m.id && <button className="link" disabled={busy} onClick={() => setEnding({ id: m.id, day: localToday(), reference: '' })}>End</button>}
+        {ending?.id === m.id && <form className="module-form" onSubmit={e => {
+          e.preventDefault();
+          void run(() => api(`/approval-party-members/${m.id}/end`, { method: 'POST', body: { last_day: ending.day, reference: ending.reference.trim() } }), `End date recorded for ${m.name}.`).then(ok => ok && setEnding(null));
+        }}>
+          <label>Last day<input type="date" required value={ending.day} onChange={e => setEnding({ ...ending, day: e.target.value })} /></label>
+          <label>Approval reference<input {...REFERENCE} value={ending.reference} onChange={e => setEnding({ ...ending, reference: e.target.value })} /></label>
+          <button disabled={busy}>Save</button><button type="button" onClick={() => setEnding(null)}>Cancel</button>
+        </form>}
+      </li>)}</ul>
+      {past.length > 0 && <details><summary>Past ({past.length})</summary><ul>{past.map(m => <li key={m.id}>{m.name} <span className="muted">{dates(m)}</span></li>)}</ul></details>}
+      {canEdit && party.active && <details><summary>{party.kind === 'office' ? 'Record a holder' : 'Add a member'}</summary>
+        <form className="module-form" onSubmit={e => {
+          e.preventDefault();
+          if (!person) return;
+          void run(() => api(url + '/members', { method: 'POST', body: { employee_id: person.employee_id, starts_on: from, ends_on: to || null, reference: reference.trim() } }), `${person.display_name} added to ${party.name}.`)
+            .then(ok => { if (ok) { setPerson(null); setReference(''); setTo(''); } });
+        }}>
+          <PersonPicker label="Person" value={person} onChange={setPerson} />
+          <label>First day<input type="date" required min={localToday()} value={from} onChange={e => setFrom(e.target.value)} /></label>
+          <label>Last day (optional)<input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} /></label>
+          <label>Approval reference<input {...REFERENCE} value={reference} onChange={e => setReference(e.target.value)} /></label>
+          <button disabled={busy || !person}>Save</button>
+        </form>
+      </details>}
+      {canEdit && <button className="link" disabled={busy} onClick={() => (!party.active || window.confirm(`Close ${party.name}? It can be opened again.`))
+        && void run(() => api(url, { method: 'PUT', body: { name: party.name, active: !party.active } }), party.active ? `${party.name} closed.` : `${party.name} opened.`)}>{party.active ? 'Close' : 'Open again'}</button>}
+    </div>
+  </details>;
 }

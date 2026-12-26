@@ -31,6 +31,8 @@ use Illuminate\Support\Facades\DB;
  */
 class LeaveService
 {
+    public function __construct(public readonly LeaveWorkflow $workflow) {}
+
     /** Furthest back a request may start (sick leave is often requested on return). */
     public const MAX_DAYS_BACK = 60;
 
@@ -158,7 +160,7 @@ class LeaveService
     {
         $status = $this->supervisorsFor($employee)->isEmpty() ? 'pending_hr' : 'pending_supervisor';
         $request = DB::transaction(function () use ($actor, $employee, $type, $from, $to, $reason, $status, $linked) {
-            Employee::whereKey($employee->employee_id)->lockForUpdate()->first();
+            $employee = Employee::whereKey($employee->employee_id)->lockForUpdate()->firstOrFail();
             $check = $this->check($employee, $type, $from, $to);
             if (isset($check['error'])) {
                 return $check;
@@ -167,8 +169,9 @@ class LeaveService
                 'employee_id' => $employee->employee_id, 'leave_type_id' => $type->id, 'start_date' => $from, 'end_date' => $to,
                 'days' => $check['days'], 'reason' => $reason, 'status' => $status, 'requested_by' => $actor->id,
             ]);
+            $this->workflow->start($request, $employee, $actor);
             Audit::record(Audit::actorFor($actor), 'leave.requested', 'leave-request:'.$request->id,
-                ['employee' => $employee->employee_id, 'type' => $type->code, 'days' => $check['days'], 'status' => $status]);
+                ['employee' => $employee->employee_id, 'type' => $type->code, 'days' => $check['days'], 'status' => $request->status]);
             if ($linked) {
                 $linked($request);
             }
@@ -186,6 +189,9 @@ class LeaveService
     /** Which decision this user may give now: 'supervisor', 'hr', or null. */
     public function decisionFor(User $user, LeaveRequest $request): ?string
     {
+        if ($this->workflow->route($request)) {
+            return null;
+        }
         if ((string) $user->employee_id === (string) $request->employee_id && $user->employee_id !== null) {
             return null;
         }
@@ -205,14 +211,47 @@ class LeaveService
         return null;
     }
 
-    public function decide(User $user, LeaveRequest $request, bool $approve, ?string $note): array
+    private function finish(LeaveRequest $request, User $user): array
     {
-        $result = DB::transaction(function () use ($user, $request, $approve, $note) {
+        $request->setRelation('employee', Employee::whereKey($request->employee_id)->lockForUpdate()->firstOrFail());
+        // Recheck: balance, overlaps and the schedule may have changed since the request.
+        $check = $this->check($request->employee, $request->type, $request->start_date->toDateString(), $request->end_date->toDateString(), $request->id);
+        if (isset($check['error'])) {
+            return $check;
+        }
+        $request->days = $check['days'];
+        $request->status = 'approved';
+        $request->save();
+        LeaveRecord::create([
+            'employee_id' => $request->employee_id, 'start_date' => $request->start_date->toDateString(),
+            'end_date' => $request->end_date->toDateString(), 'category' => $request->type->code,
+            'leave_type_id' => $request->leave_type_id, 'days' => $request->days, 'leave_request_id' => $request->id,
+            'approval_reference' => 'Leave request #'.$request->id, 'created_by' => $user->id,
+        ]);
+
+        return ['status' => 'approved'];
+    }
+
+    public function decide(User $user, LeaveRequest $request, string $decision, ?string $note, ?int $taskId): array
+    {
+        $result = DB::transaction(function () use ($user, $request, $decision, $note, $taskId) {
             $request = LeaveRequest::with(['employee', 'type'])->lockForUpdate()->findOrFail($request->id);
-            $step = $this->decisionFor($user, $request);
+
             if (! $request->isPending()) {
                 return ['error' => 'ALREADY_DECIDED', 'status' => 409];
             }
+            if ($route = $this->workflow->route($request)) {
+                $this->workflow->decide($request, $route, $user, $taskId, $decision, $note, fn () => $this->finish($request, $user));
+                Audit::record(Audit::actorFor($user), 'leave.workflow_decision', 'leave-request:'.$request->id,
+                    ['task' => $taskId, 'decision' => $decision, 'status' => $request->status]);
+
+                return ['status' => $request->status, 'workflow' => true, 'returned' => $decision === 'return'];
+            }
+            if ($taskId !== null || ! in_array($decision, ['approve', 'reject'], true)) {
+                return ['error' => 'INVALID', 'status' => 422];
+            }
+            $approve = $decision === 'approve';
+            $step = $this->decisionFor($user, $request);
             if (! $step) {
                 return ['error' => (string) $user->employee_id === (string) $request->employee_id ? 'SELF_ENTRY_NOT_ALLOWED'
                     : ($request->supervisor_decided_by === $user->id ? 'SAME_DECIDER' : 'FORBIDDEN'), 'status' => 403];
@@ -225,20 +264,10 @@ class LeaveService
             }
             $final = $approve && ($step === 'hr' || ! $request->type->hr_approval);
             if ($final) {
-                // Recheck: balance, overlaps and the schedule may have changed since the request.
-                $check = $this->check($request->employee, $request->type, $request->start_date->toDateString(), $request->end_date->toDateString(), $request->id);
-                if (isset($check['error'])) {
-                    return $check;
+                $result = $this->finish($request, $user);
+                if (isset($result['error'])) {
+                    return $result;
                 }
-                $request->days = $check['days'];
-                $request->status = 'approved';
-                $request->save();
-                LeaveRecord::create([
-                    'employee_id' => $request->employee_id, 'start_date' => $request->start_date->toDateString(),
-                    'end_date' => $request->end_date->toDateString(), 'category' => $request->type->code,
-                    'leave_type_id' => $request->leave_type_id, 'days' => $request->days, 'leave_request_id' => $request->id,
-                    'approval_reference' => 'Leave request #'.$request->id, 'created_by' => $user->id,
-                ]);
             } else {
                 $request->status = $approve ? 'pending_hr' : 'rejected';
                 $request->save();
@@ -256,11 +285,13 @@ class LeaveService
             $outcome = match ($fresh->status) {
                 'approved' => 'approved',
                 'rejected' => 'not approved',
-                default => 'approved by '.$user->display_name.', now waiting for HR',
+                default => ! empty($result['workflow'])
+                    ? ($result['returned'] ? 'returned for changes' : 'advanced to the next step')
+                    : 'approved by '.$user->display_name.', now waiting for HR',
             };
             app(Notifier::class)->safely(fn (Notifier $n) => $n->send(
                 $n->accountsOf((string) $fresh->employee_id, [$user->id])->pluck('id')->push((int) $fresh->requested_by)->reject(fn ($id) => $id === (int) $user->id),
-                'leave.'.$fresh->status, 'Leave request '.$outcome, $this->leaveText($fresh).($note ? ' — '.$note : ''), '/my-leave'));
+                'leave.'.$fresh->status, 'Leave request '.$outcome, $this->leaveText($fresh).($note ? ' — '.$note : ''), '/my-leave?request='.$fresh->id));
         }
 
         return $result;
@@ -270,7 +301,7 @@ class LeaveService
     private function notifyDeciders(LeaveRequest $request, User $actor): void
     {
         $step = ['pending_supervisor' => 'supervisor', 'pending_hr' => 'hr'][$request->status] ?? null;
-        if (! $step) {
+        if (! $step || $this->workflow->route($request)) {
             return;
         }
         app(Notifier::class)->safely(function (Notifier $n) use ($request, $actor, $step) {
@@ -278,7 +309,7 @@ class LeaveService
             [$module, $action] = $step === 'supervisor' ? ['leave_approval', 'update'] : ['leave_admin', 'update'];
             $n->send($n->approvers($module, $action, (string) $request->employee_id, [$actor->id], fn (User $u) => $this->decisionFor($u, $request) === $step),
                 'leave.pending_'.$step, 'Leave request from '.($request->employee?->display_name ?? $request->employee_id).' to '.($step === 'hr' ? 'decide (HR)' : 'decide'),
-                $this->leaveText($request), '/leave');
+                $this->leaveText($request), '/leave?request='.$request->id);
         });
     }
 
@@ -308,6 +339,7 @@ class LeaveService
                 return ['error' => $own ? 'CANCEL_BY_HR' : 'FORBIDDEN', 'status' => 403];
             }
             $now = now()->format('Y-m-d H:i:s.v');
+            $this->workflow->cancel($request, $user);
             if ($request->status === 'approved') {
                 $ids = LeaveRecord::current()->where('leave_request_id', $request->id)->pluck('id')->all();
                 LeaveRecord::current()->where('leave_request_id', $request->id)->update(['cancelled_by' => $user->id, 'cancelled_at' => $now]);
@@ -317,7 +349,7 @@ class LeaveService
             Audit::record(Audit::actorFor($user), 'leave.cancelled', 'leave-request:'.$request->id, ['employee' => $request->employee_id]);
             if (! $own) {
                 app(Notifier::class)->safely(fn (Notifier $n) => $n->send($n->accountsOf((string) $request->employee_id, [$user->id]),
-                    'leave.cancelled', 'Leave cancelled by '.$user->display_name, $this->leaveText($request->load('type')).($note ? ' — '.$note : ''), '/my-leave'));
+                    'leave.cancelled', 'Leave cancelled by '.$user->display_name, $this->leaveText($request->load('type')).($note ? ' — '.$note : ''), '/my-leave?request='.$request->id));
             }
 
             return ['status' => 'cancelled'];

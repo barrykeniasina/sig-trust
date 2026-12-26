@@ -141,7 +141,9 @@ final class Workflows
         }
         $type = self::TYPES[$route->request_type];
         $parties = DB::table('approval_parties')->get()->keyBy(fn ($p) => (int) $p->id);
-        $always = false;
+        $hasApproval = false;
+        $unconditionalApproval = false;
+        $onlyType = $steps[0]->leave_type_id;
         foreach ($steps as $i => $s) {
             $n = 'Step '.($i + 1).': ';
             if (! in_array($s->who, $type['who'], true)) {
@@ -161,10 +163,21 @@ final class Workflows
             if ($s->action === 'complete' && $i !== count($steps) - 1) {
                 $fail($n.'"check and complete" must be the last step.');
             }
-            $always = $always || ($s->action === 'approve' && ! $s->leave_type_id);
+            if ((int) $s->leave_type_id !== (int) $onlyType) {
+                $onlyType = null;
+            }
+            if ($s->action === 'approve') {
+                $hasApproval = true;
+                $unconditionalApproval = $unconditionalApproval || ! $s->leave_type_id;
+            }
         }
-        if (! $always) {
-            $fail('At least one step must approve every request, whatever the leave type.');
+        if (! $hasApproval) {
+            $fail('Choose Approve for at least one step. Recommend and Check and complete cannot authorise a request.');
+        }
+        // A dedicated Annual Leave route covers one type. Mixed routes still need a universal approval.
+        if (! $unconditionalApproval && ! ($onlyType && DB::table('leave_types')
+            ->where('id', $onlyType)->where('code', 'annual')->where('active', true)->exists())) {
+            $fail('Set every step to Only Annual leave, or set an Approve step to All leave.');
         }
         if (end($steps)->action === 'recommend') {
             $fail('The last step must approve, or check and complete.');

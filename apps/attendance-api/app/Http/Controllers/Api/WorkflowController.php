@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\LeaveType;
 use App\Services\Organisation\OrgStructure;
 use App\Services\Organisation\UnitModules;
+use App\Services\Workflow\Approvals;
 use App\Services\Workflow\Parties;
 use App\Services\Workflow\StepResolver;
 use App\Services\Workflow\WorkflowException;
@@ -63,7 +64,15 @@ final class WorkflowController
         $on = $this->modules->units('workflow');
 
         return response()->json([
-            'types' => collect(Workflows::TYPES)->map(fn ($t, $key) => ['key' => $key, 'name' => $t['name'], 'who' => $t['who'], 'live' => $t['live']])->values(),
+            'review' => ! $user->may('workflows', 'update') ? [] : DB::table('approval_tasks as t')
+                ->join('approval_requests as r', 'r.id', '=', 't.request_id')
+                ->join('approval_route_steps as s', 's.id', '=', 't.step_id')
+                ->where('r.request_type', 'leave')->where('r.status', 'in_progress')->where('t.status', 'open')
+                ->where(fn ($q) => $q->where('t.needs_review', true)->orWhere('t.late', true))
+                ->orderBy('t.id')->get(['t.id', 'r.unit_id', 'r.title', 's.name', 't.needs_review'])
+                ->filter($covered)->values()->map(fn ($t) => ['id' => (int) $t->id, 'title' => $t->title,
+                    'step' => $t->name, 'blocked' => (bool) $t->needs_review]),
+            'types' => collect(Workflows::TYPES)->map(fn ($t, $key) => ['key' => $key, 'name' => $t['name'], 'who' => $t['who'], 'live' => $key === 'leave' ? app()->environment('local', 'testing') : $t['live']])->values(),
             'second_person' => $this->workflows->secondPerson(),
             'workflows' => DB::table('approval_routes')->orderByDesc('version')->get()->filter($covered)->map(fn ($r) => [
                 'id' => (int) $r->id, 'type' => $r->request_type, 'unit_id' => (int) $r->unit_id, 'path' => $this->org->path((int) $r->unit_id),
@@ -134,6 +143,22 @@ final class WorkflowController
             $this->route($request, $id);
             $this->workflows->discard($id, $request->user());
         });
+    }
+
+    public function reassign(Request $request, int $id, Approvals $engine)
+    {
+        $data = $request->validate(['employee_id' => 'required|string|max:50', 'reason' => 'required|string|min:3|max:200']);
+        $actor = $request->user();
+        abort_unless($actor->coversEmployee($data['employee_id']), 403);
+
+        return $this->guarded(fn () => DB::transaction(function () use ($engine, $id, $actor, $data) {
+            $route = $engine->request((int) $engine->task($id)->request_id, true);
+            $task = $engine->task($id);
+            abort_unless($route->request_type === 'leave' && $actor->coversUnit((int) $route->unit_id)
+                && $actor->employee_id !== $route->applicant_id && (int) $route->requested_by !== (int) $actor->id, 403);
+            abort_unless($task->needs_review || $task->late, 409);
+            $engine->reassign($actor, $id, $data['employee_id'], $data['reason']);
+        }));
     }
 
     public function publish(Request $request, int $id)

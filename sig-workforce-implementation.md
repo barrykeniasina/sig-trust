@@ -1,6 +1,6 @@
 # SIG Workforce implementation plan
 
-**25 December 2026 · SIG ICT Services pilot · Phase 4 in progress · Module step 1 built locally · Phase 4D agreed · Phase 5A designed for review**
+**26 December 2026 · SIG ICT Services pilot · Phase 4D in progress · Phase 5A published locally · Phase 5C next**
 
 SIG Workforce runs in the local Docker environment. The portal reads groups linked in Organisation through a dedicated Microsoft Graph connection. ICTSU-GrpIT is linked to SIG ICT Services Division under Finance and Treasury. It has no AMIS runtime dependency. UAT remains separate.
 
@@ -12,10 +12,12 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 2. Entra integration | Live locally | Read nested ICTS group membership and manager IDs. No operational sync or account provisioning. |
 | 3. Reporting lines | Live locally | Search, chart, accessible list, team focus, data exceptions and scheduled refresh. |
 | 4. Employee directory and reconciliation | In progress | Search scoped staff, review eligible matches and record or reverse individual HR-approved directory links. |
-| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Steps 1 and 2 built locally. 4D next | Switch each module on by ministry or division and change workflows on screen. |
-| 4D. [Manager change requests](#phase-4d--manager-change-requests) | Design agreed, not built | Request and approve ICTS manager changes, apply them in AD and check the result in Entra. |
-| 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | Proposed next | Design and test annual leave and conditional Holiday Passage routing across ICTS and MoFT. |
-| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Designed, for review | Route ICTS annual leave to the direct manager, Director and Corporate Services. |
+| Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Steps 1 and 2 built locally | Switch each module on by ministry or division and change workflows on screen. |
+| 4D. [Manager change requests](#phase-4d--manager-change-requests) | Supervisor confirmation live locally | [Use Entra manager](#use-entra-manager) is available. The request, approval and AD verification workflow is pending. |
+| 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | In progress | Annual Leave runs in local Docker. Holiday Passage remains a separate simulation. |
+| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 1 routes through the manager, Director, Corporate Services and HR. |
+| 5B. [Holiday Passage](#holiday-passage-follows-separately) | Awaiting MoFT decisions | Confirm eligibility, financial delegation and the Finance and Payroll teams. |
+| 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **Next** | Pilot `GrpSIGWorkforce` with ICTS, the administrator and HR Manager. Compare membership before enforcing access. |
 | 6. My Team and leave rollout | Planned | Validate team scope, publish approved routes and show assigned work on the team dashboard. |
 | 7. Executive reporting | Planned | Aggregated workforce measures with scoped access. |
 | 8. UAT | Planned | Release package, migration checks, acceptance evidence and rollback. |
@@ -54,7 +56,7 @@ All 71 members lacked verified employee and login links in this local database. 
 ### Administrator-controlled matching and linking
 
 1. Open **People → Employee Directory**, select an active unlinked person and choose **Review matches**. The `directory` permission is needed: create to save links, update to remove them.
-2. Compare the Entra identity with existing active employees in SIG ICT Services and its subunits. Work email and employee number matches rank suggestions. A name search only narrows the list. Nothing is preselected. Leave the member unlinked when the evidence is insufficient.
+2. Compare the Entra identity with existing active employees in your approved units. Work email and employee number matches rank suggestions. A name search only narrows the list. Nothing is preselected. Leave the member unlinked when the evidence is insufficient.
 3. Verify the pair against the HR roster. If the employee already has an eligible login, the administrator may also include it. The login must already belong to the selected employee. The workflow never creates a new login.
 4. Enter the HR approval reference and confirm the identity check. The administrator attests to approval obtained outside Workforce. The application records the reference but cannot verify an external HR ticket.
 5. Select **Confirm link**. Reload the directory to verify the employee number and linked login. For a correction use **Remove directory link**, enter the approval reference and confirm removal. Review the correct pair before linking again.
@@ -62,6 +64,18 @@ All 71 members lacked verified employee and login links in this local database. 
 The application stores the tenant and Entra object ID, employee ID, optional user ID, approving reference, recording administrator and time in `directory_links`. Existing Microsoft sign-in fields, passwords, permissions, placements, supervisor assignments and leave routing stay unchanged. Directory associations do not grant Microsoft sign-in. The operational Entra sync remains separate.
 
 The server rejects disabled identities, inactive or held employees, deleted records, duplicate links, mismatched logins and outdated reviews. A failed or overdue directory refresh blocks new matches. A fresh snapshot or a changed candidate requires a new review. The database enforces one association per tenant and object ID, employee and linked login. Removal deletes the association only. Both decisions are audited within the same transaction as the change.
+
+### Onboard an employee from the directory
+
+Implemented locally on 26 December 2026. Start with one officer and their manager. HR needs create permission for both **Employee directory** and **People and credentials** to create a record. Each person requires an individual review.
+
+1. Open [Employee Directory](https://localhost:9443/attendance/employee-directory), select **Employee unlinked**, choose the person and open **Review matches**. Check the HR roster and existing records. Use **Confirm link** for an existing employee.
+2. If HR confirms a new record is needed, choose **No existing match? Create employee**. Check the name, title, work email and full organisation path. The unit comes from the approved group placement or reviewed placement. Resolve conflicting or missing details before proceeding.
+3. Enter the HR employee number, preserving leading zeros, and the HR approval reference. Verify the confirmation and select **Create and link employee**. A missing Entra number is allowed. If present, it must agree with the HR number.
+4. Repeat for the manager. Once both records are linked, open [Supervisors to confirm](https://localhost:9443/attendance/directory-changes/supervisors) and review **Use Entra manager** separately. Check the manager has an active Workforce login before testing workflow routing.
+
+The server rechecks the current snapshot, permissions, unit, identity and possible duplicates. A matching name, work email or existing number may require HR investigation, including inactive records. The transaction creates an active manual employee, a directory link and audit entries together. Removing the link leaves the employee in place. This action creates no account and assigns no role or supervisor. The work email is available to existing identity matching processes. Directory refresh never onboards anyone automatically.
+
 
 | Method | Path below `/attendance/api/v1/org/employee-directory` | Purpose |
 |---|---|---|
@@ -107,11 +121,11 @@ The server cuts the combined snapshot to the units each person covers before sen
 
 1. Confirm the roster, authoritative tenant and employee number mapping with HR. Review unlinked and conflicting records without assuming the 71 identities need new accounts.
 2. Reconcile missing ICTS employee records with HR before any import. Decide separately whether to enable login provisioning or automatic matching after validation.
-3. Agree separate access rules before exposing photos, attendance histories or leave balances. No Phase 4 directory action changes employees, logins, roles, reporting assignments or leave approvals.
+3. Agree separate access rules before exposing photos, attendance histories or leave balances. Directory refresh is read-only for employee records. Creating an employee and confirming a supervisor each require a separate HR decision.
 
 ## Directory and Workflow as configurable modules
 
-**Decided 25 December 2026. Steps 1 and 2 are built in the local environment. No request uses a workflow yet.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
+**Decided 25 December 2026. Steps 1 and 2 are built in the local environment. Phase 5A now uses the engine locally.** Phase 4 becomes the **Directory** module and Phase 5 becomes the **Workflow** module. Both are managed on screen. ICTS becomes the first unit switched on, not a name in the code.
 
 ### Decisions
 
@@ -214,7 +228,7 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 |---|---|---|
 | 1 | Module switches, permissions and server-side limits. Move ICTS onto them. | Built locally 25 December 2026 |
 | 2 | Workflow engine, workflow screens, offices and teams | Built locally 25 December 2026 |
-| 3 | Phase 4D manager changes, as the first workflow | Next |
+| 3 | Phase 4D manager changes, as the first workflow | Supervisor confirmation available separately. Change requests next. |
 | 4 | Phase 5A leave, in check mode first | Not started |
 
 ### Step 1 as built
@@ -233,14 +247,14 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 
 - **Administration → Modules** has the Workflow module. It is off everywhere until the Administrator switches it on.
 - **Administration → Approval workflows** has the workflows, offices and teams, **Try it** and the second-person rule. Only the Administrator role has the permission.
-- Workflows can be prepared and published now, but leave and manager changes do not use them. Leave keeps its present supervisor and HR steps.
-- The engine routes requests, records decisions and stand-ins, returns and resubmits, and sends steps with nobody to decide to a review queue. The screens for deciding come with step 3.
+- Published leave workflows apply to new Annual Leave requests in local Docker. Manager change requests remain pending implementation.
+- The engine routes requests, records decisions and stand-ins, returns and resubmits, and sends steps with nobody to decide to a review queue. The local Leave page shows assigned steps.
 - `attendance:approvals` runs hourly in the scheduler. It sends reminders and moves steps to review. It never decides. The UAT server's reminder script does not run it yet; add it with step 3.
 - Checks: the API test suite, and `scripts/attendance/workflows-selftest.php` on the real database.
 
 ## Phase 4D — Manager change requests
 
-**Design agreed 25 December 2026. Not built.** Workforce becomes the place where a manager change is requested, approved and checked. AD stays the place where it is made. Workforce gets no write access to AD or Entra.
+**Change request design agreed 25 December 2026. Only supervisor confirmation is implemented.** Workforce becomes the place where a manager change is requested, approved and checked. AD stays the place where it is made. Workforce gets no write access to AD or Entra.
 
 ### Decisions
 
@@ -286,7 +300,35 @@ The supervisor in the employee record decides who sees and approves a person's w
 
 If either person is not linked, the request is still verified but shows **Workforce supervisor not updated**. It is applied at the first refresh after both links exist, provided Entra still shows the approved manager.
 
-This is a deliberate exception to the rule that a chart refresh changes no employee record. It applies only to an approved request. Direct AD changes do not alter supervisors. No role or login is changed.
+This is a deliberate exception to the rule that a chart refresh changes no employee record. It applies only to an approved request. Direct AD changes do not alter supervisors unless HR confirms them with **Use Entra manager**. No role or login is changed.
+
+### Use Entra manager
+
+**Built locally 26 December 2026.** The chart can already show the right manager while the employee record has no supervisor. Workflows read the employee record, so a "Person's supervisor" step then finds nobody. HR can copy the manager across without a change request, because nothing changes in AD.
+
+Open [Workflows → Supervisors to confirm](https://localhost:9443/attendance/directory-changes/supervisors) or use the shortcut in Employee Directory. The page requires Manager changes → Update (`directory_changes`), an organisation or all-scope role and the Directory module in the relevant units. The Workflow switch and access to the full Employee Directory are independent. No role grants were changed.
+
+1. A **Supervisors to confirm** list shows each matched person's Entra manager beside their Workforce supervisor. It lists people whose supervisor is empty or different.
+2. HR selects up to 20 missing supervisors, clicks **Review selected**, checks the names, enters a reference and clicks **Use Entra manager**. Nothing is copied without this confirmation.
+3. Empty supervisors can be confirmed together. A different supervisor is replaced one person at a time, with both names shown, because HR may have chosen it on purpose.
+4. **Needs attention** explains missing employee matches, missing managers and other blockers. An authorised directory operator must verify both employee links before confirmation.
+
+These rules apply to every row:
+
+- The person and the manager are both matched to active employee records, and both are within the HR officer's organisation.
+- The manager comes from the latest successful refresh. The server reads it again when HR confirms. If it has changed since the list was shown, that row is refused.
+- Nobody confirms their own supervisor.
+- A supervisor who already reports to the person, at any level, is refused.
+- A person with an open manager change request is left out until it finishes.
+- The supervisor is saved as chosen by HR, so the staff sync does not overwrite it. A later change in Entra puts the person back on the list. It does not change the supervisor.
+- Requests already in a workflow keep the person they were sent to. Leave that still uses the present supervisor and HR steps follows the new supervisor at once.
+- The audit entry keeps the old and new supervisor, the reference and the time of the refresh used.
+
+Confirmation checks the directory snapshot, then reads the selected managers again from Graph. It ignores local preview overrides. Each batch saves its updates and audit entries in one transaction. Any failed row prevents the entire batch from being saved. The service uses `employees.supervisor_id`, `supervisor_source = manual`, existing employee links and the audit trail. No new table is required.
+
+The current guard excludes unfinished `manager_change` approvals in `approval_requests`, including returned requests. When the separate AD change workflow is built, extend that guard through pending AD work and final verification.
+
+**Local check on 26 December.** All 71 members required employee matching. Thirteen had a manager within the directory snapshot. No live supervisors were updated. Synthetic tests verified bulk confirmation, replacement, rejection, rollback and the **Try it** supervisor step. That step also requires an active Workforce account for the manager.
 
 ### First task: the missing managers
 
@@ -315,8 +357,8 @@ The existing **Reporting manager** option in [the review form](apps/attendance-w
 
 | Who | Can do |
 |---|---|
-| HR officer whose organisation covers ICTS | Request, approve others' requests, use the missing managers screen |
-| Administrator | Request and view |
+| HR officer whose organisation covers ICTS | Request, approve others' requests, use the missing managers screen, confirm supervisors with **Use Entra manager** |
+| Administrator | Request, view and confirm supervisors with **Use Entra manager** |
 | New manager | See and answer requests naming them |
 | AD administrator | See approved tasks and mark them applied |
 | The person | Is notified when the change is verified |
@@ -334,6 +376,8 @@ Access uses the `directory_changes` and `directory_apply` permissions in [Module
 | POST | `/directory-changes/{id}/applied` | AD administrator reports the change made |
 | POST | `/directory-changes/{id}/cancel` | Cancel before it is applied |
 | GET | `/directory-changes/ad-tasks.csv` | Approved changes ready for AD |
+| GET | `/directory-changes/supervisors` | Entra manager beside Workforce supervisor, where they differ |
+| POST | `/directory-changes/supervisors` | Confirm the Entra manager for the chosen people, with a reference |
 
 **Request manager change** appears beside a person in Reporting lines and the Employee Directory. A new **Directory changes** page has three lists: waiting for me, in progress and finished. Pending changes show as a note on the person's card and never redraw the chart. Notices go through the existing in-app and email service.
 
@@ -345,6 +389,9 @@ Access uses the `directory_changes` and `directory_apply` permissions in [Module
 - [ ] A failed or partial Entra refresh changes no request and no supervisor.
 - [ ] An unlinked person's supervisor stays unchanged and updates after linking.
 - [ ] A batch with one invalid row saves nothing and names the row.
+- [x] **Use Entra manager** fills an empty supervisor from Entra, and **Try it** then names that person for the supervisor step.
+- [x] It refuses a person's own record, an unmatched person or manager, a loop, a manager that changed since the list was shown, and anyone outside the HR officer's organisation.
+- [x] A refresh alone never changes a supervisor, including one confirmed this way.
 - [ ] Users without the permissions are refused by the API, not only by hidden buttons.
 - [ ] HR confirms the finished ICTS chart against its own roster.
 
@@ -354,7 +401,7 @@ Microsoft's API-driven provisioning can send changes to on-premises AD through a
 
 ## Phase 5 — Workflow management and cross-group approvals
 
-**Proposed design for review with ICTS, MoFT Corporate Services, Finance and Payroll.** The [current leave service](apps/attendance-api/app/Services/Leave/LeaveService.php) supports a supervisor decision and an optional HR decision. The additional stages below are a worked example awaiting confirmation of SIG delegations. No new approval authority or payment processing is active.
+**Proposed design for review with ICTS, MoFT Corporate Services, Finance and Payroll.** The [current leave service](apps/attendance-api/app/Services/Leave/LeaveService.php) supports a supervisor decision and an optional HR decision. The additional stages below are a worked example awaiting confirmation of SIG delegations. The ICTS route is active only in local Docker. No payment processing is active.
 
 ### Reporting relationships and workflow responsibilities
 
@@ -411,28 +458,26 @@ Track leave and Holiday Passage separately. Skip Payroll when no passage is due.
 
 ## Phase 5A — Approval routes for ICTS leave
 
-**Proposed design, 25 December 2026. Not built.** This is the leave workflow for ICTS, built on the [Workflow module](#directory-and-workflow-as-configurable-modules). It starts after Phase 4D has given ICTS confirmed managers.
-
-### Why the current approval cannot be reused as it is
-
-Workforce has two fixed steps, supervisor then HR. A supervisor is anyone above the person at any level, or anyone with a supervisor account over the person's unit. The Director could therefore take the direct manager's step. A route needs to name one responsible person or team for each step.
+**Published in local Docker on 26 December 2026.** Version 1, revision 4, reference `LOCAL-TEST-ICTS-ANNUAL-20261226` applies to new Annual Leave requests across SIG ICT Services, including units that inherit the route. Existing requests and other leave types keep their previous approvals. The integration starts new workflows only in local and testing environments.
 
 ### ICTS annual leave route
 
-| Step | Responsible | Action | If nobody can be found |
-|---|---|---|---|
-| 1 | Direct manager | Recommend or return | HR review queue |
-| 2 | ICTS Director | Approve or reject | HR review queue |
-| 3 | ICT Corporate Services team | Check records and balance, then complete | HR review queue |
+| Step | Responsible | Action |
+|---|---|---|
+| 1 | Direct manager | Approve, return or reject |
+| 2 | ICTS Director | Approve, return or reject |
+| 3 | ICT Corporate Services | Recommend or return |
+| 4 | HR for the applicant's unit | Check and complete, or return |
 
-**Proposed:** leave becomes final, and the balance is taken, when step 3 is completed. This matches the HR step today. HR and the Director need to confirm it.
+One Director decision covers the first two steps when the Director is also the manager. The applicant cannot decide any step. A Director applying without a confirmed higher authority needs review. Corporate Services membership gives access to the current task only. The final HR decision rechecks dates, working days and available balance before recording leave.
 
-| Applicant | Route |
-|---|---|
-| Officer | Steps 1, 2 and 3 |
-| Manager who reports to the Director | One Director decision covers steps 1 and 2, then step 3 |
-| Member of ICT Corporate Services | Same route, but another team member completes step 3 |
-| Director | Held for HR until MoFT confirms who approves the Director's leave |
+### Local walkthrough
+
+1. Open [My leave](https://localhost:9443/attendance/my-leave) as `test-gideon` or `test-jacinta`. Each has two test days for 2026 and two for 2027. The three local test account credentials are in the private, Git-ignored file `.local/icts-test-logins.txt`.
+2. Select Annual leave and a working day. Sending a request reserves the days. [Leave approvals](https://localhost:9443/attendance/leave) shows the current step and earlier decisions. Gideon's request goes to Barry, then Steve, then the Corporate Services team, then HR.
+3. Jacinta reports to Steve. Her request skips the duplicate manager step. The synthetic `test-icts-backup` Officer is the only other team member and can review her request. Replace the synthetic appointment with an authorised officer before operational use.
+4. A return requires a note. Under **My leave**, use **Edit and resubmit** to revise the reason and restart approval. Cancel and submit again to change dates.
+5. For missing reviewers and late steps, use [Approval workflows](https://localhost:9443/attendance/workflows) with workflow update permission. Choose an eligible replacement and record the reason. Reassignment does not approve the request.
 
 ### How each step finds its person
 
@@ -451,21 +496,21 @@ Entra group membership and job titles never give approval authority. Office hold
 3. Authority is checked again when the decision is made. If the assigned person has left or lost the office, the step goes to the HR review queue.
 4. A decision is accepted only from the assigned person, a member of the assigned team, or a stand-in already recorded under **Acting** for those dates. The record shows who they acted for.
 5. Being given a step is the authority for that step. It does not require or grant the wider supervisor role.
-6. HR can reassign a step with a reason but cannot decide it in the assigned person's place. This differs from today, where HR may give the supervisor decision.
-7. Nobody decides their own request. The person who completes step 3 must differ from those who decided earlier steps.
+6. An authorised workflow administrator can reassign a blocked or late step with a reason. Only assigned reviewers may decide it.
+7. Nobody decides their own request. The person who completes step 4 must differ from those who decided earlier steps.
 8. **Return** sends the request back to the applicant for changes. The original dates stay reserved until it is resubmitted or cancelled. Resubmitting starts again at step 1.
-9. Late steps send a reminder and then appear in the HR queue. Nothing is approved because time has passed.
+9. Late steps send a reminder and then appear in the workflow review queue. Nothing is approved because time has passed.
 
 ### Fitting into the current leave service
 
 - A request uses a route only if one is published for its leave type and the applicant's unit. All other requests keep the present supervisor and HR steps. Requests already open when a route is published finish on the old steps.
-- `leave_requests.status` keeps its five values, so reports, Outlook notices and the calendar pilot continue to work. Steps 1 and 2 and returned requests show as `pending_supervisor`, and step 3 as `pending_hr`. Screens take the exact step name from the route.
+- `leave_requests.status` keeps its five values, so reports, Outlook notices and the calendar pilot continue to work. The first three steps and returned requests show as `pending_supervisor`. HR completion shows as `pending_hr`. Screens take the exact step name from the route.
 - [LeaveService](apps/attendance-api/app/Services/Leave/LeaveService.php) keeps the date, overlap and balance checks and remains the only code that writes the leave record. The route decides who acts next.
-- The Director's decision fills the existing supervisor fields and step 3 fills the existing HR fields. The full history is in the route tasks.
+- The Director's decision fills the existing supervisor fields and step 4 fills the existing HR fields. The full history is in the route tasks.
 
 Leave uses the shared workflow tables, screens and safety locks. It adds no tables of its own.
 
-### Trying it safely
+### Proposed checks before deployment beyond local Docker
 
 1. **Check mode.** For each new ICTS request, Workforce works out the route and records who would have been asked. The present approval still runs. HR reviews the differences and the unresolved cases.
 2. **Publish for ICTS annual leave** after every active ICTS officer resolves to a confirmed manager and Director step, or is on an agreed exception list.
@@ -480,11 +525,23 @@ Leave uses the shared workflow tables, screens and safety locks. It adds no tabl
 - [ ] Return, resubmit, cancel and reassignment keep the full history and the right balance.
 - [ ] Leave outside ICTS, and other leave types, behave exactly as before.
 
+### Local annual leave routing check, 26 December 2026
+
+The read-only Entra check returned Gideon Garebola → Barry Keni → Steve Erehiru. At the initial check, none of the three had an employee link in the directory. The current Director office holder had a matching work email for Steve and one active account. An email match alone cannot establish identity.
+
+ICTS draft revision 3 used two approval decisions followed by HR completion. In the isolated tests in `apps/attendance-api/tests/Feature/WorkflowTest.php`, synthetic officers exercised both that draft and the proposed manager recommendation → Director approval → ICT Corporate Services completion. A Corporate Services team member without HR permission could not take the draft's HR step.
+
+The separate Holiday Passage test uses a test-only route and assumes eligibility after leave completion. Finance returned the request for evidence and approved it after resubmission. Payroll completed it once. Early and duplicate decisions were refused, and the completed leave approval stayed unchanged. These tests exercise the approval engine only. They do not implement eligibility, leave balance posting, payroll payments or the handoff between systems. No route was published in the local application.
+
+**Local test data, 26 December 2026.** Four directory links were saved under `LOCAL-TEST-ICTS-2026-12-26`. Barry and Steve retained their existing employee records. Gideon and Jacinta have random test numbers. Workforce matches Entra for Gideon → Barry → Steve and Jacinta → Steve. The ICT Corporate Services team now includes Jacinta. Gideon and Jacinta have local Officer test logins. Verify all four links, numbers and appointments with HR before operational use.
+
+**Local verification.** Both test applicants completed the published route in SQL Server transactions. Each approval created one leave record and used one day. Rolling back restored the balances and left no test requests. Browser checks covered the three logins, the submission form, the assigned queue and a simulated recommendation. Automated tests also covered missing supervisors, reassignment, duplicate decisions, insufficient balance at completion, return, resubmission, cancellation and the existing route for other leave types.
+
 ### Holiday Passage follows separately
 
 Phase 5B adds the passage as its own request linked to the leave, with Finance and Payroll steps. Its first task opens only when the leave is final. A delay there never changes the leave. It needs people outside ICTS, so it waits for MoFT to confirm the Finance team, the Payroll team, the eligibility rules and the financial delegation.
 
-### Order of work
+### Leave rollout beyond local Docker
 
 | Order | Work | Needs first |
 |---|---|---|
@@ -501,6 +558,64 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 3. **HR and the Director:** confirm that leave is final after the Corporate Services check.
 4. **ICTS and HR:** decide when a second person starts publishing workflows, and who it is. Until then the Administrator does both.
 5. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
+
+## Phase 5C — Application access and Entra identity governance
+
+**Next implementation priority · Planned · 26 December 2026.** Start with SIG Workforce in the Ministry of Finance and Treasury (MoFT). ICTS can begin this pilot while MoFT confirms the Phase 5B Holiday Passage rules. Group creation, membership checks and enforcement are pending. The current local sign-in and leave workflow remain in place.
+
+### First action for ICTS
+
+The AD administrator creates the security group **`GrpSIGWorkforce`** in an AD organisational unit that syncs to Entra. Agree the named pilot roster with HR, including ICTS pilot officers, the administrator and the HR Manager. Add each approved Microsoft user account directly. Include the people needed to exercise manager, Director and Corporate Services steps. Keep synthetic local test accounts outside the Entra roster.
+
+After sync, verify the group in the approved SIG tenant, compare its direct members with the roster and record its Entra group Object ID and owner. The administrator will enter the group ID once in **Administration → Application Access**. Workforce should read member Object IDs from Entra automatically. No individual Object ID entry is needed for the Director or other staff.
+
+### Responsibilities across SIG systems
+
+Use one access group per independently deployed SIG application. For example, Workforce uses `GrpSIGWorkforce`. A separate SIG Workflow application could use `GrpSIGWorkflow`. The Workflow module inside Workforce continues to use Workforce permissions and module settings.
+
+| Question | Source of authority |
+|---|---|
+| Who is eligible to sign in to this application? | The application's AD security group synced to Entra, checked against the authenticated tenant and user Object ID |
+| Which ministry or agency and division does the employee belong to? | Approved group mappings and reviewed placements in [Organisation](https://localhost:9443/attendance/organisation) |
+| Who is the manager? | The AD Manager attribute synced to Entra, followed by the existing Workforce supervisor confirmation process |
+| Which employee and login belong to this person? | HR-verified employee matching and a separately verified sign-in association |
+| What can the person see or change? | Workforce role, organisational scope and enabled modules |
+| Who can act on a particular request? | The saved approval route, confirmed supervisor, current office or team appointments and valid stand-ins |
+
+For example, Gideon's membership in `GrpSIGWorkforce` makes him eligible to use Workforce. `ICTSU-GrpIT` places him in ICTS. His confirmed manager is Barry. Adding the application group must never place its entire membership under one division or grant HR, administrator or approval authority. Keep the **Ministry or agency** and **Division** filters. Entra Company and Department do not determine placement.
+
+### Implementation sequence
+
+1. **Configure access.** Add **Administration → Application Access** for central administrators. Show the application, tenant, authentication method, group name and Object ID, membership mode, enforcement mode, sync interval, last successful sync and latest error. Provide **Test connection**, **Sync now** and **Save**. Validate the group against the tenant and audit configuration changes. Keep secrets out of the screen.
+2. **Reconcile read-only.** Start with direct user members and a proposed 15-minute refresh. Compare the complete group snapshot with active accounts, employee links and approved placements. Keep the last complete result on failure. A partial or failed read cannot establish removals. Test nested membership separately before allowing it.
+3. **Review exceptions.** Show counts and filters for active accounts, pending onboarding, conflicts, disabled users, removed members, missing employee links, missing placement, missing supervisors and privileged accounts. Limit HR reviewers to their existing scope. Send unplaced identities to central review.
+4. **Complete onboarding.** Reuse [Employee Directory](https://localhost:9443/attendance/employee-directory) to review existing employees before creating records. Require HR verification for each link. Treat names, email and employee numbers as matching hints. A directory link alone does not enable Microsoft sign-in. Keep account provisioning and privileged role grants separate.
+5. **Run Monitor only.** Compare actual sign-ins with the proposed access decision. Investigate unexpected denials, existing accounts outside the group and privileged users before switching modes. Record the outcome and reason without storing tokens or passwords.
+6. **Test revocation and recovery.** Verify removal, disabled accounts, expired membership data, session invalidation and emergency administrator access. Agree a maximum snapshot age and revocation target with ICTS before enforcement.
+7. **Enforce for the pilot.** Obtain ICTS and HR sign-off on the roster and exceptions. Enable enforcement, repeat the sign-in tests and retain an audited way to return to Monitor only. Review the results before expanding membership.
+
+### Access modes and sign-in decisions
+
+| Mode | Behaviour |
+|---|---|
+| Disabled | Existing sign-in rules continue. The application group has no effect. |
+| Monitor only | Existing sign-in rules continue. Record who would be allowed, denied, pending onboarding or unverifiable. |
+| Enforced | Require a valid SIG Microsoft identity, enabled account, verified group membership, approved employee association and active Workforce login. Apply existing roles, scope and modules after these checks. |
+
+In Enforced mode, deny access to non-members and disabled users. Show an onboarding message without staff data to eligible members awaiting verification. If membership cannot be verified within the agreed freshness limit, deny new access and require revalidation of existing sessions. Keep a protected, audited emergency local administrator available independently of Entra. Disable ordinary local test logins before production enforcement and test recovery before changing modes.
+
+When a confirmed removal or disablement is detected, revoke application access and invalidate sessions. Preserve employee records, attendance, leave balances, approval history and audit evidence. Flag open tasks for authorised review where the assigned person can no longer act. A transfer between divisions triggers placement review. A manager change goes to **Supervisors to confirm**.
+
+### Pilot acceptance and expansion
+
+- [ ] An approved ICTS officer can sign in with Microsoft and sees only the expected modules and records.
+- [ ] A non-member cannot enter under enforcement. A member without a verified link receives the onboarding message.
+- [ ] Adding a member grants no elevated role. HR and administrator permissions match the approved assignments.
+- [ ] A confirmed removal or disabled account blocks the next sign-in and ends an existing session within the agreed target. Historical records remain available to authorised staff.
+- [ ] An incomplete sync triggers a warning without mass revocation. Stale data, emergency access and rollback are tested.
+- [ ] Gideon's and Jacinta's Annual Leave routes still resolve correctly. An unavailable reviewer triggers review without automatic approval.
+
+Expand in stages from the ICTS pilot to MoFT HR, Finance and Payroll, then the remaining MoFT divisions, the Ministry of Public Service and other ministries and agencies. Repeat the roster and scope checks for each cohort in the shared Workforce deployment. A future SIG Applications Portal could use the per-application groups to list eligible systems while each application continues to enforce its own access rules.
 
 ## Original ICTS pilot reference
 
@@ -673,3 +788,13 @@ Disable the chart flag and scheduled reader, restrict stored snapshots and resto
 ## 7. Later decisions
 
 After ICTS validates the reporting tree, assess position numbers, vacancies, acting appointments, effective dates, delegation limits and approval rules. Entra manager relationships alone cannot establish an approved post or the legal authority to approve a transaction. Before using the chart for annual leave, test self-approval prevention, conflicts, absent managers, HR escalation and the treatment of applications already in progress. Expand ministry by ministry after the ICTS pilot review.
+
+### Local email checks before UAT
+
+Open [Administration → Email delivery](https://localhost:9443/attendance/email-delivery) as a system administrator. **Preview sample email** renders a fictional request. Local Compose defaults to `ATTENDANCE_MAIL_DRIVER=preview`. New bell notifications produce encrypted previews without contacting Microsoft. Existing bell entries are not replayed. Unread notifications grouped together keep the first email. History follows the bell retention policy, which removes read notifications after 90 days.
+
+1. Submit an Annual Leave request and check the intended reviewer, dates, working days and step in **View email**. Check each decision through completion and confirm the applicant receives the outcome. The email links use `ATTENDANCE_PORTAL_URL`, which defaults to `https://localhost:9443/attendance` locally. The signed-in account still needs access to the request.
+2. For a separately authorised mailbox test, set `ATTENDANCE_MAIL_TEST_TO` to one nominated mailbox in the private local environment. Set `ATTENDANCE_MAIL_SENDER` to the approved sender, supply the dedicated Graph mail credentials privately and set `ATTENDANCE_MAIL_DRIVER=graph`. Recreate attendance-api and reporting-scheduler with scripts/compose.sh. Local Graph sends require a valid test address. All notification emails go there, including notifications for accounts with no email. Use synthetic data for these tests.
+3. Check the actual destination and status in delivery history. Pending means awaiting processing, failed means the attempt did not complete successfully, and sent means Graph accepted the message. Verify arrival in the test inbox separately. The Open request button requires an authorised Workforce session. Return to preview mode and recreate the same services when finished.
+
+This setting covers notification email only. Calendar integration and user account permissions are separate. No UAT configuration changes are required for local testing.

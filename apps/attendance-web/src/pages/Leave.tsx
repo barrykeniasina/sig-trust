@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, describeError } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
@@ -22,6 +23,8 @@ export default function Leave() {
       : []),
   ];
   const [tab, setTab] = useState<Tab>('approvals');
+  const [params] = useSearchParams();
+  useEffect(() => { if (params.has('request')) setTab('approvals'); }, [params]);
 
   return (
     <>
@@ -43,7 +46,10 @@ export default function Leave() {
 
 function Approvals() {
   const { user, may } = useAuth();
+  const canBrowse = may('leave_approval');
   const [status, setStatus] = useState('pending');
+  const [search] = useSearchParams();
+  const target = Number(search.get('request')) || 0;
   const [year, setYear] = useState(Number(localToday().slice(0, 4)));
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -52,24 +58,33 @@ function Approvals() {
 
   const load = useCallback(async () => {
     try {
-      setRequests((await api<{ requests: LeaveRequest[] }>(`/leave-requests?status=${status}&year=${year}`)).requests);
+      const [assigned, queue] = await Promise.all([
+        status === 'pending' ? api<{ requests: LeaveRequest[] }>('/leave-requests/assigned') : null,
+        canBrowse ? api<{ requests: LeaveRequest[] }>(`/leave-requests?status=${status}&year=${year}&request=${target}`) : null,
+      ]);
+      const tasks = assigned?.requests ?? [];
+      const ids = new Set(tasks.map(r => r.id));
+      setRequests([...tasks, ...(queue?.requests ?? []).filter(r => !ids.has(r.id))]);
     } catch (e) {
       setError(describeError(e));
     }
-  }, [status, year]);
+  }, [status, year, canBrowse, target]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  async function decide(r: LeaveRequest, decision: 'approve' | 'reject') {
+  async function decide(r: LeaveRequest, decision: 'approve' | 'reject' | 'return') {
     setError('');
     setDone('');
     const note = notes[r.id]?.trim() ?? '';
-    if (decision === 'reject' && !note) return setError('Write the reason for the rejection in the note box first.');
+    if (decision !== 'approve' && !note) return setError('Enter a reason before returning or rejecting a request.');
     try {
-      const result = await api<{ status: string }>(`/leave-requests/${r.id}/decision`, { method: 'POST', body: { decision, note: note || null } });
-      setDone(`${r.employee_name}: ${result.status === 'pending_hr' ? 'approved, now waiting for HR' : result.status}.`);
+      const result = await api<{ status: string }>(`/leave-requests/${r.id}/decision`, { method: 'POST', body: { decision, note: note || null, task_id: r.workflow?.task_id } });
+      setDone(decision === 'return' ? 'Returned to the applicant for changes.'
+        : result.status.startsWith('pending') ? 'Decision saved. The request has moved to the next step.'
+        : `Request ${result.status}.`);
+      setNotes(previous => ({ ...previous, [r.id]: '' }));
       load();
     } catch (e) {
       setError(describeError(e));
@@ -91,13 +106,13 @@ function Approvals() {
   return (
     <>
       <p className="muted">
-        {user.scope === 'team'
-          ? 'Leave requests from your staff. After you approve, HR gives the final decision (except official duty and remote work).'
-          : 'Requests waiting for a decision. HR may stand in for an absent supervisor; another HR officer then gives the HR decision.'}
+        {canBrowse ? 'Assigned steps appear first. Only the current reviewers can act on a workflow request.'
+          : 'Only leave requests currently assigned to you or your team appear here.'}
       </p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
-      <div className="toolbar">
+      {!!target && <p>Request #{target} · <Link to="/leave">All approvals</Link></p>}
+      {canBrowse && !target && <div className="toolbar">
         <label>
           Show
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -114,14 +129,14 @@ function Approvals() {
             <input type="number" value={year} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value))} />
           </label>
         )}
-      </div>
+      </div>}
       <LeaveRequestsTable
-        requests={requests}
+        requests={requests.filter(r => !target || r.id === target)}
         showEmployee
         onCancel={may('leave_admin', 'delete') ? cancel : undefined}
-        empty={status === 'pending' ? 'Nothing is waiting for a decision.' : 'No requests.'}
+        empty={target ? 'This request is no longer in your queue.' : status === 'pending' ? 'Nothing is waiting for a decision.' : 'No requests.'}
         actions={(r) =>
-          r.step && (
+          (r.step || r.workflow?.task_id) ? (
             <div className="decision">
               <input
                 value={notes[r.id] ?? ''}
@@ -131,13 +146,14 @@ function Approvals() {
                 maxLength={1000}
               />
               <button type="button" className="small primary" onClick={() => decide(r, 'approve')}>
-                Approve{r.step === 'supervisor' && user.scope !== 'team' ? ' (for supervisor)' : ''}
+                {r.workflow?.action === 'recommend' ? 'Recommend' : r.workflow?.action === 'complete' ? 'Complete' : 'Approve'}{r.step === 'supervisor' && user.scope !== 'team' ? ' (for supervisor)' : ''}
               </button>
-              <button type="button" className="small danger" onClick={() => decide(r, 'reject')}>
+              {r.workflow?.decisions.includes('return') && <button type="button" className="small secondary" onClick={() => decide(r, 'return')}>Return</button>}
+              {(!r.workflow || r.workflow.decisions.includes('reject')) && <button type="button" className="small danger" onClick={() => decide(r, 'reject')}>
                 Reject
-              </button>
+              </button>}
             </div>
-          )
+          ) : null
         }
       />
     </>
@@ -152,7 +168,13 @@ interface BalanceRow {
 }
 
 function Balances() {
-  const { may } = useAuth();
+  const { user, may } = useAuth();
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const [days, setDays] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState('');
+  const [review, setReview] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const requestId = useRef(0);
   const [year, setYear] = useState(Number(localToday().slice(0, 4)));
   const [unit, setUnit] = useState('');
   const [units, setUnits] = useState<Reference['departments']>([]);
@@ -163,13 +185,27 @@ function Balances() {
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
+  function clearSelection() {
+    setSelection(new Set());
+    setReview(false);
+    setDays({});
+    setReason('');
+  }
+
   const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setPeople([]);
+    setTypes([]);
+    clearSelection();
+    setEditing(null);
+    if (year < 2000 || year > 2100) return;
     try {
       const result = await api<{ types: LeaveType[]; people: BalanceRow[] }>(`/leave/balances?year=${year}${unit ? `&unit_id=${unit}` : ''}`);
+      if (id !== requestId.current) return;
       setTypes(result.types);
       setPeople(result.people);
     } catch (e) {
-      setError(describeError(e));
+      if (id === requestId.current) setError(describeError(e));
     }
   }, [year, unit]);
 
@@ -218,24 +254,54 @@ function Balances() {
   const shown = people.filter((p) => !filter || `${p.display_name} ${p.employee_id}`.toLowerCase().includes(filter.toLowerCase()));
   const unset = types.filter((t) => t.default_days === 0);
 
+  const bulkTypes = types.filter(t => t.active && ['annual', 'sick'].includes(t.code));
+  const canSelect = may('leave_admin', 'update') && bulkTypes.length > 0 && !editing;
+  const eligible = shown.filter(p => p.employee_id !== user.employee_id);
+  const selected = eligible.filter(p => selection.has(p.employee_id));
+  const all = eligible.length > 0 && selected.length === eligible.length;
+  const changes = bulkTypes.filter(t => days[t.code]?.trim());
+
+  async function saveBulk(event: FormEvent) {
+    event.preventDefault();
+    if (!selected.length || !changes.length || saving) return;
+    setError('');
+    setDone('');
+    if (!review) return setReview(true);
+    setSaving(true);
+    try {
+      const result = await api<{ officers: number; balances: number }>('/leave/balances/bulk', {
+        method: 'PUT',
+        body: {
+          employee_ids: selected.map(p => p.employee_id), year, note: reason.trim(),
+          days: Object.fromEntries(changes.map(t => [t.code, Number(days[t.code])])),
+        },
+      });
+      setDone(`Saved ${result.balances} entitlement(s) for ${result.officers} officer(s) in ${year}.`);
+      await load();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
       {unset.length > 0 && (
         <Notice kind="info">
-          No yearly entitlement is set for {unset.map((t) => t.name.toLowerCase()).join(' and ')} yet. Set it under Leave types (from the General Orders), or per person
-          here.
+          The default entitlement for {unset.map(t => t.name.toLowerCase()).join(' and ')} is zero. Individual entitlements are shown below.
         </Notice>
       )}
       <div className="toolbar">
         <label>
           Year
-          <input type="number" value={year} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value))} />
+          <input type="number" disabled={review || saving} value={year} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value))} />
         </label>
         <label>
           Unit
-          <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+          <select disabled={review || saving} value={unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="">All units</option>
             {treeOrder(units).map((u) => (
               <option key={u.id} value={u.id}>
@@ -247,14 +313,63 @@ function Balances() {
         </label>
         <label>
           Find
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Name or number" />
+          <input disabled={review || saving} value={filter} onChange={e => { setFilter(e.target.value); clearSelection(); }} placeholder="Name or number" />
         </label>
         {may('leave_admin', 'update') && (
-          <button type="button" className="secondary" onClick={carryOver}>
+          <button type="button" className="secondary" disabled={!!selected.length || saving} onClick={carryOver}>
             Carry over from {year - 1}
           </button>
         )}
       </div>
+
+      {canSelect && !review && <div className="actions mb-3">
+        <label className="d-flex flex-row align-items-center gap-2 mb-0">
+          <input type="checkbox" checked={all} disabled={!eligible.length || saving}
+            ref={node => { if (node) node.indeterminate = selected.length > 0 && !all; }}
+            onChange={() => setSelection(new Set(all ? [] : eligible.map(p => p.employee_id)))} />
+          Select all shown ({eligible.length})
+        </label>
+        <span className="muted" role="status">{selected.length} selected</span>
+        {selected.length > 0 && <button className="link" onClick={clearSelection}>Clear selection</button>}
+      </div>}
+
+      {!!selected.length && <form className="card form-grid photo-panel" onSubmit={saveBulk}>
+        <h2>{review ? 'Review entitlements' : 'Bulk entitlements'} · {year} · {selected.length} selected</h2>
+        {!review ? <>
+          <p className="wide muted">Set the same yearly entitlement for each selected officer. Leave a field blank to keep its current value. Carry-over and adjustments stay unchanged.</p>
+          {bulkTypes.map(t => <label key={t.id}>{t.name} (days)
+            <input type="number" min={0} max={365} step={0.5} placeholder="Keep current" value={days[t.code] ?? ''}
+              onChange={e => setDays({ ...days, [t.code]: e.target.value })} />
+          </label>)}
+          <label className="wide">Reason for the change
+            <input value={reason} onChange={e => setReason(e.target.value)} minLength={3} maxLength={500} required />
+          </label>
+        </> : <>
+          <p className="wide">The amounts below replace existing entitlements. The new reason will be saved with each change.</p>
+          <p className="wide muted">{reason}</p>
+          <div className="wide table-wrap" style={{ maxHeight: '40vh' }}>
+            <table>
+              <thead><tr><th>Officer</th>{changes.map(t => <th key={t.id}>{t.name} · current → new</th>)}</tr></thead>
+              <tbody>{selected.map(p => <tr key={p.employee_id}>
+                <td>{p.display_name} · {p.employee_id}</td>
+                {changes.map(t => {
+                  const balance = p.balances[t.id];
+                  const available = balance.available - balance.entitled + Number(days[t.code]);
+                  return <td key={t.id}>{daysText(balance.entitled)} → <strong>{days[t.code]}</strong>
+                    <br /><small className={available < 0 ? 'text-danger' : 'muted'}>{daysText(available)} available after change</small></td>;
+                })}
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </>}
+        <div className="wide actions">
+          <button className="primary" type="submit" disabled={saving || !changes.length || reason.trim().length < 3}>
+            {saving ? 'Saving…' : review ? 'Save entitlements' : 'Review changes'}
+          </button>
+          {review && <button type="button" disabled={saving} onClick={() => setReview(false)}>Back</button>}
+          <button type="button" disabled={saving} onClick={clearSelection}>Cancel</button>
+        </div>
+      </form>}
 
       {editing && (
         <form className="card form-grid photo-panel" onSubmit={save}>
@@ -284,10 +399,11 @@ function Balances() {
         </form>
       )}
 
-      <div className="table-wrap">
+      {!review && <div className="table-wrap">
         <table>
           <thead>
             <tr>
+              {canSelect && <th scope="col">Select</th>}
               <th scope="col">Officer</th>
               {types.map((t) => (
                 <th key={t.id} scope="col">
@@ -301,6 +417,14 @@ function Balances() {
           <tbody>
             {shown.map((p) => (
               <tr key={p.employee_id}>
+                {canSelect && <td><input type="checkbox" aria-label={`Select ${p.display_name} (${p.employee_id})`}
+                  disabled={p.employee_id === user.employee_id || saving} checked={selection.has(p.employee_id)}
+                  onChange={e => {
+                    const next = new Set(selection);
+                    if (e.target.checked) next.add(p.employee_id);
+                    else next.delete(p.employee_id);
+                    setSelection(next);
+                  }} /></td>}
                 <td>
                   {p.display_name}
                   <br />
@@ -321,7 +445,7 @@ function Balances() {
                         {daysText(b.taken)} taken{b.pending ? `, ${daysText(b.pending)} waiting` : ''}
                         {b.carried_over ? `, ${daysText(b.carried_over)} carried` : ''}
                       </small>
-                      {may('leave_admin', 'update') && (
+                      {may('leave_admin', 'update') && p.employee_id !== user.employee_id && !selected.length && (
                         <>
                           {' '}
                           <button
@@ -341,7 +465,7 @@ function Balances() {
           </tbody>
         </table>
         {shown.length === 0 && <p className="empty">No active staff here.</p>}
-      </div>
+      </div>}
     </>
   );
 }

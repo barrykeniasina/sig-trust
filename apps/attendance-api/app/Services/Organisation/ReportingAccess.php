@@ -50,6 +50,12 @@ final class ReportingAccess
         return self::allowed($user, 'directory', $action);
     }
 
+    public static function supervisors(?User $user): bool
+    {
+        return ! self::demo() && self::allowed($user, 'directory_changes', 'update')
+            && in_array($user->scope(), ['organisation', 'all'], true) && self::units($user) !== [];
+    }
+
     /** Reporting lines chart: refresh, view or null. */
     public static function forUser(?User $user): ?string
     {

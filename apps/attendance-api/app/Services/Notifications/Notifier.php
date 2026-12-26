@@ -98,42 +98,52 @@ class Notifier
         } catch (\Throwable $e) {
             Log::warning('notification failed', ['kind' => $kind, 'error' => $e->getMessage()]);
         }
-        if ($new && GraphMailer::enabled()) {
-            // Web requests: after the response is sent, so nobody waits for Microsoft 365.
-            app()->runningInConsole() ? $this->email($new) : defer(fn () => $this->email($new));
+        if ($new && config('attendance.mail.driver') !== 'off') {
+            $this->safely(function () use ($new) {
+                Notification::whereIn('id', $new)->update(['mail_status' => 'pending', 'mail_at' => now('UTC')->format('Y-m-d H:i:s.v')]);
+                DB::afterCommit(function () use ($new) {
+                    $deliver = fn () => $this->safely(fn () => $this->email($new));
+                    app()->runningInConsole() ? $deliver() : defer($deliver)->always();
+                });
+            });
         }
 
         return $sent;
     }
 
-    /** Emails the given notifications to their users' addresses (account, then staff record). */
     public function email(array $ids): int
     {
-        $mailer = app(GraphMailer::class);
-        $portal = config('attendance.mail.portal_url');
         $done = 0;
-        foreach (Notification::whereIn('id', $ids)->whereNull('emailed_at')->get() as $n) {
+        foreach (Notification::whereIn('id', $ids)->where('mail_status', 'pending')->get() as $n) {
+            $result = ['mail_status' => 'failed', 'mail_error' => 'Could not prepare email'];
             try {
+                $driver = config('attendance.mail.driver');
                 $user = User::with('employee')->find($n->user_id);
-                $to = self::addressOf($user);
-                if (! $to) {
-                    continue;
-                }
-                $link = $portal.($n->link ?? '/');
-                $text = $n->title."\n\n".($n->body ? $n->body."\n\n" : '')."Open: $link\n\nSIG Workforce. You get this email because something waits for you or was decided for you.";
-                $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-                $html = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1d2a36">'
-                    .'<p style="font-size:16px;font-weight:600;margin:0 0 8px">'.$e($n->title).'</p>'
-                    .($n->body ? '<p style="margin:0 0 16px">'.$e($n->body).'</p>' : '')
-                    .'<p><a href="'.$e($link).'" style="background:#016ccb;color:#fff;padding:8px 14px;border-radius:4px;text-decoration:none">Open in SIG Workforce</a></p>'
-                    .'<p style="font-size:12px;color:#6b7a88;margin-top:24px">You get this email because something waits for you or was decided for you.</p></div>';
-                if ($mailer->send($to, $n->title, $text, $html)) {
-                    $n->forceFill(['emailed_at' => now('UTC')->format('Y-m-d H:i:s.v')])->save();
-                    $done++;
+                $to = GraphMailer::destination(self::addressOf($user));
+                $html = NotificationEmail::render($n);
+                if (! $user?->active) {
+                    $result['mail_error'] = 'Inactive account';
+                } elseif ($driver === 'preview' && app()->environment('local', 'testing')) {
+                    $result = ['mail_status' => 'preview', 'mail_preview' => encrypt($html)];
+                } elseif ($driver === 'log') {
+                    Log::info('Email simulation', ['notification' => $n->id]);
+                    $result = ['mail_status' => 'logged'];
+                } elseif (! $to) {
+                    $result['mail_error'] = 'Missing or invalid recipient or test mailbox';
+                } elseif (! GraphMailer::enabled()) {
+                    $result['mail_error'] = 'Check Graph configuration';
+                } else {
+                    $result['mail_to'] = $to;
+                    $result['mail_error'] = 'Graph did not accept this message';
+                    if (app(GraphMailer::class)->send($to, $n->title, $n->title, $html)) {
+                        $result = ['mail_status' => 'sent', 'mail_to' => $to, 'emailed_at' => now('UTC')->format('Y-m-d H:i:s.v')];
+                        $done++;
+                    }
                 }
             } catch (\Throwable $e) {
-                Log::warning('notification email failed', ['notification' => $n->id, 'error' => $e->getMessage()]);
+                Log::warning('Notification email failed', ['notification' => $n->id, 'exception' => $e::class]);
             }
+            $n->forceFill($result + ['mail_at' => now('UTC')->format('Y-m-d H:i:s.v')])->save();
         }
 
         return $done;

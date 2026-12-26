@@ -745,3 +745,9 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 
 .module-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; }
 .module-form label { flex: 1 1 200px; }
+
+.annual-form, .annual-form fieldset, .annual-form label { min-width: 0; overflow-wrap: anywhere; }
+.annual-form .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); }
+.annual-dialog { width: min(960px, 94vw); border: 1px solid var(--ax-border); border-radius: var(--ax-radius); color: var(--ax-text-body); white-space: normal; text-align: left; }
+.annual-dialog::backdrop { background: rgb(9 31 57 / 48%); }
+.annual-dialog .actions { margin-top: 1rem; }

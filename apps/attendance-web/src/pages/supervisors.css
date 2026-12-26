@@ -1,0 +1,20 @@
+.supervisors header, .sc-actions, .sc-tabs { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:16px 0; }
+.supervisors h1, .sc-actions input { margin:0 auto 0 0; }
+.sc-actions input { width:min(100%,340px); }
+.sc-tabs button[aria-pressed=true] { background:var(--ax-brand); color:white; border-color:var(--ax-brand); }
+.sc-table, .supervisors dialog { background:white; border:1px solid var(--ax-border); border-radius:12px; overflow:hidden; }
+.sc-row { display:grid; grid-template-columns:1.2fr 1fr 1fr minmax(100px,1fr); gap:12px; align-items:center; padding:14px 18px; margin:0; font-weight:400; border-bottom:1px solid var(--ax-border); overflow-wrap:anywhere; }
+.sc-head, .sc-row:has(input:checked) { background:var(--ax-brand-soft); color:var(--ax-brand-hover); }
+.sc-head { font-weight:700; }
+.sc-row small { display:block; color:var(--ax-text-muted); }
+.sc-row b { display:none; }
+.sc-table > p { padding:16px; }
+.supervisors dialog { width:min(480px,94vw); padding:24px; max-height:85vh; overflow:auto; color:inherit; }
+.supervisors dialog::backdrop { background:#09204380; }
+.supervisors dialog input { display:block; width:100%; margin-top:6px; }
+.supervisors dialog .sc-actions { justify-content:flex-end; }
+@media(max-width:760px) {
+  .sc-head { display:none; }
+  label.sc-row { grid-template-columns:1fr; gap:8px; }
+  .sc-row b { display:block; color:var(--ax-text-muted); font-size:12px; }
+}

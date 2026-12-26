@@ -219,6 +219,8 @@ export interface LeaveBalance {
 }
 
 export interface LeaveRequest {
+  annual_form?: Record<string, string | null> | null;
+  certificate?: boolean;
   id: number;
   employee_id: string;
   employee_name: string | null;
@@ -235,6 +237,11 @@ export interface LeaveRequest {
   cancelled: { at: string | null; note: string | null } | null;
   /** The decision the signed-in user may give now. */
   step: 'supervisor' | 'hr' | null;
+  workflow?: {
+    name: string | null; task_id: number | null; returned: boolean;
+    decisions: string[]; action: string | null;
+    history: { name: string; action: string; actor: string; decision: string; note: string | null; round: number }[];
+  } | null;
   can_cancel: boolean;
 }
 

@@ -47,7 +47,7 @@ final class Modules
             'delete' => 'Cancel approved leave and leave records',
         ]],
         'directory_changes' => ['Manager changes', 'Workflows', [
-            'update' => 'Act on the HR step of a manager change (within scope)',
+            'update' => 'Confirm Entra supervisors and act on manager changes (within scope)',
         ]],
         'workflows' => ['Workflows', 'Administration', [
             'create' => 'Draft workflows, record office holders and teams (within scope)',

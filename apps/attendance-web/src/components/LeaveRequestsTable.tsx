@@ -1,3 +1,4 @@
+import { AnnualDialog } from './AnnualLeaveForm';
 import type { ReactNode } from 'react';
 import { LEAVE_STATUS, dateRange, daysText, type LeaveRequest } from '../types';
 
@@ -52,20 +53,26 @@ export default function LeaveRequestsTable({
               <td>{dateRange(r.start_date, r.end_date)}</td>
               <td>{daysText(r.days)}</td>
               <td>
-                <span className={`status status-${r.status}`}>{LEAVE_STATUS[r.status]}</span>
+                <span className={`status status-${r.status}`}>{r.workflow?.name || LEAVE_STATUS[r.status]}</span>
               </td>
               <td className="reason">
                 <small>
                   Requested {r.requested_at}
                   {r.requested_by && r.requested_by !== r.employee_name ? ` by ${r.requested_by}` : ''}
-                  {r.supervisor && (
+                  {r.workflow?.history.map((entry, i) => <div key={i}>
+                    {entry.name} · {entry.actor} · {entry.decision === 'approve'
+                      ? ({ recommend: 'Recommended', complete: 'Completed' }[entry.action] || 'Approved')
+                      : entry.decision === 'return' ? 'Returned' : 'Rejected'}
+                    {entry.note && <em> — “{entry.note}”</em>}
+                  </div>)}
+                  {!r.workflow && r.supervisor && (
                     <>
                       <br />
                       Supervisor: {r.supervisor.by} · {r.supervisor.at}
                       {r.supervisor.note && <em> — “{r.supervisor.note}”</em>}
                     </>
                   )}
-                  {r.hr && (
+                  {!r.workflow && r.hr && (
                     <>
                       <br />
                       HR: {r.hr.by} · {r.hr.at}
@@ -83,6 +90,8 @@ export default function LeaveRequestsTable({
               </td>
               <td>
                 <div className="actions">
+                  {r.annual_form && <AnnualDialog request={r} />}
+                  {r.certificate && <a href={`/attendance/api/v1/me/leave-requests/${r.id}/certificate.pdf`} download>Download certificate and approval letter (PDF)</a>}
                   {actions?.(r)}
                   {onCancel && r.can_cancel && (
                     <button type="button" className="small secondary" onClick={() => onCancel(r)}>

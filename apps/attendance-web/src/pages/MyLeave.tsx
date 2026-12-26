@@ -1,3 +1,5 @@
+import { Link, useSearchParams } from 'react-router-dom';
+import { AnnualDialog, AnnualLeaveForm } from '../components/AnnualLeaveForm';
 import type { CalendarView } from '../components/Outlook';
 import OutlookNotices from '../components/OutlookNotices';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -17,9 +19,12 @@ interface MyLeaveData {
 }
 
 export default function MyLeave() {
+  const [search] = useSearchParams();
+  const target = Number(search.get('request')) || 0;
   const [year, setYear] = useState(Number(localToday().slice(0, 4)));
   const [data, setData] = useState<MyLeaveData | null>(null);
   const [form, setForm] = useState({ leave_type_id: '', start_date: localToday(1), end_date: localToday(1), reason: '' });
+  const [annual, setAnnual] = useState<Record<string, string | null>>({});
   const [preview, setPreview] = useState<{ days: number; available: number | null } | null>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -28,13 +33,13 @@ export default function MyLeave() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api<MyLeaveData>(`/me/leave?year=${year}`);
+      const result = await api<MyLeaveData>(`/me/leave?year=${year}&request=${target}`);
       setData(result);
       setForm((f) => (f.leave_type_id || !result.types.length ? f : { ...f, leave_type_id: String(result.types.find((t) => t.code === 'annual')?.id ?? result.types[0].id) }));
     } catch (e) {
       setError(describeError(e));
     }
-  }, [year]);
+  }, [year, target]);
 
   useEffect(() => {
     load();
@@ -60,13 +65,14 @@ export default function MyLeave() {
     setError('');
     setDone('');
     try {
-      const result = await api<{ status: string; days: number }>('/me/leave-requests', {
-        method: 'POST', body: { ...form, leave_type_id: Number(form.leave_type_id), ...(noticeId ? { notice_id: noticeId } : {}) },
+      const result = await api<{ status: string; days: number; workflow?: LeaveRequest['workflow'] }>('/me/leave-requests', {
+        method: 'POST', body: { ...form, ...(chosen?.code === 'annual' ? { annual_form: annualValues } : {}), leave_type_id: Number(form.leave_type_id), ...(noticeId ? { notice_id: noticeId } : {}) },
       });
       setDone(
         `Request sent for ${daysText(result.days)} working day${result.days === 1 ? '' : 's'}. ` +
-          (result.status === 'pending_hr' ? 'It goes straight to HR (there is no supervisor account for your unit).' : 'Your supervisor decides first.'),
+          (result.workflow?.name ? `Current step · ${result.workflow.name}` : result.status === 'pending_hr' ? 'It goes straight to HR (there is no supervisor account for your unit).' : 'Your supervisor decides first.'),
       );
+      setAnnual({});
       setForm({ ...form, reason: '' });
       setNoticeId(null);
       load();
@@ -75,6 +81,20 @@ export default function MyLeave() {
       else if (e instanceof ApiError && e.code === 'LEAVE_OVERLAP') setError('You already have leave or a request on some of these dates. Link that request to the Outlook absence instead, or change the dates.');
       else if (e instanceof ApiError && e.code === 'OUTSIDE_NOTICE_DATES') setError('These dates are outside the Outlook absence. Unlink the absence to request other dates.');
       else setError(describeError(e));
+    }
+  }
+
+  async function resubmit(r: LeaveRequest) {
+    const reason = window.prompt('Update the reason or supporting details. To change dates, cancel and submit a new request.', r.reason ?? '');
+    if (!reason?.trim()) return;
+    setError('');
+    setDone('');
+    try {
+      await api(`/me/leave-requests/${r.id}/resubmit`, { method: 'POST', body: { reason } });
+      setDone('Request resubmitted for review.');
+      load();
+    } catch (e) {
+      setError(describeError(e));
     }
   }
 
@@ -99,6 +119,9 @@ export default function MyLeave() {
   }
 
   const chosen = data?.types.find((t) => String(t.id) === form.leave_type_id);
+  const annualValues = {
+    years: form.start_date.slice(0, 4), applied: preview ? String(preview.days) : '', ...annual,
+  };
   const span = preview ? 1 + (Date.parse(form.end_date) - Date.parse(form.start_date)) / 86400000 : 0;
   const over = preview && preview.available !== null && preview.days > preview.available;
 
@@ -108,6 +131,7 @@ export default function MyLeave() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
 
+      {target ? <p>Request #{target} · <Link to="/my-leave">All my leave</Link></p> : <>
       <div className="toolbar">
         <label>
           Year
@@ -174,6 +198,8 @@ export default function MyLeave() {
           To (last day away)
           <input type="date" value={form.end_date} min={form.start_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required />
         </label>
+        {chosen?.code === 'annual' && <AnnualLeaveForm values={annualValues} end={form.end_date}
+          change={(key, value) => setAnnual(previous => ({ ...previous, [key]: value }))} />}
         <label className="wide">
           Reason <small>(optional)</small>
           <textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={1000} rows={2} />
@@ -197,9 +223,13 @@ export default function MyLeave() {
         </div>
       </form>
 
+      </>}
       <section className="card">
-        <h2>My requests</h2>
-        <LeaveRequestsTable requests={data?.requests ?? []} showEmployee={false} onCancel={cancel} empty="No leave requests yet." />
+        <h2>{target ? 'Leave request' : 'My requests'}</h2>
+        <LeaveRequestsTable requests={(data?.requests ?? []).filter(r => !target || r.id === target)} showEmployee={false} onCancel={cancel}
+          actions={r => r.workflow?.returned && (r.type.code === 'annual'
+            ? <AnnualDialog request={r} saved={() => { setDone('Request resubmitted for review.'); load(); }} />
+            : <button type="button" className="small primary" onClick={() => resubmit(r)}>Edit and resubmit</button>)} empty={target ? 'Request unavailable.' : 'No leave requests yet.'} />
       </section>
     </>
   );

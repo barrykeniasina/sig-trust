@@ -8,14 +8,19 @@ use App\Models\LeaveEntitlement;
 use App\Models\LeaveRecord;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Services\Leave\AnnualLeaveForm;
+use App\Services\Leave\AnnualLeavePdf;
 use App\Services\Leave\LeaveService;
 use App\Services\Microsoft\CalendarPilot;
 use App\Services\Microsoft\OutlookNotices;
 use App\Services\Organisation\OrgStructure;
 use App\Support\Audit;
+use App\Services\Workflow\WorkflowException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Leave: officers' own balances and requests; supervisor and HR approvals; HR's balances,
@@ -47,8 +52,10 @@ class LeaveController extends Controller
             'types' => $types->map->toPublic(),
             'balances' => $types->filter(fn ($t) => isset($balances[$t->id]))->values()
                 ->map(fn (LeaveType $t) => ['type' => $t->toPublic()] + $balances[$t->id]),
-            'requests' => LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee'])
-                ->where('employee_id', $user->employee_id)->orderByDesc('start_date')->limit(100)->get()
+            'requests' => LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee', 'currentRecord'])
+                ->where('employee_id', $user->employee_id)
+                ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
+                ->orderByDesc('start_date')->limit(100)->get()
                 ->map(fn ($r) => $this->present($r, $request)),
         ];
     }
@@ -92,13 +99,24 @@ class LeaveController extends Controller
                 return response()->json(['error' => 'OUTSIDE_NOTICE_DATES'], 422);
             }
         }
-        $result = $this->leave->submit($user, $employee, LeaveType::find($data['leave_type_id']), $data['start_date'], $data['end_date'], $data['reason'] ?? null,
-            $notice ? fn (LeaveRequest $created) => OutlookNotices::linkSubmitted($user, $notice, $created) : null);
+        $type = LeaveType::findOrFail($data['leave_type_id']);
+        $form = AnnualLeaveForm::read($request, $type->code, $data['end_date']);
+        $result = $this->leave->submit($user, $employee, $type, $data['start_date'], $data['end_date'], $data['reason'] ?? null,
+            function (LeaveRequest $created) use ($user, $notice, $form) {
+                if ($form !== null) {
+                    $created->annual_form = $form;
+                    $created->save();
+                }
+                if ($notice) {
+                    OutlookNotices::linkSubmitted($user, $notice, $created);
+                }
+            });
         if (is_array($result)) {
             return $this->refused($result);
         }
 
-        return response()->json(['id' => $result->id, 'status' => $result->status, 'days' => $result->days], 201);
+        return response()->json(['id' => $result->id, 'status' => $result->status, 'days' => $result->days,
+            'workflow' => $this->leave->workflow->details($result, $user)], 201);
     }
 
     /** GET /leave-requests?status=pending|all&year=: the approval queue (supervisor: their scope; HR, admin, auditor: all). */
@@ -110,6 +128,7 @@ class LeaveController extends Controller
         $year = $this->year($request);
         $requests = LeaveRequest::with(['type', 'requester', 'supervisorDecider', 'hrDecider', 'employee'])
             ->tap(fn ($q) => $user->limitToVisible($q))
+            ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
             ->when($status === 'pending', fn ($q) => $q->whereIn('status', LeaveRequest::PENDING))
             ->when(! in_array($status, ['pending', 'all'], true), fn ($q) => $q->where('status', $status))
             ->when($status !== 'pending', fn ($q) => $q->whereYear('start_date', $year))
@@ -119,13 +138,54 @@ class LeaveController extends Controller
         return ['requests' => $requests->map(fn ($r) => $this->present($r, $request))];
     }
 
-    /** POST /leave-requests/{id}/decision {decision: approve|reject, note} */
+    /** A task grants access to this request only, without broader team visibility. */
+    public function assigned(Request $request)
+    {
+        $ids = $this->leave->workflow->assigned($request->user());
+        $requests = LeaveRequest::with(['employee', 'type', 'requester', 'supervisorDecider', 'hrDecider'])
+            ->whereInList('id', $ids)->whereIn('status', LeaveRequest::PENDING)->orderBy('created_at')->get();
+
+        return response()->json(['requests' => $requests->map(fn ($r) => $this->present($r, $request))
+            ->filter(fn ($r) => $r['workflow']['task_id'] ?? false)->values()])->header('Cache-Control', 'private, no-store');
+    }
+
     public function decide(Request $request, int $id)
     {
-        $data = $request->validate(['decision' => 'required|in:approve,reject', 'note' => 'required_if:decision,reject|nullable|string|max:1000']);
-        $result = $this->leave->decide($request->user(), LeaveRequest::findOrFail($id), $data['decision'] === 'approve', $data['note'] ?? null);
+        $data = $request->validate(['decision' => 'required|in:approve,reject,return', 'task_id' => 'nullable|integer:strict|min:1',
+            'note' => 'required_if:decision,reject,return|nullable|string|max:1000']);
+        try {
+            $result = $this->leave->decide($request->user(), LeaveRequest::findOrFail($id), $data['decision'],
+                $data['note'] ?? null, $data['task_id'] ?? null);
+        } catch (WorkflowException $e) {
+            return response()->json(['error' => $e->reason], $e->status);
+        }
 
         return isset($result['error']) ? $this->refused($result) : $result;
+    }
+
+    public function resubmit(Request $request, int $id)
+    {
+        $data = $request->validate(['reason' => 'required|string|max:1000']);
+        try {
+            return DB::transaction(function () use ($request, $id, $data) {
+                $leave = LeaveRequest::where('employee_id', $request->user()->employee_id)
+                    ->where('requested_by', $request->user()->id)->lockForUpdate()->findOrFail($id);
+                $check = $this->leave->check($leave->employee, $leave->type,
+                    $leave->start_date->toDateString(), $leave->end_date->toDateString(), $id);
+                if (isset($check['error'])) {
+                    return $this->refused($check);
+                }
+                $form = AnnualLeaveForm::read($request, $leave->type->code, $leave->end_date->toDateString(), $leave->annual_form);
+                if ($form !== null) {
+                    $leave->annual_form = $form;
+                }
+                $this->leave->workflow->resubmit($leave, $request->user(), $data['reason']);
+
+                return response()->noContent();
+            });
+        } catch (WorkflowException $e) {
+            return response()->json(['error' => $e->reason], $e->status);
+        }
     }
 
     /** POST /leave-requests/{id}/cancel {note} */
@@ -137,14 +197,19 @@ class LeaveController extends Controller
         return isset($result['error']) ? $this->refused($result) : $result;
     }
 
+    private function balanceStaff(Request $request)
+    {
+        return Employee::where('employment_status', 'active')->whereNull('status_hold')
+            ->tap(fn ($q) => $request->user()->limitToVisible($q));
+    }
+
     /** GET /leave/balances?year=&unit_id=: everyone's balances (HR, admin). */
     public function balances(Request $request, OrgStructure $org)
     {
         $data = $request->validate(['unit_id' => 'nullable|integer']);
         $year = $this->year($request);
         $types = LeaveType::where('tracks_balance', true)->orderBy('name')->get();
-        $people = Employee::where('employment_status', 'active')
-            ->tap(fn ($q) => $request->user()->limitToVisible($q))
+        $people = $this->balanceStaff($request)
             ->when($data['unit_id'] ?? null, fn ($q, $unit) => $q->whereIn('department_id', $org->subtreeIds($unit)))
             ->orderBy('display_name')->get(['employee_id', 'display_name', 'department_id']);
         $balances = $this->leave->balances($people->pluck('employee_id')->map(fn ($id) => (string) $id)->all(), $year);
@@ -181,19 +246,70 @@ class LeaveController extends Controller
             return response()->json(['error' => 'OWN_RECORD_NOT_ALLOWED'], 403);
         }
         $row = LeaveEntitlement::firstOrNew(['employee_id' => $data['employee_id'], 'leave_type_id' => $data['leave_type_id'], 'year' => $data['year']]);
+        $this->saveBalance($request, $row, $data['entitled_days'], $data['adjusted_days'], $data['note']);
+
+        return ['saved' => true];
+    }
+
+    /** Update yearly entitlements together. Missing leave types and individual adjustments stay untouched. */
+    public function bulkBalances(Request $request)
+    {
+        $data = $request->validate([
+            'employee_ids' => 'required|array|list|min:1',
+            'employee_ids.*' => 'required|string|max:50|distinct:strict',
+            'year' => 'required|integer|min:2000|max:2100',
+            'days' => 'required|array:annual,sick|min:1',
+            'days.*' => 'required|numeric|min:0|max:365|multiple_of:0.5',
+            'note' => 'required|string|min:3|max:500',
+        ]);
+        $ids = $data['employee_ids'];
+        $user = $request->user();
+        if ($user->employee_id !== null && in_array((string) $user->employee_id, $ids, true)) {
+            return response()->json(['error' => 'OWN_RECORD_NOT_ALLOWED'], 403);
+        }
+
+        return DB::transaction(function () use ($request, $data, $ids) {
+            $staff = $this->balanceStaff($request)->whereInList('employee_id', $ids)
+                ->orderBy('employee_id')->lockForUpdate()->pluck('employee_id')->map(fn ($id) => (string) $id)->all();
+            // Compare canonical IDs too, since SQL Server may match differently cased input.
+            if (count($staff) !== count($ids) || array_diff($staff, $ids)) {
+                throw ValidationException::withMessages(['employee_ids' => 'Some officers are no longer available in your scope. Reload balances and select again.']);
+            }
+            $types = LeaveType::where('active', true)->where('tracks_balance', true)
+                ->whereIn('code', array_keys($data['days']))->get();
+            if ($types->count() !== count($data['days'])) {
+                throw ValidationException::withMessages(['days' => 'Select an active leave type that tracks balances.']);
+            }
+            $rows = LeaveEntitlement::where('year', $data['year'])->whereInList('employee_id', $staff)
+                ->whereIn('leave_type_id', $types->modelKeys())->lockForUpdate()->get()
+                ->keyBy(fn ($row) => $row->employee_id.'|'.$row->leave_type_id);
+            foreach ($staff as $id) {
+                foreach ($types as $type) {
+                    $row = $rows->get($id.'|'.$type->id) ?? new LeaveEntitlement([
+                        'employee_id' => $id, 'leave_type_id' => $type->id, 'year' => $data['year'],
+                    ]);
+                    $this->saveBalance($request, $row, $data['days'][$type->code], $row->adjusted_days ?? 0, $data['note']);
+                }
+            }
+
+            return ['officers' => count($staff), 'balances' => count($staff) * $types->count()];
+        });
+    }
+
+    private function saveBalance(Request $request, LeaveEntitlement $row, float $entitled, float $adjusted, string $note): void
+    {
+        $user = $request->user();
         $before = $row->exists ? ['entitled' => $row->entitled_days, 'adjusted' => $row->adjusted_days] : null;
         $row->fill([
-            'entitled_days' => round($data['entitled_days'] * 2) / 2, 'adjusted_days' => round($data['adjusted_days'] * 2) / 2,
-            'note' => $data['note'], 'updated_by' => $user->id,
+            'entitled_days' => round($entitled * 2) / 2, 'adjusted_days' => round($adjusted * 2) / 2,
+            'note' => $note, 'updated_by' => $user->id,
         ]);
         $row->carried_over_days ??= 0;
         $row->save();
-        Audit::record(Audit::actorFor($user), 'leave.balance_set', 'employee:'.$data['employee_id'], [
-            'type' => $data['leave_type_id'], 'year' => $data['year'], 'before' => $before,
+        Audit::record(Audit::actorFor($user), 'leave.balance_set', 'employee:'.$row->employee_id, [
+            'type' => $row->leave_type_id, 'year' => $row->year, 'before' => $before,
             'entitled' => $row->entitled_days, 'adjusted' => $row->adjusted_days,
         ]);
-
-        return ['saved' => true];
     }
 
     /** POST /leave/carry-over {year}: bring unused days from the year before (HR). */
@@ -313,11 +429,28 @@ class LeaveController extends Controller
         return ['cancelled' => true];
     }
 
+    public function certificate(Request $request, int $id)
+    {
+        $employee = $request->user()->employee_id;
+        abort_unless($employee, 404);
+        $leave = LeaveRequest::where('employee_id', $employee)->where('status', 'approved')
+            ->whereHas('type', fn ($q) => $q->where('code', 'annual'))->findOrFail($id);
+        $record = $leave->currentRecord()->where('category', 'annual')->firstOrFail();
+
+        return response(AnnualLeavePdf::render($leave, $record), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="annual-leave-'.$id.'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     private function present(LeaveRequest $r, Request $request): array
     {
         $user = $request->user();
         $tz = config('attendance.timezone');
         $own = $user->employee_id !== null && (string) $user->employee_id === (string) $r->employee_id;
+        $workflow = $this->leave->workflow->details($r, $user);
+        $step = $this->leave->decisionFor($user, $r);
         $when = fn ($at) => $at ? Carbon::parse($at)->setTimezone($tz)->format('Y-m-d H:i') : null;
 
         return [
@@ -336,7 +469,11 @@ class LeaveController extends Controller
             'hr' => $r->hr_decided_by ? ['by' => $r->hrDecider?->display_name, 'at' => $when($r->hr_decided_at), 'note' => $r->hr_note] : null,
             'cancelled' => $r->cancelled_at ? ['at' => $when($r->cancelled_at), 'note' => $r->cancel_note] : null,
             // The decision this user may give now: supervisor, hr, or null.
-            'step' => $this->leave->decisionFor($user, $r),
+            'workflow' => $workflow,
+            'step' => $step,
+            'annual_form' => ($own || $step || ($workflow['task_id'] ?? null)) ? $r->annual_form : null,
+            'certificate' => $own && $r->status === 'approved' && $r->type->code === 'annual'
+                && $r->currentRecord?->category === 'annual',
             'can_cancel' => ($own && $r->isPending()) || ($user->may('leave_admin', 'delete') && ! $own && ($r->isPending() || $r->status === 'approved')),
         ];
     }

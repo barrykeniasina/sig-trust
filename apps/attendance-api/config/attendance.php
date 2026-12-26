@@ -101,6 +101,7 @@ return [
     // driver: off (default) | log (write to the log, send nothing) | graph.
     'mail' => [
         'driver' => env('ATTENDANCE_MAIL_DRIVER') ?: 'off',
+        'test_to' => trim((string) env('ATTENDANCE_MAIL_TEST_TO', '')),
         'sender' => env('ATTENDANCE_MAIL_SENDER') ?: null,
         'tenant_id' => env('ATTENDANCE_MAIL_TENANT_ID') ?: env('ENTRA_TENANT_ID'),
         'client_id' => env('ATTENDANCE_MAIL_CLIENT_ID') ?: env('ENTRA_CLIENT_ID'),

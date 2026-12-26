@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\SupervisorConfirmationController;
 use App\Http\Controllers\Api\ReportingController;
 use App\Http\Controllers\Api\ReportingGroupController;
 use App\Http\Controllers\Api\DirectoryLinkController;
@@ -54,9 +55,12 @@ Route::prefix('attendance/api')->group(function () {
         // perm:module,action (see App\Support\Modules and the Roles and permissions screen).
         Route::middleware('role')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
+            Route::get('/directory-changes/supervisors', [SupervisorConfirmationController::class, 'index']);
+            Route::post('/directory-changes/supervisors', [SupervisorConfirmationController::class, 'store']);
             Route::get('/org/employee-directory', [ReportingController::class, 'directory']);
             Route::post('/org/employee-directory/reviews', [ReportingController::class, 'decide']);
             Route::post('/org/employee-directory/matches', [DirectoryLinkController::class, 'matches']);
+            Route::post('/org/employee-directory/onboard', [DirectoryLinkController::class, 'onboard']);
             Route::post('/org/employee-directory/links', [DirectoryLinkController::class, 'store']);
             Route::delete('/org/employee-directory/links/{id}', [DirectoryLinkController::class, 'destroy'])->whereNumber('id');
             Route::get('/org/reporting-groups', [ReportingGroupController::class, 'index']);
@@ -79,6 +83,7 @@ Route::prefix('attendance/api')->group(function () {
                 Route::post('/approval-party-members/{id}/end', [WorkflowController::class, 'endMember'])->whereNumber('id');
             });
             Route::middleware('perm:workflows,update')->group(function () {
+                Route::post('/workflows/tasks/{id}/reassign', [WorkflowController::class, 'reassign'])->whereNumber('id');
                 Route::post('/workflows/{id}/publish', [WorkflowController::class, 'publish'])->whereNumber('id');
                 Route::post('/workflows/{id}/retire', [WorkflowController::class, 'retire'])->whereNumber('id');
                 Route::put('/workflows/second-person', [WorkflowController::class, 'secondPerson']);
@@ -89,6 +94,8 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/org/reporting-lines/refresh', [ReportingController::class, 'refresh'])->middleware('throttle:3,1,reporting');
             // Filters and forms: limited to the people in the user's scope.
             Route::get('/reference', [AttendanceController::class, 'reference']);
+            Route::get('/email-delivery', [NotificationController::class, 'history']);
+            Route::get('/email-delivery/{id}', [NotificationController::class, 'preview'])->whereNumber('id');
             // The bell: own notifications only.
             Route::get('/notifications', [NotificationController::class, 'index']);
             Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
@@ -100,6 +107,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/me/attendance', [AttendanceController::class, 'mine']);
             Route::get('/me/performance', [AttendanceController::class, 'myPerformance']);
             Route::get('/me/performance.pdf', [AttendanceController::class, 'myPerformancePdf']);
+            Route::get('/me/leave-requests/{id}/certificate.pdf', [LeaveController::class, 'certificate'])->whereNumber('id');
             Route::get('/me/leave', [LeaveController::class, 'mine']);
             Route::get('/leave/days', [LeaveController::class, 'preview']);
             // Clock in with QR (1.1.19): my photo and my QR card.
@@ -112,6 +120,7 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:self_service,create')->group(function () {
             Route::post('/corrections', [CorrectionController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
+            Route::post('/me/leave-requests/{id}/resubmit', [LeaveController::class, 'resubmit'])->whereNumber('id');
             Route::post('/me/leave-requests', [LeaveController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/photo', [MyIdentityController::class, 'storePhoto']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/card', [MyIdentityController::class, 'storeCard']);
@@ -183,6 +192,7 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:attendance_review,create')->post('/manual-events', [AttendanceController::class, 'storeManual']);
 
         // Leave approvals (supervisor decision) and leave administration (HR)
+        Route::middleware('role')->get('/leave-requests/assigned', [LeaveController::class, 'assigned']);
         Route::middleware('perm:leave_approval,read')->get('/leave-requests', [LeaveController::class, 'index']);
         // The decision step (supervisor or HR) is checked in LeaveService.
         Route::middleware('role')->post('/leave-requests/{id}/decision', [LeaveController::class, 'decide'])->whereNumber('id');
@@ -195,6 +205,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/leave', [LeaveController::class, 'storeRecord']);
         });
         Route::middleware('perm:leave_admin,update')->group(function () {
+            Route::put('/leave/balances/bulk', [LeaveController::class, 'bulkBalances']);
             Route::put('/leave/balances', [LeaveController::class, 'updateBalance']);
             Route::post('/leave/carry-over', [LeaveController::class, 'carryOver']);
         });

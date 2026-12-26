@@ -28,8 +28,7 @@ final class DirectoryLinks
         throw ValidationException::withMessages(['link' => $message]);
     }
 
-    /** Suggestions are hints. Only a reviewed, still-eligible pair can be saved. */
-    public function candidates(array $state, string $oid, User $actor, bool $lock = false): array
+    private function unlinkedMember(array $state, string $oid, User $actor): array
     {
         $chart = $state['chart'];
         if ($state['demo'] || ! $chart || $state['failure'] || ! $state['success']
@@ -38,7 +37,8 @@ final class DirectoryLinks
         }
         $person = $chart['connected'][$oid] ?? $chart['unresolved'][$oid] ?? null;
         $identity = $chart['directory'][$oid] ?? null;
-        if (! $person || ! $identity || ! isset($this->review->members($state, $actor)[$oid]) || ! empty($identity['disabled']) || ! empty($identity['conflict'])
+        $member = $this->review->members($state, $actor)[$oid] ?? null;
+        if (! $person || ! $identity || ! $member || ! empty($identity['disabled']) || ! empty($identity['conflict'])
             || in_array('conflicting_records', $person['issues'], true)) {
             $this->reject('This identity is unavailable or has conflicting directory records.');
         }
@@ -47,6 +47,15 @@ final class DirectoryLinks
             $this->reject('This identity already has a link. Reload the directory.');
         }
 
+        return $member;
+    }
+
+    /** Suggestions are hints. Only a reviewed, still-eligible pair can be saved. */
+    public function candidates(array $state, string $oid, User $actor, bool $lock = false): array
+    {
+        $person = $this->unlinkedMember($state, $oid, $actor);
+        $chart = $state['chart'];
+        $identity = $chart['directory'][$oid];
         $staff = Employee::whereIn('department_id', $this->units($actor))->whereNull('status_hold')
             ->where('employment_status', 'active')->whereNull('entra_object_id')
             ->whereNotIn('employee_id', DB::table('directory_links')->select('employee_id'))
@@ -99,17 +108,92 @@ final class DirectoryLinks
                     || ($data['user_id'] !== null && $data['user_id'] !== ($match['account']['id'] ?? null))) {
                     $this->reject('The member, employee or account changed. Review the match again.');
                 }
-                $id = DB::table('directory_links')->insertGetId([
-                    'tenant_id' => $state['chart']['tenant'], 'object_id' => $data['object_id'],
-                    'employee_id' => $match['employee'], 'user_id' => $data['user_id'],
-                    'approval_reference' => $data['approval_reference'], 'created_by' => $actor->id,
-                    'created_at' => now()->format('Y-m-d H:i:s.v'),
-                ]);
-                Audit::record(Audit::actorFor($actor), 'directory.linked', 'directory-link:'.$id,
-                    ['employee' => $match['employee'], 'user_id' => $data['user_id'], 'approval' => $data['approval_reference']]);
+                $this->recordLink($state, $data, $actor, $data['user_id']);
             });
         } catch (UniqueConstraintViolationException) {
             $this->reject('An identity, employee or account is already linked. Reload the directory.');
+        }
+    }
+
+    private function recordLink(array $state, array $data, User $actor, ?int $userId): void
+    {
+        $id = DB::table('directory_links')->insertGetId([
+            'tenant_id' => $state['chart']['tenant'], 'object_id' => $data['object_id'],
+            'employee_id' => $data['employee_id'], 'user_id' => $userId,
+            'approval_reference' => $data['approval_reference'], 'created_by' => $actor->id,
+            'created_at' => now()->format('Y-m-d H:i:s.v'),
+        ]);
+        Audit::record(Audit::actorFor($actor), 'directory.linked', 'directory-link:'.$id,
+            ['employee' => $data['employee_id'], 'user_id' => $userId, 'approval' => $data['approval_reference']]);
+    }
+
+    /** Return only a reason for conflicts, even if the matching record is outside the actor's scope. */
+    public function onboarding(array $state, string $oid, User $actor): array
+    {
+        $member = $this->unlinkedMember($state, $oid, $actor);
+        $unit = $member['unitId'] ?? null;
+        if (! $unit || ! in_array($unit, $this->units($actor), true)) {
+            return ['reason' => 'Review the organisation placement before creating an employee.'];
+        }
+        $identity = $state['chart']['directory'][$oid];
+        $email = strtolower(trim($identity['mail'] ?? ''));
+        $name = trim($member['displayName'] ?? '');
+        $number = trim($identity['employeeId'] ?? '');
+        $title = $member['jobTitle'] ?? null;
+        if (! $name || mb_strlen($name) > 200 || mb_strlen($title ?? '') > 200
+            || validator(['email' => $email], ['email' => 'required|email:rfc|max:254'])->fails()) {
+            return ['reason' => 'Check the name, job title and work email in AD before creating an employee.'];
+        }
+        foreach ($state['chart']['directory'] as $id => $other) {
+            if ($id !== $oid && (strtolower(trim($other['mail'] ?? '')) === $email
+                || ($number !== '' && strcasecmp(trim($other['employeeId'] ?? ''), $number) === 0))) {
+                return ['reason' => 'Multiple directory members share an email or employee number. Check with HR.'];
+            }
+        }
+        if (Employee::whereRaw('LOWER(email) = ?', [$email])->orWhereRaw('LOWER(display_name) = ?', [mb_strtolower($name)])->exists()
+            || User::whereRaw('LOWER(email) = ?', [$email])->orWhereRaw('LOWER(username) = ?', [$email])->exists()) {
+            return ['reason' => 'A possible record already exists. Review existing matches or ask HR to check inactive and linked records.'];
+        }
+        $profile = ['name' => $name, 'email' => $email, 'title' => $title, 'unit' => $this->org->path($unit),
+            'unitId' => $unit, 'number' => $number];
+
+        return $profile + ['revision' => hash('sha256', json_encode([
+            'onboard', $state['chart']['tenant'], $oid, $state['success'], $profile,
+        ], JSON_THROW_ON_ERROR))];
+    }
+
+    public function onboard(array $state, array $data, User $actor): void
+    {
+        try {
+            DB::transaction(function () use ($state, $data, $actor) {
+                $profile = $this->onboarding($state, $data['object_id'], $actor);
+                if (($profile['revision'] ?? null) !== $data['revision']) {
+                    $this->reject($profile['reason'] ?? 'The directory or placement changed. Review the member again.');
+                }
+                $id = $data['employee_id'];
+                if ($profile['number'] !== '' && strcasecmp($profile['number'], $id) !== 0) {
+                    $this->reject('The employee number differs from Entra. Check with HR before proceeding.');
+                }
+                foreach ($state['chart']['directory'] as $oid => $identity) {
+                    if ($oid !== $data['object_id'] && strcasecmp(trim($identity['employeeId'] ?? ''), $id) === 0) {
+                        $this->reject('Check this employee number with HR. It appears on another directory member.');
+                    }
+                }
+                if (Employee::whereRaw('LOWER(employee_id) = ? OR LOWER(hr_reference) = ?', [strtolower($id), strtolower($id)])->exists()
+                    || User::where('employee_id', $id)->exists()) {
+                    $this->reject('This number is already in use. Review existing matches or check with HR.');
+                }
+                Employee::create([
+                    'employee_id' => $id, 'hr_reference' => $id, 'source' => 'manual', 'employment_status' => 'active',
+                    'display_name' => $profile['name'], 'email' => $profile['email'],
+                    'department_id' => $profile['unitId'], 'position_title' => $profile['title'],
+                ]);
+                Audit::record(Audit::actorFor($actor), 'employee.created', 'employee:'.$id,
+                    ['source' => 'manual', 'unit' => $profile['unitId'], 'approval' => $data['approval_reference']]);
+                $this->recordLink($state, $data, $actor, null);
+            });
+        } catch (UniqueConstraintViolationException) {
+            $this->reject('The employee or link already exists. Review matches again.');
         }
     }
 

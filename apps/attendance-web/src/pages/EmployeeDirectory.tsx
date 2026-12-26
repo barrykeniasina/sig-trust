@@ -128,6 +128,7 @@ export default function EmployeeDirectory() {
           <h1>Employee Directory</h1>
           <span>{data?.demo ? 'Synthetic preview' : 'Staff in linked groups approved for the directory'}</span>
         </div>
+        {user.supervisor_confirmation && <Link className="button" to="/directory-changes/supervisors">Supervisors to confirm</Link>}
         {user.reporting_access && <Link className="button" to="/organisation?view=reporting-lines"><Network size={16} />Reporting lines</Link>}
         <button onClick={load} disabled={busy}><RefreshCw size={15} />Reload directory</button>
       </header>

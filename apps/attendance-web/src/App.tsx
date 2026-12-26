@@ -1,3 +1,5 @@
+import EmailDelivery from './pages/EmailDelivery';
+import { Mail } from 'lucide-react';
 import { ENV_NAME } from './environment';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -23,6 +25,7 @@ import People from './pages/People';
 import EmployeeDirectory from './pages/EmployeeDirectory';
 import Payroll from './pages/Payroll';
 import Roles from './pages/Roles';
+import Supervisors from './pages/Supervisors';
 import Workflows from './pages/Workflows';
 import Modules from './pages/Modules';
 import Organisation from './pages/Organisation';
@@ -52,9 +55,10 @@ const NAV: { group: string; items: Item[] }[] = [
   {
     group: 'Workflows',
     items: [
+      { to: '/directory-changes/supervisors', label: 'Supervisors to confirm', icon: UserCheck, show: (u) => !!u.supervisor_confirmation },
       { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
       { to: '/absence', label: 'Absence & lateness reasons', short: 'Reasons', icon: FileText, show: (u) => may(u, 'absence') || (may(u, 'self_service', 'create') && !!u.employee_id) },
-      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') },
+      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') || !!u.employee_id },
       // Supervisors name a stand-in; HR and administrators do it for their organisation.
       { to: '/acting', label: 'Stand-ins', icon: UserCheck, show: (u) => u.scope === 'team' || may(u, 'leave_admin', 'update') || may(u, 'users', 'update') || !!u.acting_for?.length },
     ],
@@ -76,6 +80,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
       { to: '/workflows', label: 'Approval workflows', icon: Workflow, show: (u) => may(u, 'workflows') },
       { to: '/modules', label: 'Modules', icon: Blocks, show: (u) => u.role === 'super_admin' },
+      { to: '/email-delivery', label: 'Email delivery', icon: Mail, show: (u) => u.role === 'super_admin' },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
       { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') },
     ],
@@ -148,6 +153,7 @@ function Portal() {
           <Route path="/today" element={<Guard show={showFor('/today')}><Today /></Guard>} />
           <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
           <Route path="/summary" element={<Guard show={showFor('/summary')}><SummaryReport /></Guard>} />
+          <Route path="/directory-changes/supervisors" element={<Guard show={showFor('/directory-changes/supervisors')}><Supervisors /></Guard>} />
           <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
           <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
           <Route path="/people" element={<Guard show={showFor('/people')}><People /></Guard>} />
@@ -159,6 +165,7 @@ function Portal() {
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
           <Route path="/workflows" element={<Guard show={showFor('/workflows')}><Workflows /></Guard>} />
           <Route path="/modules" element={<Guard show={showFor('/modules')}><Modules /></Guard>} />
+          <Route path="/email-delivery" element={<Guard show={showFor('/email-delivery')}><EmailDelivery /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
           <Route path="/absence" element={<Guard show={showFor('/absence')}><Absence /></Guard>} />

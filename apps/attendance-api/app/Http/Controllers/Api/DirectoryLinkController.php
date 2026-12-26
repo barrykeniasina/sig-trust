@@ -27,7 +27,23 @@ final class DirectoryLinkController
         $options = $this->links->candidates($state, $data['object_id'], $request->user());
         Audit::record(Audit::actorFor($request->user()), 'directory.matches_viewed', 'directory-member:'.strtolower($data['object_id']), ['count' => count($options)]);
 
-        return response()->json(['options' => $options, 'success' => $state['success']])->header('Cache-Control', 'private, no-store');
+        $onboarding = $request->user()->may('people', 'create')
+            ? $this->links->onboarding($state, $data['object_id'], $request->user()) : null;
+
+        return response()->json(['options' => $options, 'onboarding' => $onboarding, 'success' => $state['success']])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function onboard(Request $request)
+    {
+        $this->authorize($request, 'create');
+        abort_unless($request->user()->may('people', 'create'), 403);
+        $data = $request->validate([
+            'object_id' => 'required|uuid', 'employee_id' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'revision' => 'required|string|size:64', 'approval_reference' => self::REFERENCE, 'confirmed' => 'accepted',
+        ]);
+        $this->snapshot->withCurrent(fn ($state) => $this->links->onboard($state, $data, $request->user()));
+
+        return response()->noContent();
     }
 
     public function store(Request $request)

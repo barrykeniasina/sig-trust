@@ -19,20 +19,47 @@ class GraphMailer
         return $c['driver'] === 'log' || ($c['driver'] === 'graph' && $c['sender'] && GraphApp::configured());
     }
 
-    /** True when sent (or written to the log in "log" mode). Never throws. */
+    public static function testMode(): bool
+    {
+        return app()->environment('local') || config('attendance.mail.test_to', '') !== '';
+    }
+
+    public static function destination(?string $address): ?string
+    {
+        $test = config('attendance.mail.test_to', '');
+        if (self::testMode()) {
+            return filter_var($test, FILTER_VALIDATE_EMAIL) ? $test : null;
+        }
+
+        return $address;
+    }
+
+    /** Graph acceptance is not a receipt from the destination mailbox. */
     public function send(string $to, string $subject, string $text, string $html): bool
     {
         $c = config('attendance.mail');
-        try {
-            if ($c['driver'] === 'log') {
-                Log::info('email (log mode, not sent)', ['to' => $to, 'subject' => $subject, 'text' => $text]);
+        $to = self::destination($to);
+        if (! $to || ! self::enabled()) {
+            return false;
+        }
+        if ($c['driver'] === 'log') {
+            Log::info('Notification simulated. No email sent.');
 
-                return true;
+            return true;
+        }
+        try {
+            if (! empty($c['test_to'])) {
+                $subject = '[TEST] '.$subject;
             }
             $response = GraphApp::client()->post('/users/'.rawurlencode($c['sender']).'/sendMail', [
                     'message' => [
                         'subject' => $subject,
                         'body' => ['contentType' => 'HTML', 'content' => $html],
+                        'attachments' => [[
+                            '@odata.type' => '#microsoft.graph.fileAttachment', 'name' => 'sig-workforce.png',
+                            'contentType' => 'image/png', 'isInline' => true, 'contentId' => 'sig-workforce',
+                            'contentBytes' => base64_encode(file_get_contents(resource_path('branding/sig-time-logo.png'))),
+                        ]],
                         'toRecipients' => [['emailAddress' => ['address' => $to]]],
                     ],
                     'saveToSentItems' => false,
@@ -48,7 +75,7 @@ class GraphMailer
 
             return true;
         } catch (\Throwable $e) {
-            Log::warning('email not sent', ['error' => $e->getMessage()]);
+            Log::warning('email not sent', ['exception' => $e::class]);
 
             return false;
         }

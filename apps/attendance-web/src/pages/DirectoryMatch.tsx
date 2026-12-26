@@ -14,6 +14,13 @@ type Option = {
   hints: string[];
   revision: string;
 };
+type Review = {
+  options: Option[];
+  success: string;
+  onboarding: null | { reason: string } | {
+    revision: string; name: string; title: string | null; email: string; unit: string; number: string;
+  };
+};
 const endpoint = '/org/employee-directory';
 
 export default function DirectoryMatch({ member, success, stale, onDone }: {
@@ -23,7 +30,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
   onDone: (message: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [review, setReview] = useState<{ options: Option[]; success: string }>();
+  const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -31,6 +38,10 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
   const [includeLogin, setIncludeLogin] = useState(false);
   const [reference, setReference] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [number, setNumber] = useState('');
+  const proposal = review?.onboarding;
+  const draft = creating && proposal && 'revision' in proposal ? proposal : null;
   const removing = !!member.linkId;
   const selected = review?.options.find(o => o.revision === revision);
   const outdated = !removing && (stale || (review && review.success !== success));
@@ -40,6 +51,8 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
     setIncludeLogin(false);
     setReference('');
     setRevision('');
+    setCreating(false);
+    setNumber('');
   }
 
   async function open() {
@@ -51,7 +64,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
     if (removing) return;
     setBusy(true);
     try {
-      setReview(await api<{ options: Option[]; success: string }>(endpoint + '/matches', {
+      setReview(await api<Review>(endpoint + '/matches', {
         method: 'POST', body: { object_id: member.id },
       }));
     } catch (e) {
@@ -62,13 +75,17 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
   }
 
   async function save() {
-    if (busy || !confirmed || outdated || (!selected && !removing)) return;
+    if (busy || !confirmed || outdated || (!selected && !removing && !draft)) return;
     setBusy(true);
     setError('');
     const approval = { confirmed, approval_reference: reference.trim() };
     try {
       if (removing) {
         await api(endpoint + '/links/' + member.linkId, { method: 'DELETE', body: approval });
+      } else if (draft) {
+        await api(endpoint + '/onboard', { method: 'POST', body: {
+          ...approval, object_id: member.id, employee_id: number.trim(), revision: draft.revision,
+        } });
       } else if (selected) {
         await api(endpoint + '/links', { method: 'POST', body: {
           ...approval, object_id: member.id, employee_id: selected.employee,
@@ -76,7 +93,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
         } });
       }
       dialog.current?.close();
-      onDone(removing ? 'Directory link removed. The employee and login are unchanged.' : 'Directory link saved. Sign-in and permissions are unchanged.');
+      onDone(draft ? 'Employee created and linked. Review their supervisor separately.' : removing ? 'Directory link removed. The employee and login are unchanged.' : 'Directory link saved. Sign-in and permissions are unchanged.');
     } catch (e) {
       setConfirmed(false);
       setError(e instanceof ApiError && e.status === 409 ? 'Refresh in progress. Please reopen the review shortly.' : describeError(e));
@@ -110,7 +127,11 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
           <section>
             <h3>Workforce record</h3>
             {removing ? <><strong>{member.employeeNumber || 'Record unavailable'}</strong><div>Directory link #{member.linkId}</div></>
-              : selected ? <>
+              : draft ? <>
+                <strong>New employee · {number || 'Number required'}</strong>
+                <div>{draft.name}</div><div>{draft.title}</div><div>{draft.email}</div>
+                <div>{draft.unit}</div>
+              </> : selected ? <>
                 <strong>{selected.name} · {selected.employee}</strong>
                 <div>{selected.title || 'Title missing'}</div><div>{selected.email || 'Email unavailable'}</div>
                 <div>{selected.unit}</div>
@@ -118,7 +139,7 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
               </> : <p>Select an existing employee below.</p>}
           </section>
         </div>
-        {review && !outdated && <>
+        {review && !draft && !outdated && <>
           {!review.options.length ? <p>No eligible unlinked employees. Check placement, status and existing links with HR.</p> : <>
             <label>Find a Workforce employee
               <input type="search" value={search} disabled={busy} onChange={e => { setSearch(e.target.value); resetChoice(); }} placeholder="Name, employee number or work email" />
@@ -132,21 +153,34 @@ export default function DirectoryMatch({ member, success, stale, onDone }: {
                 </label>)}
             </div>
           </>}
+          {proposal && ('reason' in proposal ? <p>{proposal.reason}</p> :
+            <button type="button" disabled={busy} onClick={() => { resetChoice(); setError(''); setCreating(true); }}>
+              No existing match? Create employee
+            </button>)}
         </>}
-        {(removing || selected) && !outdated && <>
+        {draft && !outdated && <>
+          <button type="button" disabled={busy} onClick={() => { resetChoice(); setError(''); }}>Back to existing matches</button>
+          <label>HR employee number
+            <input required maxLength={50} pattern="[A-Za-z0-9._\-]+" disabled={busy} value={number}
+              onChange={e => { setNumber(e.target.value); setConfirmed(false); }} />
+          </label>
+          {draft.number && <small>Check the roster against Entra employee number {draft.number}.</small>}
+        </>}
+        {(removing || selected || draft) && !outdated && <>
           {selected && (selected.account ?
             <label className="ed-check"><input type="checkbox" disabled={busy} checked={includeLogin} onChange={e => { setIncludeLogin(e.target.checked); setConfirmed(false); }} />
               Include existing login {selected.account.username} ({selected.account.role})</label>
             : <p>This employee has no existing login. Only the employee record will be linked.</p>)}
-          <p>{removing ? 'This removes only the directory association, including any linked login.' : 'This records the association in the directory only.'} Sign-in, roles, supervisors and leave approvals stay unchanged.</p>
+          {draft ? <p>This creates an active Workforce employee in the unit shown and links the directory entry. No login or supervisor is assigned.</p> :
+          <p>{removing ? 'This removes only the directory association, including any linked login.' : 'This records the association in the directory only.'} Sign-in, roles, supervisors and leave approvals stay unchanged.</p>}
           <label>HR approval reference
             <input required minLength={3} maxLength={80} disabled={busy} placeholder="HR ticket or approval number" value={reference}
               onChange={e => { setReference(e.target.value); setConfirmed(false); }} />
           </label>
           <label className="ed-check"><input type="checkbox" required disabled={busy} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-            {removing ? 'HR approved removing this directory link.' : 'I verified the identity against the HR roster and have approval for this link.'}</label>
+            {draft ? 'I checked for existing records and verified the number, identity and unit against the approved HR roster.' : removing ? 'HR approved removing this directory link.' : 'I verified the identity against the HR roster and have approval for this link.'}</label>
           <button className={removing ? 'danger' : 'primary'} type="submit" disabled={!confirmed || reference.trim().length < 3 || busy}>
-            {busy ? 'Saving…' : removing ? 'Confirm removal' : 'Confirm link'}
+            {busy ? 'Saving…' : draft ? 'Create and link employee' : removing ? 'Confirm removal' : 'Confirm link'}
           </button>
         </>}
       </form>

@@ -31,6 +31,12 @@ final class Approvals
         if (! $route) {
             return null;
         }
+        // A leave type outside the route's scope must not create a request with no tasks.
+        if ($type === 'leave' && ! $this->workflows->steps((int) $route->id)->contains(
+            fn ($step) => $step->leave_type_id === null || (int) $step->leave_type_id === (int) ($data['leave_type_id'] ?? 0)
+        )) {
+            return null;
+        }
         [$id, $task] = DB::transaction(function () use ($type, $data, $requester, $route) {
             $id = DB::table('approval_requests')->insertGetId(['route_id' => $route->id, 'request_type' => $type, 'status' => 'in_progress',
                 'requested_by' => $requester->id, 'created_at' => Workflows::now()] + $data);
@@ -302,7 +308,8 @@ final class Approvals
                 if ($task->assigned_to !== null) {
                     $users = array_merge($users, array_keys($this->resolver->standIns((string) $task->assigned_to)));
                 }
-                $n->send($users, 'approval.waiting', ($again ? 'Reminder: ' : '').$request->title, $task->name, $request->link, $group);
+                $n->send($users, 'approval.waiting', ($again ? 'Reminder: ' : '').$request->title, $task->name,
+                    $request->request_type === 'leave' ? '/leave?request='.$request->subject_id : $request->link, $group);
             }
         });
     }

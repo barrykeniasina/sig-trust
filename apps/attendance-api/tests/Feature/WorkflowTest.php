@@ -41,6 +41,7 @@ class WorkflowTest extends TestCase
         DB::table('leave_types')->insert([['id' => 1, 'name' => 'Annual', 'active' => 1], ['id' => 2, 'name' => 'Sick', 'active' => 1]]);
         DB::table('departments')->insert([['id' => 1, 'name' => 'Ministry', 'parent_id' => null, 'active' => 1],
             ['id' => 2, 'name' => 'ICT', 'parent_id' => 1, 'active' => 1], ['id' => 9, 'name' => 'Elsewhere', 'parent_id' => null, 'active' => 1]]);
+        (require database_path('migrations/2026_12_26_000100_notification_delivery.php'))->up();
         $this->permissions();
         $this->role('hr', 'organisation', ['leave_admin' => 'RU']);
         $this->role('officer', 'own', []);
@@ -62,10 +63,10 @@ class WorkflowTest extends TestCase
         return User::findOrFail($id);
     }
 
-    private function party(string $kind, string $name, array $members): int
+    private function party(string $kind, string $name, array $members, int $unit = 2): int
     {
         $this->actingAs($this->u['admin']);
-        $id = $this->postJson(self::URL.'/approval-parties', ['unit_id' => 2, 'kind' => $kind, 'name' => $name])->assertCreated()->json('id');
+        $id = $this->postJson(self::URL.'/approval-parties', ['unit_id' => $unit, 'kind' => $kind, 'name' => $name])->assertCreated()->json('id');
         foreach ($members as $m) {
             $this->postJson(self::URL."/approval-parties/$id/members", ['employee_id' => $m, 'starts_on' => '2026-12-28', 'reference' => 'HR-1'])->assertNoContent();
         }
@@ -254,6 +255,79 @@ class WorkflowTest extends TestCase
         $this->assertSame(3, DB::table('audit_events')->where('action', 'approval.approve')->count());
     }
 
+    public function test_icts_leave_draft_with_two_approvals_and_hr_completion(): void
+    {
+        $director = $this->party('office', 'Director', ['D']);
+        $this->publish('leave', [
+            ['Manager approves', 'direct_manager', 'approve'],
+            ['Director Approval', 'office', 'approve', $director],
+            ['HR checks and completes', 'hr', 'complete'],
+        ]);
+        $leave = $this->start('O');
+        $this->assertSame('M', $this->open($leave)->assigned_to);
+        $this->refused('FORBIDDEN', fn () => $this->decide('D', $leave));
+        $this->assertSame('in_progress', $this->decide('M', $leave));
+        $this->assertSame('D', $this->open($leave)->assigned_to);
+        $this->assertSame('in_progress', $this->decide('D', $leave));
+        $this->refused('FORBIDDEN', fn () => $this->decide('C1', $leave));
+        $this->assertSame('approved', $this->decide('H', $leave));
+        $this->assertDatabaseCount('approval_requests', 1);
+    }
+
+    /** Phase 5B is not a configurable request type yet. Seed its proposed route only in the isolated test database. */
+    private function passageFixture(): void
+    {
+        DB::table('departments')->insert([['id' => 3, 'name' => 'Finance', 'parent_id' => 1, 'active' => 1],
+            ['id' => 4, 'name' => 'Payroll', 'parent_id' => 1, 'active' => 1]]);
+        $route = DB::table('approval_routes')->insertGetId([
+            'request_type' => 'holiday_passage', 'unit_id' => 2, 'status' => 'published', 'version' => 1,
+            'drafted_by' => $this->u['admin']->id, 'drafted_at' => Workflows::now(),
+        ]);
+        foreach ([[3, 'Finance', 'F', 'approve'], [4, 'Payroll', 'P', 'complete']] as [$unit, $name, $employee, $action]) {
+            DB::table('employees')->insert(['employee_id' => $employee, 'display_name' => $name.' officer',
+                'department_id' => $unit, 'employment_status' => 'active']);
+            $this->u[$employee] = $this->account($employee, 'officer', $unit);
+            $party = $this->party('team', $name, [$employee], $unit);
+            DB::table('approval_route_steps')->insert(['route_id' => $route, 'position' => $unit - 2,
+                'name' => $name, 'who' => 'team', 'party_id' => $party, 'action' => $action]);
+        }
+    }
+
+    public function test_annual_leave_finishes_before_separate_cross_unit_passage_processing(): void
+    {
+        $this->passageFixture();
+        $this->icts();
+        $engine = app(Approvals::class);
+        $leave = $this->start('O');
+        $this->assertSame('M', $this->open($leave)->assigned_to);
+        $this->assertSame('in_progress', $this->decide('M', $leave));
+        $this->assertSame('D', $this->open($leave)->assigned_to);
+        $this->assertSame('in_progress', $this->decide('D', $leave));
+        $this->refused('FORBIDDEN', fn () => $this->decide('F', $leave));
+        $this->assertSame('approved', $this->decide('C1', $leave));
+        $final = $engine->request($leave);
+        $this->assertNotNull($final->finished_at);
+        $this->assertDatabaseMissing('approval_requests', ['request_type' => 'holiday_passage']);
+
+        // Simulate a separate eligibility decision for this completed leave only.
+        $passage = $this->start('O', $leave, ['leave_type_id' => null, 'title' => 'Holiday Passage',
+            'link' => '/test-passage'], type: 'holiday_passage');
+        $this->assertSame('Finance', $this->open($passage)->name);
+        $this->refused('FORBIDDEN', fn () => $this->decide('P', $passage));
+        $this->refused('FORBIDDEN', fn () => $this->decide('C1', $passage));
+        $this->assertSame('returned', $this->decide('F', $passage, 'return', 'Missing evidence'));
+        $this->assertEquals($final, $engine->request($leave));
+        $engine->resubmit($passage, $this->u['O']);
+        $this->assertSame('in_progress', $this->decide('F', $passage));
+        $task = $this->open($passage);
+        $this->assertSame('Payroll', $task->name);
+        $this->refused('FORBIDDEN', fn () => $this->decide('F', $passage));
+        $this->assertSame('approved', $this->decide('P', $passage, 'approve', 'TEST-PAY-001'));
+        $this->refused('ALREADY_DECIDED', fn () => $engine->decide($this->u['P'], $task->id, 'approve'));
+        $this->assertEquals($final, $engine->request($leave));
+        $this->assertDatabaseCount('approval_requests', 2);
+    }
+
     public function test_one_decision_covers_steps_held_by_the_same_person(): void
     {
         $this->icts();
@@ -416,5 +490,244 @@ class WorkflowTest extends TestCase
         $try('X')->assertJsonPath('covered', false);
         $this->assertDatabaseCount('approval_requests', 0);
         $this->assertDatabaseCount('notifications', 0);
+    }
+
+    private function leaveTables(): void
+    {
+        DB::statement('CREATE TABLE shifts(id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE shift_assignments(employee_id TEXT, deleted_at TEXT, effective_from TEXT, effective_to TEXT)');
+        DB::statement('CREATE TABLE public_holidays(holiday_date TEXT, deleted_at TEXT)');
+        DB::statement('CREATE TABLE leave_entitlements(employee_id TEXT, leave_type_id INTEGER, year INTEGER)');
+        DB::statement('CREATE TABLE leave_and_duty(id INTEGER PRIMARY KEY, employee_id TEXT, start_date TEXT, end_date TEXT,
+            category TEXT, approval_reference TEXT, created_by INTEGER, leave_type_id INTEGER, days INTEGER, leave_request_id INTEGER UNIQUE,
+            cancelled_at TEXT, cancelled_by INTEGER, created_at TEXT)');
+        DB::statement('CREATE TABLE leave_requests(id INTEGER PRIMARY KEY, annual_form TEXT, employee_id TEXT, leave_type_id INTEGER, start_date TEXT,
+            end_date TEXT, days INTEGER, reason TEXT, status TEXT, requested_by INTEGER, created_at TEXT,
+            supervisor_decided_by INTEGER, supervisor_decided_at TEXT, supervisor_note TEXT, hr_decided_by INTEGER, hr_decided_at TEXT,
+            hr_note TEXT, cancelled_by INTEGER, cancelled_at TEXT, cancel_note TEXT)');
+        foreach (['code TEXT', 'tracks_balance INTEGER', 'default_days INTEGER', 'hr_approval INTEGER'] as $field) {
+            DB::statement("ALTER TABLE leave_types ADD COLUMN $field");
+        }
+        DB::table('leave_types')->where('id', 1)->update(['code' => 'annual', 'tracks_balance' => 1, 'default_days' => 5, 'hr_approval' => 1]);
+        DB::table('leave_types')->where('id', 2)->update(['code' => 'sick']);
+        DB::table('role_permissions')->insert(['role_id' => DB::table('roles')->where('code', 'officer')->value('id'),
+            'module' => 'self_service', 'can_read' => 1, 'can_create' => 1]);
+        config(['attendance.calendar.driver' => 'off', 'attendance.calendar.pilot' => false]);
+    }
+
+    private function publishAnnual(): void
+    {
+        $director = $this->party('office', 'Director', ['D']);
+        $team = $this->party('team', 'ICT Corporate Services', ['C1', 'C2']);
+        $this->publish('leave', [['Manager', 'direct_manager', 'approve'], ['Director', 'office', 'approve', $director],
+            ['Review', 'team', 'recommend', $team, 1], ['HR', 'hr', 'complete']]);
+    }
+
+    private function submitLeave(string $who = 'O', int $type = 1, string $date = '2026-12-29'): int
+    {
+        return $this->actingAs($this->u[$who])->postJson(self::URL.'/me/leave-requests',
+            ['leave_type_id' => $type, 'start_date' => $date, 'end_date' => $date])->assertCreated()->json('id');
+    }
+
+    private function inbox(string $who): array
+    {
+        return $this->actingAs($this->u[$who])->getJson(self::URL.'/leave-requests/assigned')->assertOk()->json('requests');
+    }
+
+    public function test_annual_only_team_draft_saves_publishes_and_requires_an_approval(): void
+    {
+        $this->leaveTables();
+        $steps = [
+            ['Management', 'team', 'recommend', $this->party('team', 'ICTS Management Team', ['M']), 1],
+            ['Director', 'team', 'approve', $this->party('team', 'ICTS Director Team', ['D']), 1],
+            ['Corporate', 'team', 'complete', $this->party('team', 'ICTS Corporate Team', ['C1']), 1],
+        ];
+        $id = $this->postJson(self::URL.'/workflows', ['type' => 'leave', 'unit_id' => 2])->assertCreated()->json('id');
+        $url = self::URL."/workflows/$id";
+        $save = fn ($rows) => $this->putJson($url, ['revision' => 1, 'steps' => $this->steps($rows)]);
+        $invalid = $steps;
+        $invalid[1][2] = 'recommend';
+        $save($invalid)->assertUnprocessable();
+        $invalid = $steps;
+        $invalid[0][4] = 2;
+        $save($invalid)->assertUnprocessable();
+        $save($steps)->assertNoContent();
+        $this->postJson($url.'/try', ['employee_id' => 'O', 'leave_type_id' => 1])->assertOk()->assertJsonCount(3, 'steps');
+        $this->postJson($url.'/publish', ['revision' => 2, 'reference' => 'TEST-ONLY'])->assertNoContent();
+        $this->assertNull($this->start('O', 50, ['leave_type_id' => 2]));
+        $this->assertDatabaseCount('approval_requests', 0);
+        $leave = $this->submitLeave();
+        foreach (['M', 'D', 'C1'] as $who) {
+            $task = $this->inbox($who)[0]['workflow']['task_id'];
+            $this->postJson(self::URL."/leave-requests/$leave/decision", ['task_id' => $task, 'decision' => 'approve'])->assertOk();
+        }
+        $this->assertDatabaseHas('leave_requests', ['id' => $leave, 'status' => 'approved']);
+        $this->assertDatabaseCount('leave_and_duty', 1);
+    }
+
+    public function test_annual_leave_http_decisions_are_scoped_and_post_once_after_balance_recheck(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $leave = $this->submitLeave();
+        $url = self::URL."/leave-requests/$leave/decision";
+        $this->assertSame([], $this->inbox('C1'));
+        $this->assertSame([], $this->inbox('H'));
+        $this->postJson($url, ['decision' => 'approve'])->assertConflict();
+        $task = $this->inbox('M')[0]['workflow']['task_id'];
+        $this->actingAs($this->u['D'])->postJson($url, ['task_id' => $task, 'decision' => 'approve'])->assertForbidden();
+        foreach (['M', 'D', 'C1'] as $who) {
+            $id = $this->inbox($who)[0]['workflow']['task_id'];
+            $this->postJson($url, ['task_id' => $id, 'decision' => 'approve'])->assertOk();
+            $this->postJson($url, ['task_id' => $id, 'decision' => 'approve'])->assertConflict();
+        }
+        $this->assertDatabaseCount('leave_and_duty', 0);
+        $this->assertDatabaseHas('leave_requests', ['status' => 'pending_hr', 'supervisor_decided_by' => $this->u['D']->id]);
+        $payload = ['task_id' => $this->inbox('H')[0]['workflow']['task_id'], 'decision' => 'approve'];
+        DB::table('leave_types')->where('id', 1)->update(['default_days' => 0]);
+        $this->postJson($url, $payload)->assertConflict()->assertJsonPath('error', 'INSUFFICIENT_BALANCE');
+        $this->assertDatabaseCount('leave_and_duty', 0);
+        DB::table('leave_types')->where('id', 1)->update(['default_days' => 5]);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('status', 'approved');
+        $this->postJson($url, $payload)->assertConflict();
+        $this->assertDatabaseCount('leave_and_duty', 1);
+        $this->assertDatabaseHas('leave_requests', ['status' => 'approved', 'hr_decided_by' => $this->u['H']->id]);
+        $this->actingAs($this->u['O'])->getJson(self::URL.'/me/leave?year=2026')->assertOk()
+            ->assertJsonPath('balances.0.available', 4)->assertJsonCount(4, 'requests.0.workflow.history');
+    }
+
+    public function test_workflow_mail_preview_and_access(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        config(['attendance.mail.driver' => 'preview', 'attendance.mail.portal_url' => 'https://localhost:9443/attendance']);
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        $id = $this->submitLeave();
+        $url = self::URL.'/email-delivery';
+        $this->getJson($url)->assertForbidden();
+        $row = DB::table('notifications')->where('kind', 'approval.waiting')->first();
+        $this->assertSame('preview', $row->mail_status);
+        $this->assertNull($row->emailed_at);
+        $this->assertStringNotContainsString('Person O', $row->mail_preview);
+        $this->getJson("$url/$row->id")->assertForbidden();
+        $this->actingAs($this->u['admin'])->getJson($url.'?status=preview')->assertOk()
+            ->assertJsonPath('messages.0.recipient', 'Person M');
+        $html = $this->getJson("$url/$row->id")->assertOk()->assertHeader('Content-Security-Policy')->getContent();
+        foreach (['data:image/png', 'Person O', '29 Dec 2026', '1 working day', 'Manager', 'Open request', "/attendance/leave?request=$id"] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+        $task = $this->inbox('M')[0]['workflow']['task_id'];
+        $this->postJson(self::URL."/leave-requests/$id/decision", [
+            'task_id' => $task, 'decision' => 'approve', 'note' => 'Private note',
+        ])->assertOk();
+        $outcome = DB::table('notifications')->where('user_id', $this->u['O']->id)->first();
+        $this->assertSame("/my-leave?request=$id", $outcome->link);
+        $this->assertStringContainsString('Director', decrypt($outcome->mail_preview));
+        $this->assertStringNotContainsString('Private note', decrypt($outcome->mail_preview));
+        $this->actingAs($this->u['X'])->getJson(self::URL."/me/leave?request=$id")->assertJsonCount(0, 'requests');
+    }
+
+    public function test_mail_redirect_and_graph_outcomes(): void
+    {
+        $http = \Illuminate\Support\Facades\Http::class;
+        $http::fake(['*/sendMail' => $http::sequence()->push('', 202)->push('', 403),
+            '*/token' => $http::response(['access_token' => 'test'])]);
+        config(['attendance.mail.driver' => 'graph', 'attendance.mail.sender' => 'sender@example.org',
+            'attendance.mail.test_to' => 'test@example.org', 'attendance.mail.tenant_id' => 't',
+            'attendance.mail.client_id' => 'c', 'attendance.mail.client_secret' => 's']);
+        $notifier = app(\App\Services\Notifications\Notifier::class);
+        $notifier->send([$this->u['M'], $this->u['D']], 'test', 'Example', '<untrusted>');
+        $this->assertDatabaseHas('notifications', ['mail_status' => 'sent', 'mail_to' => 'test@example.org']);
+        $this->assertDatabaseHas('notifications', ['mail_status' => 'failed', 'emailed_at' => null]);
+        $http::assertSent(fn ($r) => isset($r['message']) && $r['message']['toRecipients'] === [['emailAddress' => ['address' => 'test@example.org']]]
+            && $r['message']['attachments'][0]['isInline'] && str_contains($r['message']['body']['content'], '&lt;untrusted&gt;'));
+        config(['attendance.mail.test_to' => 'invalid']);
+        $notifier->send([$this->u['H']], 'test', 'Blocked');
+        $http::assertSentCount(3);
+        $this->assertDatabaseHas('notifications', ['title' => 'Blocked', 'mail_status' => 'failed']);
+    }
+
+    public function test_annual_form_and_certificate_are_private_and_require_final_active_approval(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $url = self::URL.'/me/leave-requests';
+        $payload = ['leave_type_id' => 1, 'start_date' => '2026-12-29', 'end_date' => '2026-12-29',
+            'annual_form' => ['appointment' => 'Override', 'division' => 'Override', 'out_name' => 'Private spouse', 'applied' => 'ten', 'travel_time' => 'two',
+                'resume_date' => '2026-12-29', 'out_date' => '2026-12-29', 'back_date' => '2026-12-28']];
+        $this->actingAs($this->u['O'])->postJson($url, $payload)
+            ->assertJsonValidationErrors(['annual_form.resume_date', 'annual_form.back_date']);
+        $payload['annual_form']['resume_date'] = '2026-12-30';
+        $payload['annual_form']['back_date'] = '2026-12-29';
+        $this->postJson($url, ['leave_type_id' => 2] + $payload)->assertUnprocessable();
+        $id = $this->postJson($url, $payload)->assertCreated()->assertJsonPath('days', 1)->json('id');
+        $this->assertStringNotContainsString('Private spouse', DB::table('leave_requests')->value('annual_form'));
+        $pdf = "$url/$id/certificate.pdf";
+        $this->getJson($pdf)->assertNotFound();
+        foreach (['M', 'D', 'C1', 'H'] as $who) {
+            $row = $this->inbox($who)[0];
+            $this->assertArrayNotHasKey('appointment', $row['annual_form']);
+            $this->assertArrayNotHasKey('division', $row['annual_form']);
+            $this->assertSame('Private spouse', $row['annual_form']['out_name']);
+            $this->assertFalse($row['certificate']);
+            $this->postJson(self::URL."/leave-requests/$id/decision",
+                ['decision' => 'approve', 'task_id' => $row['workflow']['task_id']])->assertOk();
+        }
+        $this->actingAs($this->u['X'])->getJson($pdf)->assertNotFound();
+        $this->actingAs($this->u['O'])->getJson(self::URL.'/me/leave?year=2026')->assertOk()
+            ->assertJsonPath('requests.0.certificate', true)->assertJsonPath('requests.0.annual_form.applied', 'ten');
+        $bytes = $this->get($pdf)->assertOk()->assertDownload("annual-leave-$id.pdf")->getContent();
+        $this->assertStringStartsWith('%PDF-', $bytes);
+        $this->assertSame(2, preg_match_all('~/Type\s*/Page\b~', $bytes));
+        DB::table('leave_and_duty')->where('leave_request_id', $id)->update(['cancelled_at' => now()]);
+        $this->getJson($pdf)->assertNotFound();
+    }
+
+    public function test_annual_return_resubmit_backup_reviewer_and_cancellation(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $id = $this->submitLeave('C1');
+        $url = self::URL."/leave-requests/$id";
+        $task = $this->inbox('D')[0]['workflow']['task_id'];
+        $this->postJson($url.'/decision', ['decision' => 'approve', 'task_id' => $task])->assertOk();
+        $this->assertSame([], $this->inbox('C1'));
+        $task = $this->inbox('C2')[0]['workflow']['task_id'];
+        $this->postJson($url.'/decision', ['decision' => 'return', 'task_id' => $task, 'note' => 'Clarify'])->assertOk();
+        $this->actingAs($this->u['C1'])->postJson(self::URL."/me/leave-requests/$id/resubmit", ['reason' => 'Updated'])->assertNoContent();
+        $this->assertSame('Director', $this->inbox('D')[0]['workflow']['name']);
+        $this->actingAs($this->u['C1'])->postJson($url.'/cancel')->assertOk();
+        $this->assertSame([], $this->inbox('D'));
+        $this->assertDatabaseHas('approval_requests', ['status' => 'cancelled', 'round' => 2]);
+        $this->assertDatabaseCount('leave_and_duty', 0);
+    }
+
+    public function test_publish_does_not_capture_old_requests_other_units_or_other_types(): void
+    {
+        $this->leaveTables();
+        $this->submitLeave();
+        $this->publishAnnual();
+        $this->submitLeave('O', 2, '2026-12-30');
+        $this->submitLeave('X');
+        $this->assertDatabaseCount('approval_requests', 0);
+    }
+
+
+    public function test_missing_supervisor_is_held_for_authorised_reassignment(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        DB::table('employees')->where('employee_id', 'O')->update(['supervisor_id' => null]);
+        $this->submitLeave();
+        $this->assertSame([], $this->inbox('H'));
+        $task = $this->actingAs($this->u['admin'])->getJson(self::URL.'/workflows')
+            ->assertOk()->assertJsonPath('review.0.blocked', true)->json('review.0.id');
+        $url = self::URL."/workflows/tasks/$task/reassign";
+        $payload = ['employee_id' => 'M', 'reason' => 'Approved cover'];
+        $this->actingAs($this->u['O'])->postJson($url, $payload)->assertForbidden();
+        $this->actingAs($this->u['admin'])->postJson($url, $payload)->assertNoContent();
+        $this->postJson($url, $payload)->assertConflict();
+        $this->assertSame($task, $this->inbox('M')[0]['workflow']['task_id']);
+        $this->assertDatabaseCount('leave_and_duty', 0);
     }
 }
