@@ -15,7 +15,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Steps 1 and 2 built locally | Switch each module on by ministry or division and change workflows on screen. |
 | 4D. [Manager change requests](#phase-4d--manager-change-requests) | Supervisor confirmation live locally | [Use Entra manager](#use-entra-manager) is available. The request, approval and AD verification workflow is pending. |
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | In progress | Annual Leave runs in local Docker. Holiday Passage remains a separate simulation. |
-| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 2 routes through the Management Team, Director Team and Corporate Team. |
+| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 3 routes through the Management Team, Director Team and Corporate Team. [Deputies and the Director start later](#different-routes-for-different-staff). |
 | 5B. [Holiday Passage](#holiday-passage-follows-separately) | Awaiting MoFT decisions | Confirm eligibility, financial delegation and the Finance and Payroll teams. |
 | 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce` for MoFT, starting with ICTS. Compare membership before enforcing access. |
 | 6. My Team and leave rollout | Planned | Validate team scope, publish approved routes and show assigned work on the team dashboard. |
@@ -582,6 +582,36 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 - A deleted site is kept under **Deleted items** and can be restored. Past clock-ins and kiosks keep its name.
 - A site cannot be deleted while an active kiosk is registered there, while it is the site set for web clock-ins, or when it is the last active site.
 - A kiosk at a deleted site cannot be enabled until the site is restored.
+
+### ICTS setup as a seed
+
+**Built locally 26 December 2026, before the UAT release.** Teams, groups and the workflow are data, so a release does not carry them. `IctsWorkforceSeeder` holds the agreed setup and applies it to any Workforce database.
+
+| Part | What it sets |
+|---|---|
+| Organisation | IS, Infrastructure, DTSP, Client Support, Cyber Security, Assets and Admin Team under ICTS. "Information Systems" is renamed to IS Team |
+| Staff | Team and supervisor for the 33 linked officers, found by work email because employee numbers differ between systems |
+| Modules | Directory for MoFT and ICTS. Workflow for ICTS only |
+| Staff groups | `MoFT-AllStaff` for MoFT and `ICTSU-GrpIT` for ICTS, approved for the directory |
+| Application access | `GrpSIGWorkforce` for MoFT, monitor only |
+| Roles | Advisor (attendance only) for David Air and Lewis Harold Herbertson when they have an Officer login. Workflow Publishing Administrator, and the rule that a second person publishes |
+| Annual Leave | The Director office, the four approval teams and version 3's steps, saved as a draft |
+
+**Run it.** Preview first; it lists every change and saves nothing.
+
+| Where | Preview | Apply |
+|---|---|---|
+| UAT server | `./uat.sh seed IctsWorkforceSeeder preview` | `./uat.sh seed IctsWorkforceSeeder` |
+| Local Docker | `docker exec -e SEED_PREVIEW=1 sig-digital-trust-attendance-api-1 php artisan db:seed --class='Database\Seeders\IctsWorkforceSeeder' --force` | The same without `-e SEED_PREVIEW=1` |
+
+**What it never does**
+
+- Create staff records or logins. Missing people are listed; HR adds them with real numbers, then it is run again.
+- Overwrite a different choice made on screen, reopen an ended team membership, or restore a withdrawn directory approval. It reports these.
+- Publish the workflow. Someone with the Workflow Publishing Administrator role tries it and publishes it.
+- Link staff to Entra. HR confirms each link in the employee directory.
+
+**Before running it on UAT:** MoFT HR agrees to reading MoFT staff details, and MoFT confirms who approves the Director's leave. When the setup changes on screen, change the seeder too. Checks: `IctsWorkforceSeederTest.php`.
 
 ### Correcting a returned request
 

@@ -10,6 +10,7 @@
 #   ./uat.sh signins       Read Windows sign-ins on the office network (Entra ID sign-in log)
 #   ./uat.sh signins --days N   Read everyone's sign-ins of the last N days again (1-30)
 #   ./uat.sh seed NAME     Add a prepared staff list, e.g. ./uat.sh seed SigIctsStaffSeeder (safe to run again)
+#   ./uat.sh seed NAME preview   Show what it would do and save nothing (IctsWorkforceSeeder only)
 #   ./uat.sh reminders     Remind people still clocked in to clock out; clear old web clock-in photos (cron, every 5 minutes)
 #   ./uat.sh reminders-schedule   Run reminders every 5 minutes (cron)
 #   ./uat.sh logs [part]   Show the last log lines
@@ -383,8 +384,14 @@ signins() {
 # A prepared staff list from the package (database/seeders). It adds only people not there yet.
 seed() {
   [[ ${1:-} =~ ^[A-Z][A-Za-z0-9]*Seeder$ && $1 != DatabaseSeeder ]] || die 'Use: ./uat.sh seed NAME, for example ./uat.sh seed SigIctsStaffSeeder'
+  local preview=0
+  if [[ -n ${2:-} ]]; then
+    # The other lists have no preview: they would save.
+    [[ $2 == preview && $1 == IctsWorkforceSeeder ]] || die 'Only "./uat.sh seed IctsWorkforceSeeder preview" can be previewed.'
+    preview=1
+  fi
   load_settings
-  dc exec -T attendance-api php artisan db:seed --class="Database\\Seeders\\$1" --force < /dev/null
+  dc exec -T -e SEED_PREVIEW=$preview attendance-api php artisan db:seed --class="Database\\Seeders\\$1" --force < /dev/null
 }
 
 # ---------------------------------------------------------------- backup and restore
