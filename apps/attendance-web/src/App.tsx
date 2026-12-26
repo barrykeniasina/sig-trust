@@ -47,7 +47,7 @@ const NAV: { group: string; items: Item[] }[] = [
     group: 'Overview',
     items: [
       { to: '/me', label: 'My attendance', icon: CalendarCheck, show: (u) => may(u, 'self_service') },
-      { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'self_service') && !!u.employee_id },
+      { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'my_leave') && !!u.employee_id },
       { to: '/today', label: 'Today', icon: Clock, show: (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length) },
       { to: '/reports', label: 'Reports', icon: BarChart3, show: (u) => may(u, 'reports') },
       { to: '/summary', label: 'Summary report', short: 'Summary', icon: BarChart3, show: (u) => may(u, 'reports') },
@@ -59,7 +59,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/directory-changes/supervisors', label: 'Supervisors to confirm', icon: UserCheck, show: (u) => !!u.supervisor_confirmation },
       { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
       { to: '/absence', label: 'Absence & lateness reasons', short: 'Reasons', icon: FileText, show: (u) => may(u, 'absence') || (may(u, 'self_service', 'create') && !!u.employee_id) },
-      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') || !!u.employee_id },
+      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') || !!u.approver || !!u.acting_for?.length },
       // Supervisors name a stand-in; HR and administrators do it for their organisation.
       { to: '/acting', label: 'Stand-ins', icon: UserCheck, show: (u) => u.scope === 'team' || may(u, 'leave_admin', 'update') || may(u, 'users', 'update') || !!u.acting_for?.length },
     ],
@@ -84,7 +84,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/application-access', label: 'Application access', icon: KeyRound, show: (u) => u.role === 'super_admin' },
       { to: '/email-delivery', label: 'Email delivery', icon: Mail, show: (u) => u.role === 'super_admin' },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
-      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') },
+      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') || may(u, 'devices', 'delete') },
     ],
   },
 ];

@@ -20,7 +20,7 @@ class AuthenticateTerminal
         if (! $terminal) {
             return response()->json(['error' => 'TERMINAL_UNAUTHORISED'], 401);
         }
-        if ($terminal->status !== 'active' || ! $terminal->site?->active) {
+        if ($terminal->status !== 'active' || ! $terminal->site?->active || $terminal->site->trashed()) {
             return response()->json(['error' => 'TERMINAL_DISABLED'], 403);
         }
         if (! $terminal->last_seen_at || $terminal->last_seen_at->lt(Carbon::now()->subMinute())) {

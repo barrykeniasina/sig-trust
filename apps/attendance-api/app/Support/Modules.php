@@ -16,9 +16,13 @@ final class Modules
 
     /** module => [name, group, [action => meaning]]; actions not listed do not apply. */
     public const ALL = [
-        'self_service' => ['My attendance and leave', 'Overview', [
-            'create' => 'Request corrections and leave, get a wallet credential',
-            'read' => 'See own attendance, leave and balances',
+        'self_service' => ['My attendance', 'Overview', [
+            'create' => 'Clock in and out on the web, request corrections, give reasons, get a wallet credential',
+            'read' => 'See own attendance',
+        ]],
+        'my_leave' => ['My leave', 'Overview', [
+            'create' => 'Request leave and correct returned requests',
+            'read' => 'See own leave, balances and leave forms',
         ]],
         'reports' => ['Attendance reports', 'Overview', [
             'read' => 'View and export attendance reports (within scope)',
@@ -94,6 +98,7 @@ final class Modules
             'create' => 'Register kiosks and sites',
             'read' => 'See kiosks, sites and settings',
             'update' => 'Enable or disable kiosks, change kiosk settings',
+            'delete' => 'Delete sites (restored under Deleted items)',
         ]],
         'users' => ['User accounts', 'Administration', [
             'create' => 'Create accounts (within scope)',
@@ -133,29 +138,32 @@ final class Modules
      */
     public const DEFAULT_ROLES = [
         'officer' => ['Officer', 'own', 'Clocks in, sees own attendance, requests corrections and leave.', [
+            'self_service' => 'CR', 'my_leave' => 'CR',
+        ]],
+        'advisor' => ['Advisor (attendance only)', 'own', 'Clocks in and out, sees own attendance and requests corrections. No leave in Workforce.', [
             'self_service' => 'CR',
         ]],
         'supervisor' => ['Supervisor', 'team', 'Reviews and approves for their unit and the people who report to them.', [
-            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
         ]],
         'hr' => ['HR officer', 'organisation', 'Runs people, leave, placements and the payroll check for their ministry or division.', [
-            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'schedules' => 'R', 'payroll_check' => 'CRUD',
         ]],
         'admin' => ['Ministry administrator', 'organisation', 'Sets up their ministry or division: units, people and officer and supervisor accounts. Decides absence and lateness reasons; does not decide leave or corrections.', [
-            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'absence' => 'RU', 'leave_approval' => 'R', 'leave_admin' => 'R',
             'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU', 'schedules' => 'R',
             'payroll_check' => 'R', 'users' => 'CRU',
         ]],
         'super_admin' => ['Administrator', 'all', 'Full access: everything HR does, in every ministry. Sets up ministries, divisions and units, creates the HR officers of each, and runs system-wide settings, kiosks and roles.', [
-            'self_service' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'performance' => 'R', 'attendance_review' => 'CRU', 'absence' => 'CRU', 'leave_approval' => 'RU',
             'leave_admin' => 'CRUD', 'people' => 'CRUD', 'registrations' => 'RU', 'organisation' => 'CRU',
             'reporting_lines' => 'RU', 'directory' => 'CRU', 'directory_changes' => 'U', 'workflows' => 'CRU',
-            'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRU', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
+            'schedules' => 'CRUD', 'payroll_check' => 'CRUD', 'devices' => 'CRUD', 'users' => 'CRUD', 'roles' => 'CRUD', 'audit' => 'R',
         ]],
         'auditor' => ['Auditor', 'all', 'Reads reports, the payroll check and the audit trail. Changes nothing.', [
-            'self_service' => 'CR', 'reports' => 'R', 'leave_admin' => 'R', 'payroll_check' => 'R', 'audit' => 'R',
+            'self_service' => 'CR', 'my_leave' => 'CR', 'reports' => 'R', 'leave_admin' => 'R', 'payroll_check' => 'R', 'audit' => 'R',
         ]],
     ];
 

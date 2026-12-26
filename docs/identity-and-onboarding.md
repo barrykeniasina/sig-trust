@@ -143,7 +143,7 @@ claims from the employee record: employee number, full name, organisation (defau
 "Solomon Islands Government"), division (default: department) and department. An
 employee with no department cannot get a credential.
 
-- **Officer self-service** (My attendance → Get my wallet credential): open the page on a
+- **Officer self-service** (My attendance → My Identity → Get my wallet credential): open the page on a
   computer and scan with the phone. Off with `ATTENDANCE_CREDENTIAL_SELF_SERVICE=false`.
 - **HR or administrator** (People & credentials → Issue credential): with the officer
   present.

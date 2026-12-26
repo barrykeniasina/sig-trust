@@ -114,14 +114,11 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id');
         });
 
-        // My attendance and leave
+        // My attendance
         Route::middleware('perm:self_service,read')->group(function () {
             Route::get('/me/attendance', [AttendanceController::class, 'mine']);
             Route::get('/me/performance', [AttendanceController::class, 'myPerformance']);
             Route::get('/me/performance.pdf', [AttendanceController::class, 'myPerformancePdf']);
-            Route::get('/me/leave-requests/{id}/certificate.pdf', [LeaveController::class, 'certificate'])->whereNumber('id');
-            Route::get('/me/leave', [LeaveController::class, 'mine']);
-            Route::get('/leave/days', [LeaveController::class, 'preview']);
             // Clock in with QR (1.1.19): my photo and my QR card.
             Route::get('/me/identity', [MyIdentityController::class, 'show']);
             Route::get('/me/identity/photo', [MyIdentityController::class, 'photo']);
@@ -132,11 +129,19 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:self_service,create')->group(function () {
             Route::post('/corrections', [CorrectionController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/credential-offer', [PeopleController::class, 'issueMine']);
-            Route::post('/me/leave-requests/{id}/resubmit', [LeaveController::class, 'resubmit'])->whereNumber('id');
-            Route::post('/me/leave-requests', [LeaveController::class, 'store']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/photo', [MyIdentityController::class, 'storePhoto']);
             Route::middleware('throttle:credential-offer')->post('/me/identity/card', [MyIdentityController::class, 'storeCard']);
             Route::middleware('throttle:web-clock')->post('/me/clock', [\App\Http\Controllers\Api\WebClockController::class, 'store']);
+        });
+        // My leave: a separate permission, so advisors can clock in without it.
+        Route::middleware('perm:my_leave,read')->group(function () {
+            Route::get('/me/leave-requests/{id}/certificate.pdf', [LeaveController::class, 'certificate'])->whereNumber('id');
+            Route::get('/me/leave', [LeaveController::class, 'mine']);
+            Route::get('/leave/days', [LeaveController::class, 'preview']);
+        });
+        Route::middleware('perm:my_leave,create')->group(function () {
+            Route::post('/me/leave-requests/{id}/resubmit', [LeaveController::class, 'resubmit'])->whereNumber('id');
+            Route::post('/me/leave-requests', [LeaveController::class, 'store']);
         });
         // Own or team corrections (the list is limited to what the user may see).
         Route::middleware('role')->get('/corrections', [CorrectionController::class, 'index']);
@@ -161,7 +166,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/settings/calendar/sync', [CalendarController::class, 'sync'])->middleware('throttle:calendar-sync');
         });
         Route::middleware('perm:self_service,read')->post('/me/calendar/dismiss', [CalendarController::class, 'dismiss']);
-        Route::middleware('perm:self_service,read')->post('/me/outlook-notices/{id}/{action}', [CalendarController::class, 'notice'])
+        Route::middleware('perm:my_leave,read')->post('/me/outlook-notices/{id}/{action}', [CalendarController::class, 'notice'])
             ->whereNumber('id')->whereIn('action', ['link', 'classify', 'dismiss']);
         Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope'])
             ->post('/people/{employeeId}/outlook-notices/{id}/{action}', [CalendarController::class, 'reviewNotice'])
@@ -316,6 +321,7 @@ Route::prefix('attendance/api')->group(function () {
             Route::post('/terminals', [AdminController::class, 'storeTerminal']);
             Route::post('/sites', [AdminController::class, 'storeSite']);
         });
+        Route::middleware('perm:devices,delete')->delete('/sites/{id}', [AdminController::class, 'destroySite'])->whereNumber('id');
         Route::middleware('perm:devices,update')->group(function () {
             Route::post('/terminals/{id}/{status}', [AdminController::class, 'setTerminalStatus'])
                 ->whereUuid('id')->whereIn('status', ['disable', 'enable']);
@@ -346,7 +352,7 @@ Route::prefix('attendance/api')->group(function () {
         // Deleted items (soft delete): whoever may delete an item may restore it (checked inside).
         Route::get('/deleted', [\App\Http\Controllers\Api\DeletedController::class, 'index']);
         Route::post('/deleted/{type}/{id}/restore', [\App\Http\Controllers\Api\DeletedController::class, 'restore'])
-            ->whereIn('type', ['holiday', 'payroll_run', 'role', 'employee', 'account'])->where('id', '[A-Za-z0-9._-]{1,50}');
+            ->whereIn('type', ['holiday', 'payroll_run', 'role', 'employee', 'account', 'site'])->where('id', '[A-Za-z0-9._-]{1,50}');
 
         // Audit trail
         Route::middleware('perm:audit,read')->get('/audit', [AdminController::class, 'audit']);

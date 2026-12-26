@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable
 {
@@ -210,6 +211,18 @@ class User extends Authenticatable
         return $ids === null || in_array($employeeId, array_map('strval', $ids), true);
     }
 
+    /** Somebody's supervisor, in an approval office or team today, or given an open step. */
+    private function takesApprovals(): bool
+    {
+        $today = ActingSupervisor::today();
+
+        return Employee::where('supervisor_id', $this->employee_id)->exists()
+            || DB::table('approval_tasks')->where('status', 'open')->where('assigned_to', $this->employee_id)->exists()
+            || DB::table('approval_party_members as m')->join('approval_parties as p', 'p.id', '=', 'm.party_id')->where('p.active', true)
+                ->where('m.employee_id', $this->employee_id)->where('m.starts_on', '<=', $today)
+                ->where(fn ($q) => $q->whereNull('m.ends_on')->orWhere('m.ends_on', '>=', $today))->exists();
+    }
+
     /** Sees staff not yet placed in any unit, to add them to a unit of their organisation. */
     public function seesUnplaced(): bool
     {
@@ -248,6 +261,8 @@ class User extends Authenticatable
             'role_name' => $this->roleRecord?->name ?? $this->role,
             'scope' => $this->scope(),
             'permissions' => $this->grants(),
+            // Shows the approvals page to people who take workflow steps, whatever their role.
+            'approver' => $this->employee_id !== null && $this->takesApprovals(),
             'supervisor_confirmation' => \App\Services\Organisation\ReportingAccess::supervisors($this),
             'directory_access' => \App\Services\Organisation\ReportingAccess::directory($this),
             'reporting_access' => \App\Services\Organisation\ReportingAccess::forUser($this),

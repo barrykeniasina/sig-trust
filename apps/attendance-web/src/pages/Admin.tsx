@@ -48,6 +48,9 @@ interface RegistryRow {
 }
 
 
+/** Accounts shown before searching. */
+const FEW = 10;
+
 export default function Admin() {
   const { may, user: me } = useAuth();
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -59,6 +62,8 @@ export default function Admin() {
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
   const [error, setError] = useState('');
   const [newToken, setNewToken] = useState('');
+  const [find, setFind] = useState('');
+  const [all, setAll] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -96,9 +101,27 @@ export default function Admin() {
     }
   }
 
+  function removeSite(s: Site) {
+    if (window.confirm(`Delete the site "${s.name}"? Past clock-ins keep it. You can restore it under Deleted items.`)) {
+      void run(() => api(`/sites/${s.id}`, { method: 'DELETE' }));
+    }
+  }
+
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = users.filter((u) => {
+    const text = [u.username, u.display_name, u.role_name, u.employee_id, u.department, u.active ? 'active' : 'disabled'].join(' ').toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const shown = all || words.length ? found : found.slice(0, FEW);
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+
   return (
     <>
       <h1>Administration</h1>
+      <p className="actions">
+        {may('users') && <button type="button" className="small secondary" onClick={() => jump('accounts')}>Go to Accounts</button>}
+        {may('devices') && <button type="button" className="small secondary" onClick={() => jump('sites')}>Go to Sites</button>}
+      </p>
       <Notice kind="error">{error}</Notice>
 
       {me.role === 'super_admin' && may('users', 'update') && <CalendarAdmin />}
@@ -118,6 +141,7 @@ export default function Admin() {
             </button>
           </div>
         )}
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
@@ -149,18 +173,24 @@ export default function Admin() {
             ))}
           </tbody>
         </table>
+        </div>
         {may('devices', 'create') && <TerminalForm sites={sites} onCreated={(token) => { setNewToken(token); load(); }} onError={setError} />}
       </section>
 
       <SharedFieldsSettings onError={setError} />
       <WalletDownloadSettings onError={setError} canChange={may('devices', 'update')} />
 
-      <section className="card">
+      <section className="card" id="sites">
         <h2>Sites</h2>
         <ul className="plain">
           {sites.map((s) => (
             <li key={s.id}>
-              {s.name} <small>({s.time_zone})</small>
+              {s.name} <small>({s.time_zone})</small>{' '}
+              {may('devices', 'delete') && (
+                <button type="button" className="danger small" aria-label={`Delete site ${s.name}`} onClick={() => removeSite(s)}>
+                  Delete
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -170,10 +200,26 @@ export default function Admin() {
       )}
 
       {may('users') && (
-      <section className="card">
+      <section className="card" id="accounts">
         <h2>Accounts</h2>
+        <div className="toolbar">
+          <label>
+            Find an account
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, username, role, employee number or unit" style={{ width: '22rem', maxWidth: '100%' }} />
+          </label>
+          <span className="muted" role="status">
+            {words.length ? `${found.length} of ${users.length} accounts` : `Showing ${shown.length} of ${users.length} accounts`}
+            {!words.length && users.length > FEW && (
+              <>
+                {' · '}
+                <button type="button" className="link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all'}</button>
+              </>
+            )}
+          </span>
+        </div>
         {editing && (
           <EditUser
+            key={editing.id}
             user={editing}
             roles={roles}
             registry={registry}
@@ -199,7 +245,8 @@ export default function Admin() {
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => (
+            {shown.length === 0 && <tr><td colSpan={6} className="muted">No account matches.</td></tr>}
+            {shown.map((u) => (
               <tr key={u.id}>
                 <td>
                   {u.username}
@@ -216,7 +263,7 @@ export default function Admin() {
                 <td>
                   {may('users', 'update') && (
                     <div className="actions">
-                      <button className="secondary small" onClick={() => setEditing(u)}>
+                      <button className="secondary small" onClick={() => { setEditing(u); jump('accounts'); }}>
                         Edit
                       </button>
                       <button

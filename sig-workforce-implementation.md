@@ -561,6 +561,28 @@ The separate Holiday Passage test uses a test-only route and assumes eligibility
 
 Phase 5B adds the passage as its own request linked to the leave, with Finance and Payroll steps. Its first task opens only when the leave is final. A delay there never changes the leave. It needs people outside ICTS, so it waits for MoFT to confirm the Finance team, the Payroll team, the eligibility rules and the financial delegation.
 
+### Staff with attendance only
+
+**Built locally 26 December 2026.** Some people, such as advisers, clock in and out but have no leave in Workforce. **My attendance and leave** is now two permissions, **My attendance** and **My leave**. Existing roles have both, so nothing changes for current staff. The new role **Advisor (attendance only)** has My attendance and not My leave.
+
+- The API refuses leave requests, balances, corrections and leave forms without My leave. The menu entries are hidden.
+- The advisor's clock-ins stay in attendance reports. With no leave recorded, a day away counts as absent. They can give a reason afterwards, or HR can record leave or duty for them.
+- An advisor who is in an approval team, or supervises someone, still sees the steps they must take.
+- A first Microsoft sign-in creates an Officer account. Create the advisor's account first, or change its role afterwards.
+- First people: David Air and Lewis Harold Herbertson, agreed 26 December 2026. Both still need an employee record and a login. Neither is in `GrpSIGWorkforce` yet.
+
+### Menus and My Identity
+
+**Built locally 26 December 2026.** **Leave approvals & balances** shows only to people who approve or manage leave: approval roles, supervisors, members of an approval office or team, stand-ins, and anyone given an open step. **My attendance** has a third tab, **My Identity**, with the phone credential and the QR that were under **My days**. The staff guides in `docs/officer-guide` still say My days and need updating with the UAT release.
+
+### Administration: find accounts and delete sites
+
+**Built locally 26 December 2026.** **Accounts** has a search over name, username, role, employee number, unit and status, and shows 10 accounts until you search or choose **Show all**. **Sites** has a **Delete** button, for the Administrator role by default (`devices` delete permission).
+
+- A deleted site is kept under **Deleted items** and can be restored. Past clock-ins and kiosks keep its name.
+- A site cannot be deleted while an active kiosk is registered there, while it is the site set for web clock-ins, or when it is the last active site.
+- A kiosk at a deleted site cannot be enabled until the site is restored.
+
 ### Correcting a returned request
 
 **Built locally 26 December 2026.** When an approver returns Annual Leave, the applicant uses **Correct and send again** in My leave to change the dates, the application form and the reason. The kind of leave cannot change; cancel and apply again for that.

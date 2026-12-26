@@ -16,6 +16,8 @@ export interface User {
   permissions?: Record<string, Action[]> | [];
   /** Both need the permission, the Directory module on for a unit, and that unit in the user's organisation. */
   reporting_access?: 'view' | 'refresh' | null;
+  /** Takes approval steps: a supervisor, or in an approval office or team. */
+  approver?: boolean;
   supervisor_confirmation?: boolean;
   directory_access?: boolean;
   employee_id: string | null;

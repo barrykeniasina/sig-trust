@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, describeError } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
@@ -10,6 +11,9 @@ import WalletCard from '../components/WalletCard';
 import WebClock from '../components/WebClock';
 import { hours, localToday, type DaySummary } from '../types';
 
+const TABS = [['summary', 'My summary'], ['days', 'My days'], ['identity', 'My Identity']] as const;
+type Tab = (typeof TABS)[number][0];
+
 export default function MyAttendance() {
   const { user } = useAuth();
   const [from, setFrom] = useState(localToday(-13));
@@ -18,8 +22,10 @@ export default function MyAttendance() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
-  // The summary first, for this year: officers see their year at a glance.
-  const [tab, setTab] = useState<'days' | 'summary'>(user.employee_id ? 'summary' : 'days');
+  // The summary first, for this year: officers see their year at a glance. ?tab= opens another one.
+  const [search, setSearch] = useSearchParams();
+  const asked = search.get('tab');
+  const tab: Tab = !user.employee_id ? 'days' : TABS.some(([key]) => key === asked) ? (asked as Tab) : 'summary';
   const year = localToday().slice(0, 4);
 
   const load = useCallback(async () => {
@@ -46,20 +52,23 @@ export default function MyAttendance() {
       {user.employee_id && <WebClock onClocked={load} />}
       {user.employee_id && (
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'summary'} className={`tab ${tab === 'summary' ? 'is-active' : ''}`} onClick={() => setTab('summary')}>
-            My summary
-          </button>
-          <button role="tab" aria-selected={tab === 'days'} className={`tab ${tab === 'days' ? 'is-active' : ''}`} onClick={() => setTab('days')}>
-            My days
-          </button>
+          {TABS.map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={tab === key} className={`tab ${tab === key ? 'is-active' : ''}`}
+              onClick={() => setSearch(key === 'summary' ? {} : { tab: key }, { replace: true })}>
+              {label}
+            </button>
+          ))}
         </div>
       )}
       {tab === 'summary' ? (
         <PersonPerformance path="/me/performance" own from={`${year}-01-01`} to={`${year}-12-31`} />
+      ) : tab === 'identity' ? (
+        <>
+          <WalletCard />
+          <QrClockIn />
+        </>
       ) : (
         <>
-      {user.employee_id && <WalletCard />}
-      {user.employee_id && <QrClockIn />}
       <Notice kind="info">{note}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="toolbar">

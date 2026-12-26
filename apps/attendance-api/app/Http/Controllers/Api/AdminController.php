@@ -35,7 +35,7 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:200',
-            'site_id' => 'required|integer|exists:sites,id',
+            'site_id' => 'required|integer|exists:sites,id,deleted_at,NULL',
         ]);
         // Shown once; only the hash is stored.
         $token = Jose::b64url(random_bytes(32));
@@ -48,7 +48,10 @@ class AdminController extends Controller
     /** POST /api/v1/terminals/{id}/disable (plan section 9) and the matching enable. */
     public function setTerminalStatus(Request $request, string $id, string $status)
     {
-        $terminal = Terminal::findOrFail($id);
+        $terminal = Terminal::with('site')->findOrFail($id);
+        if ($status === 'enable' && $terminal->site?->trashed()) {
+            return response()->json(['error' => 'SITE_DELETED'], 409);
+        }
         $terminal->status = $status === 'disable' ? 'disabled' : 'active';
         $terminal->save();
         Audit::record(Audit::actorFor($request->user()), 'terminal.'.$terminal->status, 'terminal:'.$terminal->id);
@@ -95,11 +98,31 @@ class AdminController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:200|unique:sites,name',
             'time_zone' => ['required', 'string', Rule::in(\DateTimeZone::listIdentifiers())],
-        ]);
+        ], ['name.unique' => 'A site with this name exists. If it was deleted, restore it under Deleted items.']);
         $site = Site::create($data + ['active' => true]);
         Audit::record(Audit::actorFor($request->user()), 'site.created', 'site:'.$site->id);
 
         return response()->json($site, 201);
+    }
+
+    /** DELETE /sites/{id}: marks it deleted. Not while a kiosk is in use there, nor the one web clock-ins need. */
+    public function destroySite(Request $request, int $id)
+    {
+        return DB::transaction(function () use ($request, $id) {
+            $sites = Site::orderBy('id')->lockForUpdate()->get();
+            $site = $sites->firstWhere('id', $id) ?? abort(404);
+            if (Terminal::where('site_id', $id)->where('status', 'active')->exists()) {
+                return response()->json(['error' => 'SITE_HAS_KIOSKS'], 409);
+            }
+            if ((int) config('attendance.web_clock.site_id') === $id
+                || ($site->active && $sites->where('active', true)->count() === 1)) {
+                return response()->json(['error' => 'SITE_NEEDED'], 409);
+            }
+            $site->forceFill(['deleted_at' => now(), 'deleted_by' => $request->user()->id])->save();
+            Audit::record(Audit::actorFor($request->user()), 'site.deleted', 'site:'.$id, ['name' => $site->name]);
+
+            return response()->noContent();
+        });
     }
 
     /**

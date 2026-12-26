@@ -3,7 +3,7 @@ import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 
 interface DeletedItem {
-  type: 'holiday' | 'payroll_run' | 'role' | 'employee' | 'account';
+  type: 'holiday' | 'payroll_run' | 'role' | 'employee' | 'account' | 'site';
   type_label: string;
   id: number | string;
   name: string | null;
@@ -48,7 +48,7 @@ export default function Deleted() {
     <>
       <h1>Deleted items</h1>
       <p className="muted">
-        Removed public holidays, payroll staff lists, roles, deleted user accounts and staff records deleted on the People page are kept here and can be
+        Removed public holidays, payroll staff lists, sites, roles, deleted user accounts and staff records deleted on the People page are kept here and can be
         restored. A restored staff record comes back disabled: check it, then enable it on the People page. A restored account also comes
         back disabled: enable it on the Organisation page or under Kiosks &amp; accounts. Cards, leave and units are never deleted: they are
         cancelled or made inactive instead. Purged photos cannot be restored.

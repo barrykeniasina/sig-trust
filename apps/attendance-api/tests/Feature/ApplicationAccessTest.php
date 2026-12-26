@@ -33,6 +33,7 @@ class ApplicationAccessTest extends DirectoryTestCase
         (require database_path('migrations/2026_12_26_000110_application_access.php'))->up();
         (require database_path('migrations/2026_12_26_000120_access_group_per_ministry.php'))->up();
         $this->role('officer', 'own', []);
+        (require database_path('migrations/2026_12_25_000080_workflows.php'))->up();
         $this->role('hr', 'organisation', ['people' => 'CRU']);
         DB::table('users')->where('id', 7)->update(['auth_source' => 'local']);
         DB::table('users')->where('id', 8)->update(['auth_source' => 'local', 'password' => Hash::make('right-password')]);

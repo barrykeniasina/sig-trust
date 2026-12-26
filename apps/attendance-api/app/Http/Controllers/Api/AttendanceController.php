@@ -339,7 +339,7 @@ class AttendanceController extends Controller
             'employee_id' => 'required|string|max:50',
             'event_type' => 'required|in:IN,OUT',
             'occurred_at' => 'required|date_format:Y-m-d\TH:i',
-            'site_id' => 'required|integer|exists:sites,id',
+            'site_id' => 'required|integer|exists:sites,id,deleted_at,NULL',
             'reason' => 'required|string|min:5|max:500',
         ]);
         $scope = $user->visibleEmployeeIds();

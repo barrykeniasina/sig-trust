@@ -513,6 +513,8 @@ class WorkflowTest extends TestCase
         DB::table('leave_types')->where('id', 2)->update(['code' => 'sick']);
         DB::table('role_permissions')->insert(['role_id' => DB::table('roles')->where('code', 'officer')->value('id'),
             'module' => 'self_service', 'can_read' => 1, 'can_create' => 1]);
+        DB::table('role_permissions')->insert(['role_id' => DB::table('roles')->where('code', 'officer')->value('id'),
+            'module' => 'my_leave', 'can_read' => 1, 'can_create' => 1]);
         config(['attendance.calendar.driver' => 'off', 'attendance.calendar.pilot' => false]);
     }
 
@@ -818,6 +820,35 @@ class WorkflowTest extends TestCase
         }
         $this->assertDatabaseHas('leave_and_duty', ['leave_request_id' => $id, 'days' => 2]);
         $this->assertDatabaseHas('leave_requests', ['id' => $other, 'status' => 'pending_supervisor']);
+    }
+
+    public function test_an_advisor_clocks_in_but_has_no_leave(): void
+    {
+        $this->leaveTables();
+        DB::table('role_permissions')->where('module', 'my_leave')->delete();
+        $migration = require database_path('migrations/2026_12_26_000140_my_leave_permission.php');
+        $migration->up();
+        $migration->up(); // nothing twice
+        $role = fn (string $code) => DB::table('roles')->where('code', $code)->value('id');
+        $modules = fn (string $code) => DB::table('role_permissions')->where('role_id', $role($code))->orderBy('module')->pluck('module')->all();
+        $this->assertSame(['my_leave', 'self_service'], $modules('officer')); // everyone else keeps leave
+        $this->assertSame(['self_service'], $modules('advisor'));
+        $this->assertNotContains('my_leave', $modules('hr')); // a role without own attendance gains nothing
+
+        DB::table('users')->where('id', $this->u['O']->id)->update(['role' => 'advisor']);
+        $advisor = User::findOrFail($this->u['O']->id);
+        $this->assertTrue($advisor->may('self_service', 'create'));
+        $body = ['leave_type_id' => 1, 'start_date' => '2026-12-29', 'end_date' => '2026-12-29'];
+        $this->actingAs($advisor)->postJson(self::URL.'/me/leave-requests', $body)->assertForbidden();
+        $this->postJson(self::URL.'/me/leave-requests/1/resubmit', ['reason' => 'x'])->assertForbidden();
+        foreach (['/me/leave', '/me/leave-requests/1/certificate.pdf', '/leave/days?'.http_build_query($body)] as $path) {
+            $this->getJson(self::URL.$path)->assertForbidden();
+        }
+        $this->assertDatabaseCount('leave_requests', 0);
+        $approver = new \ReflectionMethod(User::class, 'takesApprovals');
+        $this->assertFalse($approver->invoke($advisor));
+        $this->party('team', 'Advisers', ['O']);
+        $this->assertTrue($approver->invoke($advisor)); // still finds the steps they must take
     }
 
     public function test_publish_does_not_capture_old_requests_other_units_or_other_types(): void

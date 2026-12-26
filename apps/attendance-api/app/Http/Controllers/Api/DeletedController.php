@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PublicHoliday;
 use App\Models\Role;
+use App\Models\Site;
 use App\Models\User;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Deleted items: public holidays, payroll staff lists, custom roles and user accounts are only marked deleted
+ * Deleted items: public holidays, payroll staff lists, sites, custom roles and user accounts are only marked deleted
  * (soft delete), and can be restored here. Whoever may delete an item may restore it, within
  * their scope. (Photos are not soft-deleted: a purged photo is gone for good.)
  */
@@ -24,6 +25,7 @@ class DeletedController extends Controller
         'role' => ['roles', 'Role'],
         'employee' => ['people', 'Staff record'],
         'account' => ['users', 'User account'],
+        'site' => ['devices', 'Site'],
     ];
 
     public function index(Request $request)
@@ -50,6 +52,10 @@ class DeletedController extends Controller
         if (in_array('role', $types, true)) {
             $items = $items->concat(Role::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
                 ->map(fn (Role $r) => $this->item('role', $r->id, $r->name, $r->code.' · scope '.$r->scope, $r->deleted_at, $r->deleted_by)));
+        }
+        if (in_array('site', $types, true)) {
+            $items = $items->concat(Site::onlyTrashed()->orderByDesc('deleted_at')->limit(200)->get()
+                ->map(fn (Site $s) => $this->item('site', $s->id, $s->name, $s->time_zone, $s->deleted_at, $s->deleted_by)));
         }
         if (in_array('account', $types, true)) {
             // Accounts deleted on the Organisation page (HR officers) or elsewhere, within scope.
@@ -128,6 +134,11 @@ class DeletedController extends Controller
                 }
                 DB::table('payroll_runs')->where('id', $id)->update(['deleted_at' => null, 'deleted_by' => null]);
                 Audit::record($actor, 'payroll.restored', 'payroll-run:'.$id, ['lines' => (int) $run->line_count]);
+                break;
+            case 'site':
+                $site = Site::onlyTrashed()->findOrFail($id);
+                $site->forceFill(['deleted_at' => null, 'deleted_by' => null])->save();
+                Audit::record($actor, 'site.restored', 'site:'.$id, ['name' => $site->name]);
                 break;
             case 'role':
                 $role = Role::onlyTrashed()->findOrFail($id);
