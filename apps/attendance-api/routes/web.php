@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ApplicationAccessController;
 use App\Http\Controllers\Api\SupervisorConfirmationController;
 use App\Http\Controllers\Api\ReportingController;
 use App\Http\Controllers\Api\ReportingGroupController;
@@ -90,6 +91,16 @@ Route::prefix('attendance/api')->group(function () {
             });
             Route::get('/modules', [ModuleController::class, 'index']);
             Route::put('/modules', [ModuleController::class, 'update']);
+            Route::get('/application-access', [ApplicationAccessController::class, 'index']);
+            Route::get('/application-access/{id}', [ApplicationAccessController::class, 'show'])->whereNumber('id');
+            Route::middleware('throttle:20,1,access')->group(function () {
+                Route::post('/application-access', [ApplicationAccessController::class, 'store']);
+                Route::post('/application-access/test', [ApplicationAccessController::class, 'test']);
+                Route::put('/application-access/emergency', [ApplicationAccessController::class, 'emergency']);
+                Route::put('/application-access/{id}', [ApplicationAccessController::class, 'update'])->whereNumber('id');
+                Route::delete('/application-access/{id}', [ApplicationAccessController::class, 'destroy'])->whereNumber('id');
+                Route::post('/application-access/{id}/sync', [ApplicationAccessController::class, 'sync'])->whereNumber('id');
+            });
             Route::get('/org/reporting-lines', [ReportingController::class, 'show']);
             Route::post('/org/reporting-lines/refresh', [ReportingController::class, 'refresh'])->middleware('throttle:3,1,reporting');
             // Filters and forms: limited to the people in the user's scope.

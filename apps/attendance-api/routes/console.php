@@ -28,6 +28,16 @@ Artisan::command('attendance:approvals', function (\App\Services\Workflow\Approv
 })->purpose('Remind people of late approval steps, and queue steps nobody can take');
 Schedule::command('attendance:approvals')->hourly();
 
+Artisan::command('access:sync', function (\App\Services\Identity\ApplicationAccess $access) {
+    $failed = $access->syncDue();
+    if ($failed) {
+        $this->error(json_encode($failed));
+
+        return 1;
+    }
+})->purpose('Read the application access groups that are due (monitor only: nobody is blocked)');
+Schedule::command('access:sync')->everyMinute()->withoutOverlapping(10);
+
 if (ReportingAccess::enabled()) {
     Schedule::command('workforce:refresh')->everyMinute();
 }

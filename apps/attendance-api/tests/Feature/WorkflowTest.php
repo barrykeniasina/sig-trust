@@ -596,6 +596,62 @@ class WorkflowTest extends TestCase
             ->assertJsonPath('balances.0.available', 4)->assertJsonCount(4, 'requests.0.workflow.history');
     }
 
+    /** X belongs to unit 9, another ministry where the Workflow module is off. */
+    public function test_annual_leave_can_need_a_team_in_another_ministry(): void
+    {
+        $this->leaveTables();
+        $public = $this->party('team', 'Public Service Leave Team', ['X'], 9);
+        $this->publish('leave', [
+            ['Management', 'team', 'recommend', $this->party('team', 'ICTS Management Team', ['M']), 1],
+            ['Director', 'team', 'approve', $this->party('team', 'ICTS Director Team', ['D']), 1],
+            ['Public Service', 'team', 'approve', $public, 1],
+            ['Corporate', 'team', 'complete', $this->party('team', 'ICTS Corporate Team', ['C1']), 1],
+        ]);
+        $leave = $this->submitLeave();
+        $other = $this->submitLeave('O', 1, '2026-12-30');
+        $decide = fn (string $who, string $decision = 'approve') => $this->actingAs($this->u[$who])->postJson(self::URL."/leave-requests/$leave/decision",
+            ['task_id' => $this->open(DB::table('approval_requests')->where('subject_id', $leave)->value('id'))->id, 'decision' => $decision, 'note' => 'because']);
+
+        // Before their turn they see nothing and cannot decide.
+        $this->assertSame([], $this->inbox('X'));
+        $decide('X')->assertForbidden();
+        $decide('M')->assertOk();
+        $decide('D')->assertOk();
+        $this->assertDatabaseCount('leave_and_duty', 0);
+
+        // At their turn they see this request only, and nothing else of the ministry's.
+        $this->assertSame([$leave], array_column($this->inbox('X'), 'id'));
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->u['X']->id, 'kind' => 'approval.waiting', 'link' => '/leave?request='.$leave]);
+        $this->getJson(self::URL.'/leave-requests')->assertForbidden();
+        $this->getJson(self::URL.'/leave/balances?year=2026')->assertForbidden();
+        $this->getJson(self::URL.'/workflows')->assertForbidden();
+        $decide('C1')->assertForbidden(); // the ministry cannot pass over them
+
+        // Sent back: every step is taken again, theirs included.
+        $decide('X', 'return')->assertOk();
+        $this->assertSame([], $this->inbox('X'));
+        $this->actingAs($this->u['O'])->postJson(self::URL."/me/leave-requests/$leave/resubmit", ['reason' => 'Corrected'])->assertSuccessful();
+        foreach (['M', 'D', 'X'] as $who) {
+            $decide($who)->assertOk();
+        }
+        $this->assertSame([], $this->inbox('X')); // no history for them once decided
+        $this->assertDatabaseCount('leave_and_duty', 0);
+        $decide('C1')->assertOk()->assertJsonPath('status', 'approved');
+        $this->assertDatabaseCount('leave_and_duty', 1);
+        $this->assertDatabaseHas('leave_requests', ['id' => $other, 'status' => 'pending_supervisor']);
+    }
+
+    public function test_an_hr_step_does_not_reach_hr_in_another_ministry(): void
+    {
+        $away = $this->account('H9', 'hr', 9, false);
+        $this->publish('leave', [['Manager', 'direct_manager', 'approve'], ['HR', 'hr', 'complete']]);
+        $id = $this->start('O');
+        $this->decide('M', $id);
+        $a = app(Approvals::class);
+        $this->assertNull($a->authority($away, $this->open($id), $a->request($id)));
+        $this->assertSame('approved', $this->decide('H', $id));
+    }
+
     public function test_workflow_mail_preview_and_access(): void
     {
         $this->leaveTables();

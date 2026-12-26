@@ -249,6 +249,66 @@ class EntraClient
     }
 
     /**
+     * An application's access group with its direct members. Nested groups are counted, never expanded.
+     * Every page must be complete, so a partial answer can never look like a removal.
+     *
+     * @return array{name: string, security: bool, synced: bool, nested: int, other: int, members: array<string, array{name: string, mail: ?string, enabled: bool}>}
+     */
+    public function accessGroup(string $group): array
+    {
+        if (! \Illuminate\Support\Str::isUuid($group)) {
+            throw new EntraException('GROUP_INVALID');
+        }
+        $refuse = fn (int $status) => throw new EntraException(match (true) {
+            $status === 404 => 'GROUP_NOT_FOUND', in_array($status, [401, 403], true) => 'ACCESS_REFUSED', default => 'GRAPH_UNAVAILABLE',
+        }, 'access group HTTP '.$status);
+        $path = config('attendance.entra.graph_url')."/groups/$group";
+        $response = $this->graph(false)->get($path, ['$select' => 'id,displayName,securityEnabled,onPremisesSyncEnabled']);
+        if (! $response->ok()) {
+            $refuse($response->status());
+        }
+        if (strtolower((string) $response->json('id')) !== strtolower($group)) {
+            throw new EntraException('GRAPH_INCOMPLETE');
+        }
+        $out = ['name' => (string) ($response->json('displayName') ?? $group), 'security' => $response->json('securityEnabled') === true,
+            'synced' => $response->json('onPremisesSyncEnabled') === true, 'nested' => 0, 'other' => 0, 'members' => []];
+        $url = $path.'/members?'.http_build_query(['$select' => 'id,displayName,mail,accountEnabled', '$top' => 999]);
+        $seen = [];
+        while (true) {
+            $seen[$url] = true;
+            $response = $this->graph(false)->get($url);
+            if (! $response->ok()) {
+                $refuse($response->status());
+            }
+            $page = $response->json();
+            if (! is_array($page['value'] ?? null) || ! array_is_list($page['value'])) {
+                throw new EntraException('GRAPH_INCOMPLETE');
+            }
+            foreach ($page['value'] as $m) {
+                $type = $m['@odata.type'] ?? null;
+                if ($type === '#microsoft.graph.user') {
+                    if (! \Illuminate\Support\Str::isUuid($m['id'] ?? null) || ! is_bool($m['accountEnabled'] ?? null)) {
+                        throw new EntraException('GRAPH_INCOMPLETE', 'member without id or account state');
+                    }
+                    $out['members'][strtolower($m['id'])] = ['name' => (string) ($m['displayName'] ?? $m['id']),
+                        'mail' => $m['mail'] ?? null, 'enabled' => $m['accountEnabled']];
+                } elseif (is_string($type)) {
+                    $out[$type === '#microsoft.graph.group' ? 'nested' : 'other']++;
+                } else {
+                    throw new EntraException('GRAPH_INCOMPLETE', 'member without a type');
+                }
+            }
+            if (! array_key_exists('@odata.nextLink', $page)) {
+                return $out;
+            }
+            $url = $page['@odata.nextLink'];
+            if (! is_string($url) || ! str_starts_with($url, $path.'/members?') || isset($seen[$url])) {
+                throw new EntraException('GRAPH_INCOMPLETE', 'invalid continuation');
+            }
+        }
+    }
+
+    /**
      * Each user's manager in Entra ID, 20 users per Graph batch request.
      *
      * @param  list<string>  $objectIds

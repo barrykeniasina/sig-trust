@@ -38,6 +38,7 @@ class AuthController extends Controller
         /** @var User $user */
         $user = Auth::user();
         Audit::record(Audit::actorFor($user), 'login.succeeded');
+        app(\App\Services\Identity\ApplicationAccess::class)->observe($user, 'password');
 
         return ['user' => $user->toPublic()];
     }

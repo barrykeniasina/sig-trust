@@ -78,7 +78,9 @@ try {
     $two = $make('two', 'officer', 'ST-DIRECTOR');
 
     check('the Administrator role has the permission', $admin->may('workflows', 'create') && $admin->may('workflows', 'update'));
-    check('no other default role has it', DB::table('role_permissions as p')->join('roles as r', 'r.id', '=', 'p.role_id')->where('p.module', 'workflows')->where('r.code', '<>', 'super_admin')->doesntExist());
+    // The live setting may be on, and roles made on screen may have the permission. Neither is under test here.
+    DB::table('settings')->where('key', 'workflow.second_person')->delete();
+    check('no other default role has it', DB::table('role_permissions as p')->join('roles as r', 'r.id', '=', 'p.role_id')->where('p.module', 'workflows')->where('r.code', '<>', 'super_admin')->whereIn('r.code', array_keys(\App\Support\Modules::DEFAULT_ROLES))->doesntExist());
     check('no draft while the module is off', call('draft', $admin, ['type' => 'leave', 'unit_id' => $unit])[0] === 422);
     $request = Request::create('/', 'PUT', ['unit_id' => $unit, 'module' => 'workflow', 'enabled' => true, 'reference' => 'SELFTEST-1']);
     app()->instance('request', $request);

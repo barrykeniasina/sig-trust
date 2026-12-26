@@ -1,3 +1,4 @@
+import ApplicationAccess from './pages/ApplicationAccess';
 import EmailDelivery from './pages/EmailDelivery';
 import { Mail } from 'lucide-react';
 import { ENV_NAME } from './environment';
@@ -5,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Blocks, ContactRound, FileText, Workflow, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  Blocks, KeyRound, ContactRound, FileText, Workflow, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -80,6 +81,7 @@ const NAV: { group: string; items: Item[] }[] = [
       { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
       { to: '/workflows', label: 'Approval workflows', icon: Workflow, show: (u) => may(u, 'workflows') },
       { to: '/modules', label: 'Modules', icon: Blocks, show: (u) => u.role === 'super_admin' },
+      { to: '/application-access', label: 'Application access', icon: KeyRound, show: (u) => u.role === 'super_admin' },
       { to: '/email-delivery', label: 'Email delivery', icon: Mail, show: (u) => u.role === 'super_admin' },
       { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
       { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') },
@@ -165,6 +167,7 @@ function Portal() {
           <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
           <Route path="/workflows" element={<Guard show={showFor('/workflows')}><Workflows /></Guard>} />
           <Route path="/modules" element={<Guard show={showFor('/modules')}><Modules /></Guard>} />
+          <Route path="/application-access" element={<Guard show={showFor('/application-access')}><ApplicationAccess /></Guard>} />
           <Route path="/email-delivery" element={<Guard show={showFor('/email-delivery')}><EmailDelivery /></Guard>} />
           <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
           <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />

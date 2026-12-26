@@ -1,6 +1,6 @@
 # SIG Workforce implementation plan
 
-**26 December 2026 · SIG ICT Services pilot · Phase 4D in progress · Phase 5A published locally · Phase 5C next**
+**26 December 2026 · SIG ICT Services pilot · Phase 4D in progress · Phase 5A published locally · Phase 5C monitoring built locally**
 
 SIG Workforce runs in the local Docker environment. The portal reads groups linked in Organisation through a dedicated Microsoft Graph connection. ICTSU-GrpIT is linked to SIG ICT Services Division under Finance and Treasury. It has no AMIS runtime dependency. UAT remains separate.
 
@@ -15,9 +15,9 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | Modules. [Directory and Workflow](#directory-and-workflow-as-configurable-modules) | Steps 1 and 2 built locally | Switch each module on by ministry or division and change workflows on screen. |
 | 4D. [Manager change requests](#phase-4d--manager-change-requests) | Supervisor confirmation live locally | [Use Entra manager](#use-entra-manager) is available. The request, approval and AD verification workflow is pending. |
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | In progress | Annual Leave runs in local Docker. Holiday Passage remains a separate simulation. |
-| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 1 routes through the manager, Director, Corporate Services and HR. |
+| 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 2 routes through the Management Team, Director Team and Corporate Team. |
 | 5B. [Holiday Passage](#holiday-passage-follows-separately) | Awaiting MoFT decisions | Confirm eligibility, financial delegation and the Finance and Payroll teams. |
-| 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **Next** | Pilot `GrpSIGWorkforce` with ICTS, the administrator and HR Manager. Compare membership before enforcing access. |
+| 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce` for MoFT, starting with ICTS. Compare membership before enforcing access. |
 | 6. My Team and leave rollout | Planned | Validate team scope, publish approved routes and show assigned work on the team dashboard. |
 | 7. Executive reporting | Planned | Aggregated workforce measures with scoped access. |
 | 8. UAT | Planned | Release package, migration checks, acceptance evidence and rollback. |
@@ -132,7 +132,7 @@ The server cuts the combined snapshot to the units each person covers before sen
 | Question | Decision |
 |---|---|
 | How much of a workflow can be changed on screen? | Steps can be added, removed, reordered and assigned. A few safety locks always apply. |
-| Who changes a workflow? | Only the Administrator drafts and publishes for now. A rule that a second person must publish can be switched on later. |
+| Who changes a workflow? | The Administrator drafts and a second person publishes. The rule has been on in local Docker since 26 December 2026. |
 | How is a module switched on? | Per ministry, division or unit, by the Administrator. ICTS only at first. |
 
 ### What is hardcoded today and what replaces it
@@ -197,7 +197,7 @@ These are in the code and cannot be switched off on screen.
 7. A workflow cannot be published while one of its offices or teams has nobody with an active login.
 8. The last check is made by someone who has not already decided the request.
 
-**Second-person rule.** When it is on, the person who drafts a version cannot publish it. This applies to the Administrator too. It is off for now, so one Administrator can do both. Each version records who drafted it and who published it.
+**Second-person rule.** When it is on, the person who drafts a version cannot publish it. This applies to the Administrator too. It is on in local Docker, where a separate account with the Workflow Publishing Administrator role publishes. When it is off, one Administrator can do both. Each version records who drafted it and who published it.
 
 Before publishing, **Try it** shows who each step would go to for a chosen employee, without sending anything.
 
@@ -254,7 +254,7 @@ Before publishing, **Try it** shows who each step would go to for a chosen emplo
 
 ## Phase 4D — Manager change requests
 
-**Change request design agreed 25 December 2026. Only supervisor confirmation is implemented.** Workforce becomes the place where a manager change is requested, approved and checked. AD stays the place where it is made. Workforce gets no write access to AD or Entra.
+**Change request design agreed 25 December 2026. Only supervisor confirmation is implemented.** **Building the rest was deferred on 26 December 2026:** the live leave route uses teams, so nothing depends on it yet. Workforce becomes the place where a manager change is requested, approved and checked. AD stays the place where it is made. Workforce gets no write access to AD or Entra.
 
 ### Decisions
 
@@ -458,7 +458,17 @@ Track leave and Holiday Passage separately. Skip Payroll when no passage is due.
 
 ## Phase 5A — Approval routes for ICTS leave
 
-**Published in local Docker on 26 December 2026.** Version 1, revision 4, reference `LOCAL-TEST-ICTS-ANNUAL-20261226` applies to new Annual Leave requests across SIG ICT Services, including units that inherit the route. Existing requests and other leave types keep their previous approvals. The integration starts new workflows only in local and testing environments.
+**Current route: version 2, published in local Docker on 26 December 2026**, reference `Annual-Leave-ICTS-V2`. It applies to Annual Leave only and replaced version 1, which is retired and described below for the record.
+
+| Step | Responsible | Action |
+|---|---|---|
+| 1 | ICTS Management Team | Recommend or return |
+| 2 | ICTS Director Team | Approve, return or reject |
+| 3 | ICTS Corporate Team | Check and complete, or return |
+
+Any one member of a team can act on its step. The applicant's own supervisor is not a step in version 2, so confirmed supervisors do not affect who receives the request. The Director's leave can be approved by the other Director Team member.
+
+**Version 1 (retired).** Revision 4, reference `LOCAL-TEST-ICTS-ANNUAL-20261226`, applied to new Annual Leave requests across SIG ICT Services, including units that inherit the route. Existing requests and other leave types keep their previous approvals. The integration starts new workflows only in local and testing environments.
 
 ### ICTS annual leave route
 
@@ -541,6 +551,42 @@ The separate Holiday Passage test uses a test-only route and assumes eligibility
 
 Phase 5B adds the passage as its own request linked to the leave, with Finance and Payroll steps. Its first task opens only when the leave is final. A delay there never changes the leave. It needs people outside ICTS, so it waits for MoFT to confirm the Finance team, the Payroll team, the eligibility rules and the financial delegation.
 
+### Approval by another ministry
+
+**Proposed 26 December 2026. No live workflow uses this.** A step can go to an office or team that belongs to any ministry, so annual leave can need approval from the Ministry of Public Service (MPS). An automated test runs this route:
+
+| Step | Who | Action |
+|---|---|---|
+| 1 | ICTS Management Team | Recommend |
+| 2 | ICTS Director Team | Approve |
+| 3 | Public Service Leave Team | Approve |
+| 4 | ICTS Corporate Team | Check and complete |
+
+**Setting it up**
+
+1. Give each MPS officer an active employee record and login under the Ministry of Public Service. If application access is monitored for MPS, put them in the MPS access group, not the group of the ministry they approve for.
+2. In Workflows, create the team under the Ministry of Public Service and add the officers with a reference.
+3. Make a new version of the ministry's leave workflow, add the step and publish it. Requests in progress keep their version.
+
+**What the test confirms**
+
+- MPS officers see a request only while it waits for them. They cannot open the ministry's other leave, balances or workflows.
+- They cannot decide early, and the ministry cannot complete the leave without them.
+- If they return a request, every step is taken again after the applicant resubmits.
+- The Workflow module can be off for MPS. It must be on for the applicant's unit.
+- An HR step reaches only HR officers who cover the applicant's unit. Use an office or team for MPS.
+
+**Gaps to close before real use**
+
+| Gap | Today | Needed |
+|---|---|---|
+| Conditions | A step can depend only on the leave type | Conditions such as length of leave or grade, if MPS wants only some requests |
+| Shared step | Each ministry's workflow needs the step added | One whole-of-government step or template, if many ministries need it |
+| History | A request leaves the approver's list once decided | A read-only list of the requests each approver decided |
+| Leave form | The PDF names the last approver and the officer who completed it. With this route that is the MPS officer, not the Director | Agree which approvers the form must show |
+
+**Decision for MPS:** which leave needs its approval (all, long leave only or senior staff only), and who approves with an alternate. The answer decides whether conditions are needed.
+
 ### Leave rollout beyond local Docker
 
 | Order | Work | Needs first |
@@ -558,24 +604,66 @@ Phase 5B adds the passage as its own request linked to the leave, with Finance a
 3. **HR and the Director:** confirm that leave is final after the Corporate Services check.
 4. **ICTS and HR:** decide when a second person starts publishing workflows, and who it is. Until then the Administrator does both.
 5. **MoFT:** confirm who the Director reports to and who approves the Director's leave.
+6. **MPS:** confirm which leave needs its approval and who approves. See [Approval by another ministry](#approval-by-another-ministry).
 
 ## Phase 5C — Application access and Entra identity governance
 
-**Next implementation priority · Planned · 26 December 2026.** Start with SIG Workforce in the Ministry of Finance and Treasury (MoFT). ICTS can begin this pilot while MoFT confirms the Phase 5B Holiday Passage rules. Group creation, membership checks and enforcement are pending. The current local sign-in and leave workflow remain in place.
+**Monitoring built locally 26 December 2026. Enforcement is not built.** Start with SIG Workforce in the Ministry of Finance and Treasury (MoFT). ICTS can begin this pilot while MoFT confirms the Phase 5B Holiday Passage rules. The group exists and has synced. The current local sign-in and leave workflow remain in place.
 
 ### First action for ICTS
 
 The AD administrator creates the security group **`GrpSIGWorkforce`** in an AD organisational unit that syncs to Entra. Agree the named pilot roster with HR, including ICTS pilot officers, the administrator and the HR Manager. Add each approved Microsoft user account directly. Include the people needed to exercise manager, Director and Corporate Services steps. Keep synthetic local test accounts outside the Entra roster.
 
-After sync, verify the group in the approved SIG tenant, compare its direct members with the roster and record its Entra group Object ID and owner. The administrator will enter the group ID once in **Administration → Application Access**. Workforce should read member Object IDs from Entra automatically. No individual Object ID entry is needed for the Director or other staff.
+After sync, verify the group in the approved SIG tenant, compare its direct members with the roster and record its Entra group Object ID and owner. The administrator enters the group ID for the ministry in **Administration → Application access**. Workforce should read member Object IDs from Entra automatically. No individual Object ID entry is needed for the Director or other staff.
+
+**Checked 26 December 2026.** `GrpSIGWorkforce`, Object ID `c2ca1fdb-2bd9-4b52-9501-555bf45fda07`, is a security group synced from AD with 31 direct user members and no nested groups. None is disabled or a guest. Entra holds no employee number for any of them, so HR must confirm each link. One member is outside the ICTS directory group, and HR should confirm that this is intended.
+
+### Monitoring as built
+
+**Administration → Application access** is for the Administrator role only. HR reviewers do not have a limited view yet.
+
+- **Ministries:** a list of access groups, each with its ministry, mode and member count. Groups are added, changed and removed with an approval reference. Removing one changes nothing in Entra.
+- **Settings for each group:** Off or Monitor only, how often it is read and how old the member list may be. The emergency administrator is set once. **Test connection** reads the group and saves nothing. The server refuses any enforcing mode.
+- **Reading the group:** the scheduler reads each group's direct members at its own interval, 15 minutes by default. A fault with one ministry's group does not affect another. Nested groups are counted and ignored. A failed, partial or suddenly empty answer keeps the last complete list and shows a warning.
+- **Comparison:** each member's employee link, login, supervisor and unit, the ministry's active accounts that would be refused, and people removed from the group. Someone is ready when they are enabled in Entra, linked to an active employee of that ministry and have an active login. A member whose employee record belongs to another ministry is flagged.
+- **Sign-ins:** each successful sign-in by someone whose ministry is monitored, or who belongs to no ministry, is recorded as allowed, would be refused, waiting for HR to link, or could not be checked, with the reason. Records are kept for 90 days. A fault in monitoring never stops a sign-in.
+- **Password sign-ins** are judged by the linked employee's Entra membership. Microsoft sign-in is not set up in local Docker, so the "valid Microsoft identity" part of Enforced mode has not been observed.
+- Names and emails in the member list are stored encrypted. Changes to settings and membership are audited.
+- The UAT server does not run the scheduler, so `access:sync` must be added to its timer before use there.
+- Checks: `ApplicationAccessTest.php`, and `scripts/attendance/application-access-selftest.php` on the real database.
+
+**MoFT on 26 December 2026:** 6 of 31 members ready and 25 without an employee link. Three of the six have no supervisor. Eight active accounts would be refused, because none is linked to an Entra person. They include `ctuitupu`, `jbutafa` and `admin-publish`, which are used for leave or for publishing workflows. Accounts of other ministries are not checked.
+
+### Adding a ministry
+
+1. Under **Administration → Modules**, switch on the Directory module for the ministry.
+2. Under **Organisation**, link the ministry's staff group to it and approve it for the directory. This group says who works there.
+3. The AD administrator creates the ministry's access group and adds the approved users directly. This group says who may use Workforce. Do not use the same group for both.
+4. Under **Administration → Application access → Add a ministry**, choose the ministry, enter the group's Object ID, test the connection and save.
+5. HR matches each person in the Employee Directory. Review the sign-ins before any decision to enforce.
 
 ### Responsibilities across SIG systems
 
-Use one access group per independently deployed SIG application. For example, Workforce uses `GrpSIGWorkforce`. A separate SIG Workflow application could use `GrpSIGWorkflow`. The Workflow module inside Workforce continues to use Workforce permissions and module settings.
+**Decided 26 December 2026: one access group per ministry.** Workforce serves many ministries, so each one has its own access group tied to it. This replaces the earlier plan of one group for the whole application.
+
+| Organisation | Access group | State |
+|---|---|---|
+| Ministry of Finance and Treasury | `GrpSIGWorkforce` | Monitor only |
+| Each further ministry | Its own group, for example `GrpSIGWorkforce-Health` | Added when that ministry starts |
+| Whole of government | One group for people who cover every ministry | Optional, not created |
+
+- A person needs the group of the ministry in their employee record. Another ministry's group is not enough.
+- The whole-of-government group is enough for any ministry.
+- A group serves one ministry, and a ministry has one group. Groups are tied to ministries, not to divisions.
+- An access group never places or moves anyone. The organisation groups and HR do that.
+- Each ministry is monitored, and later enforced, separately. A ministry that has not started is not checked.
+- The emergency administrator is one setting for the whole application.
+
+A separate SIG Workflow application would use its own access groups. The Workflow module inside Workforce continues to use Workforce permissions and module settings.
 
 | Question | Source of authority |
 |---|---|
-| Who is eligible to sign in to this application? | The application's AD security group synced to Entra, checked against the authenticated tenant and user Object ID |
+| Who is eligible to sign in to this application? | The ministry's access group, synced from AD to Entra, checked against the authenticated tenant and user Object ID |
 | Which ministry or agency and division does the employee belong to? | Approved group mappings and reviewed placements in [Organisation](https://localhost:9443/attendance/organisation) |
 | Who is the manager? | The AD Manager attribute synced to Entra, followed by the existing Workforce supervisor confirmation process |
 | Which employee and login belong to this person? | HR-verified employee matching and a separately verified sign-in association |
@@ -612,10 +700,10 @@ When a confirmed removal or disablement is detected, revoke application access a
 - [ ] A non-member cannot enter under enforcement. A member without a verified link receives the onboarding message.
 - [ ] Adding a member grants no elevated role. HR and administrator permissions match the approved assignments.
 - [ ] A confirmed removal or disabled account blocks the next sign-in and ends an existing session within the agreed target. Historical records remain available to authorised staff.
-- [ ] An incomplete sync triggers a warning without mass revocation. Stale data, emergency access and rollback are tested.
+- [ ] An incomplete sync triggers a warning without mass revocation (done in monitoring). Stale data, emergency access and rollback are tested under enforcement.
 - [ ] Gideon's and Jacinta's Annual Leave routes still resolve correctly. An unavailable reviewer triggers review without automatic approval.
 
-Expand in stages from the ICTS pilot to MoFT HR, Finance and Payroll, then the remaining MoFT divisions, the Ministry of Public Service and other ministries and agencies. Repeat the roster and scope checks for each cohort in the shared Workforce deployment. A future SIG Applications Portal could use the per-application groups to list eligible systems while each application continues to enforce its own access rules.
+Expand in stages from the ICTS pilot to MoFT HR, Finance and Payroll, then the remaining MoFT divisions, the Ministry of Public Service and other ministries and agencies. Repeat the roster and scope checks for each cohort in the shared Workforce deployment. A future SIG Applications Portal could use each application's access groups to list eligible systems while each application continues to enforce its own access rules.
 
 ## Original ICTS pilot reference
 
