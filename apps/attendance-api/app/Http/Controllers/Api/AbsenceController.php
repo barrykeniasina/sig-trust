@@ -44,6 +44,7 @@ class AbsenceController extends Controller
         $query = AbsenceReason::with(['employee.department', 'submitter', 'decider', 'documents'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->when(($data['kind'] ?? 'all') !== 'all', fn ($q) => $q->where('kind', $data['kind']))
+            ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
             ->orderByDesc('created_at')
             ->limit(300);
         if ($request->boolean('mine') || ! $user->may('absence', 'read')) {

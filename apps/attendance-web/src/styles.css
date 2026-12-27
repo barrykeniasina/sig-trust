@@ -209,6 +209,7 @@ button.ax-topnav-link { border: 0; border-radius: 0; box-shadow: none; backgroun
 }
 .ax-topnav-menu-item svg { color: var(--ax-brand); }
 .ax-topnav-menu-item:hover { background: var(--ax-brand-soft); color: var(--ax-brand-hover); }
+.ax-topnav .ax-count { flex: none; min-width: 18px; margin-left: 2px; padding: 1px 5px; border-radius: 9px; background: var(--ax-pending-strong); color: #fff; font-size: 11px; line-height: 16px; font-weight: 700; text-align: center; }
 .ax-topnav-menu-item.active { background: var(--ax-brand-soft); color: var(--ax-brand-hover); font-weight: 600; }
 .ax-header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 .ax-env-pill {

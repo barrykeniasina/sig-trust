@@ -1121,6 +1121,124 @@ class WorkflowTest extends TestCase
             ->assertJsonPath('timeline.1.title', 'HR: rejected')->assertJsonPath('timeline.1.note', 'Too busy')->assertJsonCount(2, 'timeline');
     }
 
+    private function approvals(string $who, string $query = ''): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs(User::findOrFail($this->u[$who]->id))->getJson(self::URL.'/me/approvals'.$query);
+    }
+
+    private function references(string $who): array
+    {
+        $rows = array_column($this->approvals($who)->assertOk()->json('approvals'), 'reference');
+        // The menu, the list and Home always agree.
+        $this->getJson(self::URL.'/me/approvals/count')->assertOk()->assertExactJson(['total' => count($rows)]);
+        $home = $this->getJson(self::URL.'/home')->assertOk();
+        $this->assertSame(count($rows), array_sum(array_map(fn ($s) => (int) $home->json($s.'Tasks'), ['leave', 'correction', 'absence'])));
+
+        return $rows;
+    }
+
+    private function approvalTables(): void
+    {
+        $this->requestTables();
+        DB::statement('CREATE TABLE card_clock_ins(id TEXT PRIMARY KEY, employee_id TEXT, outcome TEXT, review TEXT, rejected_by TEXT)');
+    }
+
+    public function test_my_approvals_shows_a_step_to_its_whole_team_until_one_decides(): void
+    {
+        $this->approvalTables();
+        $this->icts();
+        $id = $this->submitLeave();
+        $act = fn (string $who, string $decision = 'approve') => $this->actingAs($this->u[$who])->postJson(self::URL."/leave-requests/$id/decision",
+            ['task_id' => $this->inbox($who)[0]['workflow']['task_id'], 'decision' => $decision, 'note' => 'because'])->assertOk();
+        $this->assertSame(["AL-$id"], $this->references('M'));
+        $this->approvals('M')->assertJsonPath('approvals.0.officer', 'Person O')->assertJsonPath('approvals.0.stage', 'Manager')
+            ->assertJsonPath('approvals.0.action', 'Recommend')->assertJsonPath('approvals.0.acting_for', null)->assertJsonMissingPath('approvals.0.reason');
+        foreach (['D', 'C1'] as $later) {
+            $this->assertSame([], $this->references($later));
+        }
+        $this->approvals('O')->assertForbidden(); // the applicant takes no steps
+
+        $act('M');
+        $this->assertSame([], $this->references('M'));
+        $this->assertSame(["AL-$id"], $this->references('D'));
+        $act('D');
+        // Two people, one task: after one acts the other neither sees it nor can decide it.
+        $this->assertSame(["AL-$id"], $this->references('C1'));
+        $this->assertSame(["AL-$id"], $this->references('C2'));
+        $task = $this->inbox('C2')[0]['workflow']['task_id'];
+        $act('C1', 'return');
+        $this->assertSame([], $this->references('C2'));
+        $this->actingAs($this->u['C2'])->postJson(self::URL."/leave-requests/$id/decision", ['task_id' => $task, 'decision' => 'approve'])->assertConflict();
+        $this->assertSame([], $this->references('M')); // with the officer now
+        $this->actingAs($this->u['O'])->postJson(self::URL."/me/leave-requests/$id/resubmit", ['reason' => 'again'])->assertSuccessful();
+        $this->assertSame(["AL-$id"], $this->references('M'));
+        $this->actingAs($this->u['O'])->postJson(self::URL."/leave-requests/$id/cancel")->assertSuccessful();
+        $this->assertSame([], $this->references('M'));
+    }
+
+    public function test_my_approvals_for_a_stand_in_and_overdue_steps(): void
+    {
+        $this->approvalTables();
+        $this->icts();
+        $first = $this->submitLeave();
+        $this->travel(1)->hours();
+        $second = $this->submitLeave('O', 1, '2026-12-30');
+        $this->approvals('X')->assertForbidden();
+        $this->role('lead', 'team', ['leave_approval' => 'RU']);
+        DB::table('users')->where('id', $this->u['M']->id)->update(['role' => 'lead']);
+        DB::table('acting_supervisors')->insert(['supervisor_user_id' => $this->u['M']->id, 'acting_user_id' => $this->u['X']->id,
+            'starts_on' => '2026-12-28', 'ends_on' => '2026-12-28']);
+        $this->assertSame(["AL-$first", "AL-$second"], $this->references('X')); // longest waiting first
+        $this->approvals('X')->assertJsonPath('approvals.0.acting_for', 'Person M');
+        DB::table('approval_tasks')->where('request_id', DB::table('approval_requests')->where('subject_id', $second)->value('id'))
+            ->where('status', 'open')->update(['late' => true]);
+        $this->approvals('M')->assertJsonPath('approvals.0.reference', "AL-$second")->assertJsonPath('approvals.0.late', true)->assertJsonPath('late', 1);
+        $this->travel(1)->days();
+        $this->approvals('X')->assertForbidden(); // the period is over
+    }
+
+    public function test_my_approvals_adds_reviews_in_scope_but_never_ones_own(): void
+    {
+        $this->approvalTables();
+        config(['attendance.leave_workflow' => 'off']);
+        $this->role('reviewer', 'organisation', ['leave_approval' => 'RU', 'leave_admin' => 'RU', 'attendance_review' => 'RU', 'absence' => 'RU']);
+        $this->role('reader', 'organisation', ['leave_approval' => 'R', 'leave_admin' => 'R', 'attendance_review' => 'R', 'absence' => 'R']);
+        DB::table('users')->where('id', $this->u['H']->id)->update(['role' => 'reviewer']);
+        DB::table('users')->where('id', $this->u['H2']->id)->update(['role' => 'reader']);
+        $n = 0;
+        // For O; their own; one they sent in for O; in another ministry; already decided.
+        foreach ([['O', 'O', 'pending'], ['H', 'H', 'pending'], ['O', 'H', 'pending'], ['X', 'X', 'pending'], ['O', 'O', 'approved']] as [$who, $by, $status]) {
+            $n++;
+            DB::table('correction_requests')->insert(['id' => $n, 'employee_id' => $who, 'kind' => 'add', 'status' => $status, 'reason' => 'SECRET',
+                'requested_by' => $this->u[$by]->id, 'created_at' => '2026-12-2'.$n.' 00:00:00']);
+            DB::table('absence_reasons')->insert(['id' => $n, 'employee_id' => $who, 'kind' => 'absence', 'start_date' => '2026-12-21', 'end_date' => '2026-12-22',
+                'reason' => 'sick_certificate', 'note' => 'SECRET', 'status' => $status === 'approved' ? 'accepted' : $status,
+                'submitted_by' => $this->u[$by]->id, 'created_at' => '2026-12-2'.$n.' 01:00:00']);
+            DB::table('card_clock_ins')->insert(['id' => 'P'.$n, 'employee_id' => $who, 'outcome' => 'recorded', 'review' => $status === 'approved' ? 'accepted' : 'needs_review']);
+        }
+        $leave = $this->submitLeave();
+        $elsewhere = $this->submitLeave('X');
+        $this->assertSame(['AC-1', 'AR-1', "AL-$leave"], $this->references('H'));
+        $this->approvals('H')->assertJsonPath('photos', 2)->assertJsonPath('counts', ['correction' => 1, 'absence' => 1, 'leave' => 1])
+            ->assertDontSee('SECRET')->assertDontSee('sick');
+        $this->approvals('H', '?source=absence')->assertJsonPath('total', 1)->assertJsonPath('approvals.0.detail', '21 Dec 2026 to 22 Dec 2026');
+        $this->approvals('H', '?search='.urlencode('person o annual'))->assertJsonPath('total', 1)->assertJsonPath('approvals.0.reference', "AL-$leave");
+        $this->approvals('H', '?source=photos')->assertUnprocessable();
+        $this->approvals('H2')->assertForbidden(); // reads, decides nothing
+
+        // Every listed review is one its own page lets them decide, opened alone.
+        foreach (['/corrections' => 'requests', '/absence-reasons' => 'reasons'] as $path => $key) {
+            $this->getJson(self::URL.$path.'?request=1')->assertOk(); // as the reader
+            $page = $this->actingAs(User::findOrFail($this->u['H']->id))->getJson(self::URL.$path.'?request=1')->assertOk();
+            $page->assertJsonCount(1, $key)->assertJsonPath($key.'.0.can_decide', true);
+            $this->getJson(self::URL.$path.'?request=4')->assertOk()->assertJsonCount(0, $key);
+            $can = collect($this->getJson(self::URL.$path)->json($key))->where('can_decide', true)->pluck('id')->all();
+            $this->assertSame([1], $can);
+            $this->actingAs(User::findOrFail($this->u['H2']->id));
+        }
+        $this->assertNotSame($leave, $elsewhere);
+    }
+
     public function test_an_advisor_clocks_in_but_has_no_leave(): void
     {
         $this->leaveTables();

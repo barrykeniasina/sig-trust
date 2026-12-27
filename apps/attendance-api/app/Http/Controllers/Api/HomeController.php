@@ -2,16 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Models\AbsenceReason;
-use App\Models\CorrectionRequest;
-use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\Notification;
-use App\Models\User;
 use App\Services\Attendance\DailySummaryService;
 use App\Services\Attendance\WebClock;
 use App\Services\Identity\ApplicationAccess;
 use App\Services\Leave\LeaveService;
+use App\Services\Requests\MyApprovals;
 use App\Services\Requests\MyRequests;
 use App\Support\Modules;
 use Illuminate\Http\Request;
@@ -48,18 +45,8 @@ final class HomeController
         if (MyRequests::sources($user)) {
             $cards['requests'] = fn () => app(MyRequests::class)->all($user)->take(5)->values();
         }
-        if ($user->may('leave_approval') || $user->may('leave_admin') || ($id && $user->takesApprovals()) || $user->actingFor()->isNotEmpty()) {
-            $cards['leaveTasks'] = fn () => $this->leaveTasks($user);
-        }
-        foreach ([
-            'correctionTasks' => ['attendance_review', CorrectionRequest::class, 'requested_by'],
-            'absenceTasks' => ['absence', AbsenceReason::class, 'submitted_by'],
-        ] as $key => [$module, $model, $actor]) {
-            if ($user->may($module) && $user->may($module, 'update')) {
-                $cards[$key] = fn () => $model::where('status', 'pending')->tap(fn ($q) => $user->limitToVisible($q))
-                    ->when($id, fn ($q) => $q->where('employee_id', '<>', $id))
-                    ->where($actor, '<>', $user->id)->count();
-            }
+        foreach (MyApprovals::sources($user) as $source) {
+            $cards[$source.'Tasks'] = fn () => app(MyApprovals::class)->of($user, $source)->count();
         }
         if ($user->role === Modules::LOCKED_ROLE) {
             $cards['syncWarnings'] = fn () => app(ApplicationAccess::class)->syncWarnings();
@@ -85,23 +72,6 @@ final class HomeController
         }
 
         return $result;
-    }
-
-    private function leaveTasks(User $user): int
-    {
-        $ids = $this->leave->workflow->assigned($user);
-        $count = $ids ? LeaveRequest::whereIn('status', LeaveRequest::PENDING)->whereIntegerInRaw('id', $ids)->count() : 0;
-        if ($user->may('leave_approval')) {
-            // Only legacy requests use the supervisor/HR decision path.
-            $count += LeaveRequest::whereIn('status', LeaveRequest::PENDING)
-                ->tap(fn ($q) => $user->limitToVisible($q))
-                ->whereNotExists(fn ($q) => $q->from('approval_requests')->where('request_type', 'leave')
-                    ->whereColumn('subject_id', 'leave_requests.id'))
-                ->get(['id', 'employee_id', 'status', 'supervisor_decided_by'])
-                ->filter(fn ($row) => $this->leave->decisionFor($user, $row) !== null)->count();
-        }
-
-        return $count;
     }
 
     public function team(Request $request)

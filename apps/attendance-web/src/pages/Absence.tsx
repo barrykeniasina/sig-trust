@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
+import { routeAccess } from '../navigation';
 import { absenceDocumentUrl, api, describeError, upload } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
@@ -63,6 +65,8 @@ export default function Absence() {
   const { user, may } = useAuth();
   const [params] = useSearchParams();
   const mine = params.has('mine');
+  // One reason, opened from My Approvals.
+  const target = Number(params.get('request')) || 0;
   const reviewer = may('absence');
   const [status, setStatus] = useState(!mine && reviewer ? 'pending' : 'all');
   const [items, setItems] = useState<AbsenceReason[]>([]);
@@ -79,7 +83,7 @@ export default function Absence() {
   const load = useCallback(async () => {
     try {
       const result = await api<{ reasons: AbsenceReason[]; kinds: ReasonCode[]; late_kinds: ReasonCode[]; limits: Limits }>(
-        `/absence-reasons?mine=${mine ? 1 : 0}&status=${status}&kind=${kindFilter}`,
+        `/absence-reasons?mine=${mine ? 1 : 0}&status=${target ? 'all' : status}&kind=${target ? 'all' : kindFilter}${target ? '&request=' + target : ''}`,
       );
       setItems(result.reasons);
       setKinds(result.kinds);
@@ -88,7 +92,7 @@ export default function Absence() {
     } catch (e) {
       setError(describeError(e));
     }
-  }, [status, kindFilter, mine]);
+  }, [status, kindFilter, mine, target]);
 
   useEffect(() => {
     load();
@@ -122,6 +126,7 @@ export default function Absence() {
         );
       }
       setViewing(null);
+      window.dispatchEvent(new Event('approvals-changed'));
       load();
     } catch (e) {
       setError(describeError(e));
@@ -157,7 +162,8 @@ export default function Absence() {
       {mine && <p>Showing my requests · <Link to="/absence">All reasons</Link></p>}
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
-      <div className="toolbar">
+      {!!target && <p className="actions">AR-{target} {routeAccess['/my-approvals'](user) && <Link className="button small" to="/my-approvals"><ArrowLeft size={14} aria-hidden />My Approvals</Link>} <Link className="button small" to="/absence">All reasons</Link></p>}
+      {!target && <div className="toolbar">
         <label>
           Type
           <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
@@ -181,7 +187,7 @@ export default function Absence() {
             {formOpen ? 'Close form' : 'Give a reason'}
           </button>
         )}
-      </div>
+      </div>}
       {formOpen && (
         <AbsenceForm
           kinds={kinds}
@@ -230,7 +236,7 @@ export default function Absence() {
         </div>
       )}
       {items.length === 0 ? (
-        <p className="empty">No absence reasons.</p>
+        <p className="empty">{target ? 'This reason is not available.' : 'No absence reasons.'}</p>
       ) : (
         <div className="table-wrap">
           <table>

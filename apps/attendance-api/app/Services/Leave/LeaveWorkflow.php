@@ -2,6 +2,7 @@
 
 namespace App\Services\Leave;
 
+use App\Models\ActingSupervisor;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\User;
@@ -94,15 +95,43 @@ final class LeaveWorkflow
     /** Officers with only an assigned task see just that request, including across units. */
     public function assigned(User $user): array
     {
-        $ids = [];
-        foreach (DB::table('approval_requests')->where('request_type', 'leave')->where('status', 'in_progress')->get() as $route) {
+        return array_keys($this->open($user));
+    }
+
+    /**
+     * The steps this user can decide now. Cheap checks first: most open steps belong to others.
+     *
+     * @return array<int, array{task: object, for: int}> by leave request; for: the account they act for (0: themselves)
+     */
+    public function open(User $user): array
+    {
+        $out = [];
+        $teams = [];
+        [$module, $action] = Workflows::TYPES['leave']['hr'];
+        $standsIn = ActingSupervisor::inForce()->where('acting_user_id', $user->id)->exists();
+        $steps = DB::table('approval_requests as r')->join('approval_tasks as t', fn ($j) => $j->on('t.request_id', '=', 'r.id')->on('t.round', '=', 'r.round'))
+            ->join('approval_route_steps as s', 's.id', '=', 't.step_id')
+            ->where('r.request_type', 'leave')->where('r.status', 'in_progress')->where('t.status', 'open')
+            ->get(['r.id', 'r.unit_id', 't.assigned_to', 's.who', 's.party_id']);
+        foreach ($steps as $step) {
+            $possible = match (true) {
+                $step->assigned_to !== null => $standsIn || (string) $step->assigned_to === (string) $user->employee_id,
+                $step->who === 'hr' => $user->may($module, $action) && $user->coversUnit((int) $step->unit_id),
+                default => $user->employee_id !== null && $step->party_id !== null
+                    && in_array((string) $user->employee_id, $teams[$step->party_id] ??= $this->resolver->members((int) $step->party_id), true),
+            };
+            if (! $possible) {
+                continue;
+            }
+            $route = $this->engine->request((int) $step->id);
             $task = $this->engine->tasks($route)->firstWhere('status', 'open');
-            if ($task && $this->engine->authority($user, $task, $route) !== null) {
-                $ids[] = (int) $route->subject_id;
+            // The engine decides, here as when the decision is made.
+            if ($task && ($for = $this->engine->authority($user, $task, $route)) !== null) {
+                $out[(int) $route->subject_id] = ['task' => $task, 'for' => $for];
             }
         }
 
-        return $ids;
+        return $out;
     }
 
     public function details(LeaveRequest $leave, User $user): ?array

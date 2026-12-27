@@ -3,14 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Services\Requests\MyRequests;
+use App\Support\Listing;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /** My Requests: the signed-in officer's own requests, never anyone else's. */
 final class MyRequestController
 {
-    private const PER_PAGE = 20;
-
     public function __construct(private readonly MyRequests $requests) {}
 
     /** GET /me/requests?search=&source=&status=&page= */
@@ -25,23 +24,14 @@ final class MyRequestController
             'page' => 'nullable|integer|min:1|max:10000',
         ]);
         $all = $this->requests->all($request->user());
-        $words = preg_split('/\s+/', mb_strtolower(trim($data['search'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
-        $found = $all
-            ->when($data['source'] ?? null, fn ($c, $source) => $c->where('source', $source))
-            ->filter(function ($row) use ($words) {
-                $text = mb_strtolower($row['reference'].' '.$row['title']);
-
-                return collect($words)->every(fn ($word) => str_contains($text, $word));
-            });
+        $found = Listing::search($all, $data['search'] ?? null, ['reference', 'title'])
+            ->when($data['source'] ?? null, fn ($c, $source) => $c->where('source', $source));
         // Counts follow the search, not the chosen status, so the choices stay comparable.
         $counts = $found->countBy('status');
-        $found = $found->when($data['status'] ?? null, fn ($c, $status) => $c->where('status', $status))->values();
-        $pages = max(1, (int) ceil($found->count() / self::PER_PAGE));
-        $page = min((int) ($data['page'] ?? 1), $pages);
+        $list = Listing::page($found->when($data['status'] ?? null, fn ($c, $status) => $c->where('status', $status)), (int) ($data['page'] ?? 1));
 
-        return response()->json(['requests' => $found->forPage($page, self::PER_PAGE)->values(), 'sources' => $sources,
-            'counts' => (object) $counts->all(), 'any' => $all->isNotEmpty(),
-            'total' => $found->count(), 'page' => $page, 'pages' => $pages])->header('Cache-Control', 'private, no-store');
+        return response()->json(['requests' => $list['rows'], 'sources' => $sources, 'counts' => (object) $counts->all(), 'any' => $all->isNotEmpty(),
+            'total' => $list['total'], 'page' => $list['page'], 'pages' => $list['pages']])->header('Cache-Control', 'private, no-store');
     }
 
     /** GET /me/requests/{source}/{id}: someone else's request looks the same as none. */

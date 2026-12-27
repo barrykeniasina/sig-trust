@@ -157,9 +157,9 @@ export default function Home() {
     <div className={hasMain ? 'home-columns' : ''}>
       {hasMain && <div>
         {data && <ActionList title="Waiting for my review" rows={[
-          ['/leave', 'Leave approvals', CalendarCheck, data.leaveTasks],
-          ['/corrections', 'Attendance corrections', ClipboardCheck, data.correctionTasks],
-          ['/absence', 'Absence & lateness', Clock, data.absenceTasks],
+          ['/my-approvals?source=leave', 'Leave approvals', CalendarCheck, data.leaveTasks],
+          ['/my-approvals?source=correction', 'Attendance corrections', ClipboardCheck, data.correctionTasks],
+          ['/my-approvals?source=absence', 'Absence & lateness', Clock, data.absenceTasks],
         ]} />}
         {team && <TeamSummary refresh={refresh} />}
         {data?.requests !== undefined && <RecentRequests requests={data.requests} />}

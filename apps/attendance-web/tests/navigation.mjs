@@ -47,6 +47,10 @@ try {
   assert(!items(advisor).includes('/my-leave'));
   assert(!items(reviewer).includes('/my-leave'));
   assert(items(reviewer).includes('/leave'));
+  for (const user of [reviewer, acting, hr]) assert(items(user).includes('/my-approvals'));
+  for (const user of [officer, advisor, corporate, reporting, supervisor]) assert(!items(user).includes('/my-approvals'));
+  const decides = { ...supervisor, permissions: { ...supervisor.permissions, absence: ['read', 'update'] } };
+  assert.equal(navigationFor(decides).find(g => g.group === 'Tasks & Approvals').items[0].to, '/my-approvals');
   assert(items(acting).includes('/leave'));
   assert(!items(supervisor).includes('/leave?tab=balances'));
   assert(items(supervisor).includes('/today'));

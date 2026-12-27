@@ -1,7 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { api, describeError } from '../api';
+import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '../auth';
+import { routeAccess } from '../navigation';
 import Notice from '../components/Notice';
 
 interface Correction {
@@ -24,9 +26,11 @@ interface Correction {
 const KIND: Record<string, string> = { add: 'Add missing punch', void: 'Remove punch', replace: 'Replace punch' };
 
 export default function Corrections() {
-  const { may } = useAuth();
+  const { user, may } = useAuth();
   const [params] = useSearchParams();
   const mine = params.has('mine');
+  // One request, opened from My Approvals.
+  const target = Number(params.get('request')) || 0;
   const [status, setStatus] = useState(!mine && may('attendance_review') ? 'pending' : 'all');
   const [items, setItems] = useState<Correction[]>([]);
   const [error, setError] = useState('');
@@ -34,11 +38,11 @@ export default function Corrections() {
 
   const load = useCallback(async () => {
     try {
-      setItems((await api<{ requests: Correction[] }>(`/corrections?mine=${mine ? 1 : 0}&status=${status}`)).requests);
+      setItems((await api<{ requests: Correction[] }>(`/corrections?mine=${mine ? 1 : 0}&status=${target ? 'all' : status}${target ? '&request=' + target : ''}`)).requests);
     } catch (e) {
       setError(describeError(e));
     }
-  }, [status, mine]);
+  }, [status, mine, target]);
 
   useEffect(() => {
     load();
@@ -55,6 +59,7 @@ export default function Corrections() {
     try {
       await api(`/corrections/${id}/decision`, { method: 'POST', body: { decision, note } });
       setMessage(decision === 'approve' ? 'Approved. A correction record was added; the original is preserved.' : 'Rejected.');
+      window.dispatchEvent(new Event('approvals-changed'));
       load();
     } catch (e) {
       setError(describeError(e));
@@ -67,8 +72,9 @@ export default function Corrections() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
       {mine && <p>Showing my requests · <Link to="/corrections">All corrections</Link></p>}
-      {!mine && may('attendance_review') && <CardReviews />}
-      <div className="toolbar">
+      {!!target && <p className="actions">AC-{target} {routeAccess['/my-approvals'](user) && <Link className="button small" to="/my-approvals"><ArrowLeft size={14} aria-hidden />My Approvals</Link>} <Link className="button small" to="/corrections">All corrections</Link></p>}
+      {!mine && !target && may('attendance_review') && <CardReviews />}
+      {!target && <div className="toolbar">
         <label>
           Show
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -78,9 +84,9 @@ export default function Corrections() {
             <option value="all">All</option>
           </select>
         </label>
-      </div>
+      </div>}
       {items.length === 0 ? (
-        <p className="empty">No requests.</p>
+        <p className="empty">{target ? 'This request is not available.' : 'No requests.'}</p>
       ) : (
         <div className="table-wrap">
           <table>

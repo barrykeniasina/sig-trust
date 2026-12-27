@@ -29,6 +29,7 @@ class CorrectionController extends Controller
         $tz = config('attendance.timezone');
         $query = CorrectionRequest::with(['employee', 'requester', 'decider', 'originalEvent'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+            ->when($request->integer('request'), fn ($q, $id) => $q->whereKey($id))
             ->orderByDesc('created_at')
             ->limit(200);
         if ($request->boolean('mine') || ! $user->may('attendance_review', 'read')) {

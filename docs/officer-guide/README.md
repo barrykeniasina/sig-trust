@@ -21,7 +21,7 @@ On a phone, select **Open menu** and expand a group. On a computer, select a gro
 - Open **My Workspace → My Attendance** for your clock records. You can also follow **Correction requests** or **Absence & lateness reasons** from this page.
 - Open **My Workspace → My Identity** for your SIG Identity card and **Clock in with QR**. The My Identity tab still works inside My Attendance.
 - Open **My Workspace → My Leave** to apply for leave and follow decisions. After final Annual Leave approval, download your certificate and approval letter from My requests.
-- Reviewers use **Tasks & Approvals → Leave Approvals**. Authorised HR users manage balances, records and types under **Workforce Management → Leave Management**.
+- Reviewers use **Tasks & Approvals → My Approvals** for everything waiting for their decision. The number in the menu shows how many. Select **Review** to open a request and decide. **Leave Approvals** keeps the full leave queue. Authorised HR users manage balances, records and types under **Workforce Management → Leave Management**.
 - On a shared tablet, look for **SIG Workforce Kiosk**. If a previously paired tablet asks for enrolment after the upgrade, contact the kiosk administrator before pairing again.
 
 Authorised reviewers can open **My Team → Reporting Lines**. A **Synthetic preview** label means the chart uses fictional staff. For corrections to a reporting line, contact your directory administrator. For questions about a leave approver, contact HR.

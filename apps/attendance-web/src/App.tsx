@@ -1,5 +1,6 @@
 import Notices from './pages/Notices';
 import Home from './pages/Home';
+import MyApprovals from './pages/MyApprovals';
 import MyRequests from './pages/MyRequests';
 import ApplicationAccess from './pages/ApplicationAccess';
 import EmailDelivery from './pages/EmailDelivery';
@@ -103,6 +104,7 @@ function Portal() {
           <Route path="/announcements" element={<Guard show={routeAccess['/announcements']}><Notices key="board" /></Guard>} />
           <Route path="/manage-notices" element={<Guard show={routeAccess['/manage-notices']}><Notices key="manage" manage /></Guard>} />
           <Route path="/home" element={<Home />} />
+          <Route path="/my-approvals" element={<Guard show={routeAccess['/my-approvals']}><MyApprovals /></Guard>} />
           <Route path="/my-requests" element={<Guard show={routeAccess['/my-requests']}><MyRequests /></Guard>} />
           <Route path="/me" element={<Guard show={routeAccess['/me']}><MyAttendance /></Guard>} />
           <Route path="/my-leave" element={<Guard show={routeAccess['/my-leave']}><MyLeave /></Guard>} />
@@ -136,6 +138,10 @@ function Portal() {
   );
 }
 
+function Waiting({ count }: { count: number }) {
+  return <span className="ax-count" aria-label={`${count} waiting for you`}>{count > 99 ? '99+' : count}</span>;
+}
+
 function Shell({
   user,
   groups,
@@ -157,6 +163,21 @@ function Shell({
   const atHome = location.pathname === '/home';
   const current = activeItem(groups, location.pathname, location.search);
   const currentGroup = groups.find(g => current && g.items.includes(current));
+
+  // Decisions waiting for this person: checked on each page change and every five minutes.
+  const decides = routeAccess['/my-approvals'](user);
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!decides) return;
+    let active = true;
+    const load = () => {
+      if (!document.hidden) api<{ total: number }>('/me/approvals/count').then(r => { if (active) setWaiting(r.total); }).catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 5 * 60 * 1000);
+    window.addEventListener('approvals-changed', load);
+    return () => { active = false; clearInterval(timer); window.removeEventListener('approvals-changed', load); };
+  }, [decides, location.pathname, location.search]);
 
   useEffect(() => {
     setDrawer(false);
@@ -221,7 +242,9 @@ function Shell({
                 <button type="button" className={g === currentGroup ? 'ax-topnav-link active' : 'ax-topnav-link'}
                   aria-expanded={openGroup === g.group}
                   onClick={() => setOpenGroup(openGroup === g.group ? null : g.group)}>
-                  <span>{g.group}</span><ChevronDown size={14} aria-hidden />
+                  <span>{g.group}</span>
+                  {waiting > 0 && g.items.some(item => item.to === '/my-approvals') && <Waiting count={waiting} />}
+                  <ChevronDown size={14} aria-hidden />
                 </button>
                 {openGroup === g.group && (
                   <div className="ax-topnav-menu">
@@ -230,6 +253,7 @@ function Shell({
                         className={current === item ? 'ax-topnav-menu-item active' : 'ax-topnav-menu-item'}>
                         <item.icon size={16} aria-hidden />
                         <span>{item.label}</span>
+                        {waiting > 0 && item.to === '/my-approvals' && <Waiting count={waiting} />}
                       </Link>
                     ))}
                   </div>

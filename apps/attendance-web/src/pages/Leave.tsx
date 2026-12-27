@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { leaveTab } from '../navigation';
+import { leaveTab, routeAccess } from '../navigation';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, describeError } from '../api';
@@ -85,6 +85,7 @@ function Approvals() {
       setDone(decision === 'return' ? 'Returned to the applicant for changes.'
         : result.status.startsWith('pending') ? 'Decision saved. The request has moved to the next step.'
         : `Request ${result.status}.`);
+      window.dispatchEvent(new Event('approvals-changed'));
       setNotes(previous => ({ ...previous, [r.id]: '' }));
       load();
     } catch (e) {
@@ -112,7 +113,7 @@ function Approvals() {
       </p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
-      {!!target && <p className="actions">Request #{target} <Link className="button small" to="/leave"><ArrowLeft size={14} aria-hidden />All approvals</Link></p>}
+      {!!target && <p className="actions">Request #{target} {routeAccess['/my-approvals'](user) && <Link className="button small" to="/my-approvals"><ArrowLeft size={14} aria-hidden />My Approvals</Link>} <Link className="button small" to="/leave"><ArrowLeft size={14} aria-hidden />All approvals</Link></p>}
       {canBrowse && !target && <div className="toolbar">
         <label>
           Show

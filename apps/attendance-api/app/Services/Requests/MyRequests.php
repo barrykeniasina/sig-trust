@@ -24,7 +24,7 @@ final class MyRequests
 
     private const REVIEWER = 'Supervisor or HR';
 
-    private const CORRECTIONS = ['add' => 'Add a missing clock-in or clock-out', 'void' => 'Remove a clock-in or clock-out',
+    public const CORRECTIONS = ['add' => 'Add a missing clock-in or clock-out', 'void' => 'Remove a clock-in or clock-out',
         'replace' => 'Change a clock-in or clock-out'];
 
     /** @return list<string> the kinds of request this account may follow: its own only, so it needs a staff record */
@@ -151,12 +151,12 @@ final class MyRequests
             'status' => $status, 'stage' => $stage, 'with' => $with];
     }
 
-    private static function when($at): ?string
+    public static function when($at): ?string
     {
         return $at ? Carbon::parse($at)->setTimezone(config('attendance.timezone'))->format('Y-m-d H:i') : null;
     }
 
-    private static function dates($from, $to): string
+    public static function dates($from, $to): string
     {
         return $from->isSameDay($to) ? $from->format('j M Y') : $from->format('j M Y').' to '.$to->format('j M Y');
     }

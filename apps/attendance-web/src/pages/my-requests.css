@@ -32,3 +32,4 @@
   .my-requests td[data-label] > * { justify-self: start; }
   .my-requests td[data-label] > small { grid-column: 2; }
 }
+.my-requests .other-checks { margin-top: 18px; }
