@@ -239,7 +239,7 @@ class User extends Authenticatable
     }
 
     /** Somebody's supervisor, in an approval office or team today, or given an open step. */
-    private function takesApprovals(): bool
+    public function takesApprovals(): bool
     {
         $today = ActingSupervisor::today();
 

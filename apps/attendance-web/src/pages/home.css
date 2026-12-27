@@ -1,0 +1,62 @@
+.home-page { max-width: 1220px; margin: auto; }
+.home-welcome {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  border-radius: 14px; margin-bottom: 18px; padding: 27px 30px; color: white;
+  background: linear-gradient(115deg, transparent 70%, #ffffff0c 70% 80%, transparent 80%),
+    linear-gradient(110deg, #032b59, var(--ax-brand));
+}
+.home-welcome span { font-size: 13px; color: #d9edff; }
+.home-welcome h1 { color: white; font-size: clamp(21px, 2vw, 28px); margin: 6px 0; overflow-wrap: anywhere; }
+.home-welcome button { color: var(--ax-brand-hover); }
+.home-metrics, .home-columns, .home-stats { display: grid; gap: 18px; }
+.home-metrics { grid-template-columns: repeat(auto-fit, minmax(min(230px,100%), 1fr)); margin-bottom: 18px; }
+.home-metrics a, .home-page a.home-team {
+  display: block; text-decoration: none; padding: 20px 22px; background: white; color: var(--ax-text);
+  border: 1px solid var(--ax-border); border-radius: 12px; box-shadow: var(--ax-shadow-1);
+}
+.home-metrics a:hover, .home-page a.home-team:hover { border-color: var(--ax-brand); }
+.home-metrics span, .home-team h2 { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.home-metrics svg, .home-team svg, .home-row svg { color: var(--ax-brand); flex-shrink: 0; }
+.home-metrics svg:last-child, .home-team svg:last-child { margin-left: auto; }
+.home-metrics strong { font-family: var(--ax-font-display); font-size: 23px; display: block; margin: 12px 0 4px; }
+.home-columns { grid-template-columns: minmax(0, 1.65fr) minmax(315px, 1fr); }
+.home-page .card { margin: 0 0 18px; border-radius: 12px; padding: 20px 22px; }
+.home-page .card > h2:first-child { border: 0; padding: 0; margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+.home-row {
+  display: flex; gap: 12px; align-items: center; padding: 12px 4px; min-height: 48px;
+  border-top: 1px solid var(--ax-divider); text-decoration: none; font-weight: 600; color: var(--ax-text-body);
+}
+.home-row:hover { background: var(--ax-brand-soft); color: var(--ax-brand-hover); }
+.home-row span { flex: 1; overflow-wrap: anywhere; }
+.home-row small { display: block; font-weight: 400; margin-top: 3px; }
+.home-row svg:last-child { color: var(--ax-text-muted); }
+.home-count, .home-state {
+  max-width: 45%; overflow-wrap: anywhere; text-align: center; font-size: 12px;
+  border-radius: 12px; padding: 4px 10px; background: var(--ax-surface-sunken); color: var(--ax-text-body);
+}
+.home-count.needs-action, .state-pending, .state-pending_hr, .state-pending_supervisor { color: var(--ax-brand-hover); background: var(--ax-brand-soft); }
+.state-returned { color: var(--ax-pending-strong); background: var(--ax-pending-soft); }
+.state-accepted, .state-approved { color: var(--ax-positive-strong); background: var(--ax-positive-soft); }
+.state-rejected { color: var(--ax-negative-strong); background: var(--ax-negative-soft); }
+.home-stats { grid-template-columns: repeat(auto-fit,minmax(100px,1fr)); gap: 8px; }
+.home-stats div { padding: 12px; background: var(--ax-surface-muted); border-radius: 8px; font-size: 12px; }
+.home-stats strong { display: block; font-size: 22px; color: var(--ax-brand-hover); }
+.ax-topnav > a.ax-topnav-link { font-size: 13px; padding: 0 8px; }
+@media (min-width: 1200px) and (max-width: 1699px) {
+  .ax-topnav > a.ax-topnav-link { font-size: 0; gap: 0; }
+  .ax-topbar button.ax-topnav-link { padding-inline: 5px; }
+}
+@media (max-width: 1199.98px) {
+  .ax-topnav > a.ax-topnav-link { min-height: 44px; width: 100%; padding-left: 10px; font-size: 14px; }
+}
+@media (max-width: 820px) {
+  .home-columns { display: flex; flex-direction: column-reverse; gap: 0; }
+  .home-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .home-metrics a:first-child:last-child, .home-metrics a:first-child:nth-last-child(3) { grid-column: 1/-1; }
+  .home-metrics a, .home-page .card, .home-page a.home-team { padding: 16px; }
+  .home-welcome { padding: 20px; flex-wrap: wrap; }
+  .home-row { gap: 7px; }
+  .home-metrics span { font-size: 13px; gap: 5px; }
+  .home-metrics strong { font-size: 19px; }
+  .home-metrics svg:last-child { display: none; }
+}

@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { AnnualDialog, Corrections } from './AnnualLeaveForm';
 import type { ReactNode } from 'react';
 import { LEAVE_STATUS, dateRange, daysText, type LeaveRequest } from '../types';
@@ -92,7 +93,12 @@ export default function LeaveRequestsTable({
               <td>
                 <div className="actions">
                   {r.annual_form && <AnnualDialog request={r} />}
-                  {r.certificate && <a href={`/attendance/api/v1/me/leave-requests/${r.id}/certificate.pdf`} download>Download certificate and approval letter (PDF)</a>}
+                  {r.certificate && (
+                    <a className="button small" href={`/attendance/api/v1/me/leave-requests/${r.id}/certificate.pdf`} download
+                      aria-label="Download certificate and approval letter (PDF)" title="Download certificate and approval letter (PDF)">
+                      <Download size={16} aria-hidden />Certificate&nbsp;PDF
+                    </a>
+                  )}
                   {actions?.(r)}
                   {onCancel && r.can_cancel && (
                     <button type="button" className="small secondary" onClick={() => onCancel(r)}>

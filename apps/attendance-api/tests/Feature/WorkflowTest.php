@@ -970,6 +970,26 @@ class WorkflowTest extends TestCase
         $this->assertDatabaseHas('leave_requests', ['id' => $other, 'status' => 'pending_supervisor']);
     }
 
+    public function test_home_summarises_personal_leave_and_current_tasks_without_form_data(): void
+    {
+        $this->leaveTables();
+        $this->publishAnnual();
+        $id = $this->submitLeave();
+        $url = self::URL.'/home';
+        $this->getJson($url)->assertOk()->assertJsonPath('leave.0.id', $id)
+            ->assertJsonPath('balances.0.available', 4)->assertJsonMissingPath('leave.0.annual_form')
+            ->assertJsonMissingPath('failedMail')->assertJsonMissingPath('syncWarnings');
+        $this->getJson($url.'/team')->assertForbidden();
+        $this->actingAs($this->u['M'])->getJson($url)->assertOk()
+            ->assertJsonCount(0, 'leave')->assertJsonPath('leaveTasks', 1);
+        $task = $this->inbox('M')[0]['workflow']['task_id'];
+        $this->postJson(self::URL."/leave-requests/$id/decision", ['task_id' => $task, 'decision' => 'approve'])->assertOk();
+        $this->getJson($url)->assertJsonPath('leaveTasks', 0);
+        $this->actingAs($this->u['D'])->getJson($url)->assertJsonPath('leaveTasks', 1);
+        $this->actingAs($this->u['O'])->getJson($url)->assertJsonPath('leave.0.stage', 'Director');
+        $this->actingAs($this->u['H'])->getJson($url)->assertJsonMissingPath('balances')->assertJsonMissingPath('leave');
+    }
+
     public function test_an_advisor_clocks_in_but_has_no_leave(): void
     {
         $this->leaveTables();
@@ -980,7 +1000,7 @@ class WorkflowTest extends TestCase
         $role = fn (string $code) => DB::table('roles')->where('code', $code)->value('id');
         $modules = fn (string $code) => DB::table('role_permissions')->where('role_id', $role($code))->orderBy('module')->pluck('module')->all();
         $this->assertSame(['my_leave', 'self_service'], $modules('officer')); // everyone else keeps leave
-        $this->assertSame(['self_service'], $modules('advisor'));
+        $this->assertSame(['notice_board', 'self_service'], $modules('advisor'));
         $this->assertNotContains('my_leave', $modules('hr')); // a role without own attendance gains nothing
 
         DB::table('users')->where('id', $this->u['O']->id)->update(['role' => 'advisor']);

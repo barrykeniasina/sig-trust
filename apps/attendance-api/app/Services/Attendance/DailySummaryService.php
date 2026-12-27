@@ -53,7 +53,7 @@ class DailySummaryService
      * @param  list<string>|null  $employeeIds  null = all employees
      * @return list<array<string, mixed>>
      */
-    public function summarise(?array $employeeIds, Carbon $fromLocal, Carbon $toLocal, ?int $departmentId = null, ?int $siteId = null, ?Carbon $liveAt = null): array
+    public function summarise(?array $employeeIds, Carbon $fromLocal, Carbon $toLocal, ?int $departmentId = null, ?int $siteId = null, ?Carbon $liveAt = null, bool $includeDaysOff = false): array
     {
         $tz = config('attendance.timezone');
         $from = $fromLocal->copy()->setTimezone($tz)->startOfDay();
@@ -158,8 +158,8 @@ class DailySummaryService
                 $lateReason = $reasons->first(fn ($a) => $a->kind === 'late');
                 $holiday = $calendar->holidayFor($employee, $date);
                 $workDay = $calendar->isWorkDay($employee, $date);
-                // Days off stay hidden unless something was recorded: a sign-in alone does not show them.
-                if (! $workDay && $dayEvents->isEmpty() && ! isset($this->rejected[$employeeId.'|'.$date])) {
+                // Home includes scheduled days off in its headcount. Reports omit empty days off.
+                if (! $includeDaysOff && ! $workDay && $dayEvents->isEmpty() && ! isset($this->rejected[$employeeId.'|'.$date])) {
                     continue; // day off or public holiday: nothing expected, nothing recorded
                 }
                 $shift = $calendar->scheduleFor($employee, $date);

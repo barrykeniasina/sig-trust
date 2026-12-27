@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnnualDialog, AnnualLeaveForm } from '../components/AnnualLeaveForm';
 import type { CalendarView } from '../components/Outlook';
@@ -117,7 +118,7 @@ export default function MyLeave() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
 
-      {target ? <p>Request #{target} · <Link to="/my-leave">All my leave</Link></p> : <>
+      {target ? <p className="actions">Request #{target} <Link className="button small" to="/my-leave"><ArrowLeft size={14} aria-hidden />All my leave</Link></p> : <>
       <div className="toolbar">
         <label>
           Year

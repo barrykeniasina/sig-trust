@@ -1,3 +1,5 @@
+import { ArrowLeft } from 'lucide-react';
+import { leaveTab } from '../navigation';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, describeError } from '../api';
@@ -22,16 +24,15 @@ export default function Leave() {
         ] as const)
       : []),
   ];
-  const [tab, setTab] = useState<Tab>('approvals');
-  const [params] = useSearchParams();
-  useEffect(() => { if (params.has('request')) setTab('approvals'); }, [params]);
+  const [params, setParams] = useSearchParams();
+  const tab = leaveTab(params, hrOrAdmin);
 
   return (
     <>
       <h1>Leave</h1>
       <nav className="tabs" aria-label="Leave sections">
         {tabs.map((t) => (
-          <button key={t.id} type="button" className={`tab${tab === t.id ? ' is-active' : ''}`} aria-current={tab === t.id} onClick={() => setTab(t.id)}>
+          <button key={t.id} type="button" className={`tab${tab === t.id ? ' is-active' : ''}`} aria-current={tab === t.id} onClick={() => setParams(t.id === 'approvals' ? {} : { tab: t.id })}>
             {t.label}
           </button>
         ))}
@@ -111,7 +112,7 @@ function Approvals() {
       </p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
-      {!!target && <p>Request #{target} · <Link to="/leave">All approvals</Link></p>}
+      {!!target && <p className="actions">Request #{target} <Link className="button small" to="/leave"><ArrowLeft size={14} aria-hidden />All approvals</Link></p>}
       {canBrowse && !target && <div className="toolbar">
         <label>
           Show

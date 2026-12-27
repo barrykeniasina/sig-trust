@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { ContactRound, Network, RefreshCw } from 'lucide-react';
 import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
@@ -73,8 +73,8 @@ export default function Supervisors() {
   return <section className="supervisors">
     <header>
       <h1>Supervisors to confirm</h1>
-      {user.directory_access && <Link to="/employee-directory">Employee Directory</Link>}
-      {user.reporting_access && <Link to="/organisation?view=reporting-lines">Reporting lines</Link>}
+      {user.directory_access && <Link className="button" to="/employee-directory"><ContactRound size={16} aria-hidden />Employee Directory</Link>}
+      {user.reporting_access && <Link className="button" to="/organisation?view=reporting-lines"><Network size={16} aria-hidden />Reporting lines</Link>}
       <button disabled={busy} onClick={() => { setDone(''); void load(); }}><RefreshCw size={15} /> Reload list</button>
     </header>
     <p>Compare the Entra manager with the supervisor saved in Workforce. Only confirmed changes update employee records.</p>

@@ -264,6 +264,13 @@ final class ApplicationAccess
             : ['members' => [], 'removed' => [], 'nested' => 0, 'other' => 0, 'synced' => false];
     }
 
+    public function syncWarnings(): int
+    {
+        return DB::table('application_access')->where('mode', 'monitor')
+            ->get(['synced_at', 'failure', 'tenant_id', 'max_age_hours'])
+            ->filter(fn ($group) => $group->failure || $this->stale($group))->count();
+    }
+
     /** Is the last complete list too old, or from another tenant, to rely on? */
     private function stale(object $row): bool
     {

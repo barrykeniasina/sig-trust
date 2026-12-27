@@ -1,3 +1,4 @@
+import { ContactRound } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeError } from '../api';
@@ -169,7 +170,7 @@ function Members({ members }: { members: Member[] }) {
           <option value="privileged">HR and administrator roles ({members.filter(m => m.privileged).length})</option>
         </select>
       </label>
-      <Link to="/employee-directory">Link people in the Employee Directory</Link>
+      <Link className="button" to="/employee-directory"><ContactRound size={16} aria-hidden />Link people in the Employee Directory</Link>
     </div>
     {shown.length ? <div className="table-wrap"><table>
       <thead><tr><th>Entra person</th><th>Employee</th><th>Login</th><th>Supervisor</th><th>Status</th></tr></thead>

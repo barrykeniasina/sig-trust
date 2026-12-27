@@ -1,0 +1,13 @@
+.notice-board { max-width: 1024px; margin-inline: auto; }
+.notice-board article, .notice-board form, .notice-board label { min-width: 0; overflow-wrap: anywhere; }
+.notice-board article h2 { margin: 14px 0 4px; font-size: 20px; }
+.notice-board article strong, .notice-board article svg { color: var(--ax-brand-hover); }
+.notice-board .notice-body { white-space: pre-wrap; line-height: 1.7; margin-top: 18px; }
+.notice-board .notice-label { margin-left: auto; padding: 4px 12px; border-radius: 14px; background: var(--ax-brand-soft); color: var(--ax-brand-hover); text-transform: capitalize; }
+.notice-board .notice-pin { flex-direction: row; align-items: center; }
+.notice-board .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.notice-board select { width: 100%; }
+.notice-board .distribution { flex: 1 0 100%; min-width: 0; width: 100%; padding: 16px; margin-block: 12px; border-radius: 10px; background: var(--ax-brand-soft); overflow-wrap: anywhere; }
+.notice-board .distribution :is(label, details, .actions) { margin-top: 12px; }
+.notice-board .distribution iframe { width: 100%; height: 380px; border: 0; margin-top: 12px; }
+.notice-board .distribution summary { cursor: pointer; }

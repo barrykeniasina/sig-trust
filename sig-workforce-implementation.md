@@ -18,7 +18,7 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 3 routes through the Management Team, Director Team and Corporate Team. [Deputies and the Director start later](#different-routes-for-different-staff). |
 | 5B. [Holiday Passage](#holiday-passage-follows-separately) | Awaiting MoFT decisions | Confirm eligibility, financial delegation and the Finance and Payroll teams. |
 | 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce` for MoFT, starting with ICTS. Compare membership before enforcing access. |
-| 6. My Team and leave rollout | Planned | Validate team scope, publish approved routes and show assigned work on the team dashboard. |
+| 6. [Workforce portal, My Team and leave rollout](sig-workforce-phase-6.md) | 6A through 6A.2 built locally | 6A reorganises menus. [6A.1](sig-workforce-phase-6.md#6a1--personalised-home) adds personalised Home. [6A.2](sig-workforce-phase-6.md#6a2--announcements-and-circulars) adds announcements and downloadable circulars. **Next up is [6B.2 My Requests](sig-workforce-phase-6.md#6b2-my-requests), followed by [6B.3 My Approvals](sig-workforce-phase-6.md#6b3-my-approvals).** Scoped team views, documents and application links follow. 6C introduces the service catalogue and forms. Validate team scope and publish approved leave routes during rollout. |
 | 7. Executive reporting | Planned | Aggregated workforce measures with scoped access. |
 | 8. UAT | 1.1.26 in preparation | Release package, migration checks, acceptance evidence and rollback. |
 
@@ -597,7 +597,7 @@ Built 27 December 2026 for UAT 1.1.27. The Administrator chooses **View as…** 
 
 ### Menus and My Identity
 
-**Built locally 26 December 2026.** **Leave approvals & balances** shows only to people who approve or manage leave: approval roles, supervisors, members of an approval office or team, stand-ins, and anyone given an open step. **My attendance** has a third tab, **My Identity**, with the phone credential and the QR that were under **My days**. The staff guides in `docs/officer-guide` still say My days and need updating with the UAT release.
+**Phase 6A deployed locally 27 December 2026.** [Navigation plan and checks](sig-workforce-phase-6.md). My Workspace links to My Identity in My Attendance. Tasks & Approvals contains Leave Approvals for authorised reviewers, including assigned team members and stand-ins. Workforce Management contains Leave Management for authorised staff. My Team links to Reporting Lines. The [officer guide](docs/officer-guide/README.md) covers the pilot menus. Earlier menu names below and in older attachments refer to previous releases.
 
 ### Administration: find accounts and delete sites
 

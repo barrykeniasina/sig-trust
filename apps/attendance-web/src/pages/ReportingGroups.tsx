@@ -53,12 +53,12 @@ export function ReportingGroups({ unit }: { unit: { id: number; name: string; ac
     {!here.length && <p>No reporting groups linked here.</p>}
     {here.map(link => <div className="rg-row" key={link.id}>
       <span><strong>{link.name}</strong><br />{link.active
-        ? <Link to={'/organisation?view=reporting-lines&group=' + link.id}>View reporting lines</Link>
+        ? <Link className="button small" to={'/organisation?view=reporting-lines&group=' + link.id}>View reporting lines</Link>
         : 'Inactive organisation'}
         {link.active && !link.module_on && <><br />Not read: the Directory module is off here. {user.role === 'super_admin' && <Link to="/modules">Modules</Link>}</>}
         <br /><small>{link.directory ? 'Approved for directory' : 'Chart only, not approved for directory'}</small></span>
       {may('directory', 'update') && <button disabled={busy} onClick={() => approve(link)}>{link.directory ? 'Withdraw approval' : 'Approve for directory'}</button>}
-      <button disabled={busy} onClick={() => change({ id: link.group_id, displayName: link.name }, link.id)}>Unlink</button>
+      <button className="danger" disabled={busy} onClick={() => change({ id: link.group_id, displayName: link.name }, link.id)}>Unlink</button>
     </div>)}
     {unit.active && <form className="rg-row" onSubmit={e => {
       e.preventDefault();
@@ -66,7 +66,7 @@ export function ReportingGroups({ unit }: { unit: { id: number; name: string; ac
     }}>
       <input type="search" placeholder="Group name prefix or Entra object ID" aria-label="Find reporting group"
         value={query} maxLength={256} disabled={busy} onChange={e => { setQuery(e.target.value); setResults(undefined); }} />
-      <button disabled={busy || query.trim().length < 2}>Find groups</button>
+      <button className="primary" disabled={busy || query.trim().length < 2}>Find groups</button>
     </form>}
     {results?.length === 0 && <p>No groups found. Check the name or Entra sync.</p>}
     {results?.length === 25 && <p>Showing 25 results. Enter more of the group name to narrow the list.</p>}

@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\ApplicationAccessController;
+use App\Http\Controllers\Api\HomeController;
+use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\SupervisorConfirmationController;
 use App\Http\Controllers\Api\ReportingController;
 use App\Http\Controllers\Api\ReportingGroupController;
@@ -113,6 +115,14 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/email-delivery', [NotificationController::class, 'history']);
             Route::get('/email-delivery/{id}', [NotificationController::class, 'preview'])->whereNumber('id');
             // The bell: own notifications only.
+            Route::get('/notices', [NoticeController::class, 'index']);
+            Route::get('/notices/{id}/distribution', [NoticeController::class, 'distribution'])->whereNumber('id');
+            Route::get('/notices/{id}/document', [NoticeController::class, 'document'])->whereNumber('id');
+            Route::post('/notices', [NoticeController::class, 'store']);
+            Route::put('/notices/{id}', [NoticeController::class, 'edit'])->whereNumber('id');
+            Route::post('/notices/{id}/{action}', [NoticeController::class, 'transition'])
+                ->whereNumber('id')->whereIn('action', ['publish', 'archive', 'retry']);
+            Route::get('/home', [HomeController::class, 'index']);
             Route::get('/notifications', [NotificationController::class, 'index']);
             Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
             Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id');
@@ -183,6 +193,7 @@ Route::prefix('attendance/api')->group(function () {
 
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {
+            Route::get('/home/team', [HomeController::class, 'team']);
             Route::get('/reports/today', [AttendanceController::class, 'today']);
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
             Route::get('/reports/attendance.pdf', [AttendanceController::class, 'attendancePdf']);

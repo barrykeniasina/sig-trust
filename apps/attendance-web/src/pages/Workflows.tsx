@@ -105,7 +105,7 @@ function ReviewStep({ task, run, busy }: { task: ReviewTask; run: Run; busy: boo
     }}>
       <PersonPicker label="Authorised replacement" value={person} onChange={setPerson} />
       <label>Reason for reassignment<input required minLength={3} maxLength={200} value={reason} onChange={e => setReason(e.target.value)} /></label>
-      <button disabled={busy || !person || reason.trim().length < 3}>Reassign step</button>
+      <button className="primary" disabled={busy || !person || reason.trim().length < 3}>Reassign step</button>
     </form>
   </section>;
 }
@@ -353,7 +353,7 @@ function Draft({ workflow: w, type, data, busy, run, canDraft, canPublish }: {
       <div className="wf-actions">
         <button type="button" disabled={busy || steps.length >= 10} onClick={add}><Plus size={14} /> Add step</button>
         <button className="primary" disabled={busy || !changed}>Save draft</button>
-        <button type="button" disabled={busy} onClick={() => window.confirm('Discard this draft? The published version, if any, stays in use.')
+        <button className="danger" type="button" disabled={busy} onClick={() => window.confirm('Discard this draft? The published version, if any, stays in use.')
           && void run(() => api(`/workflows/${w.id}`, { method: 'DELETE' }), 'Draft discarded.')}>Discard draft</button>
       </div>
     </form> : <StepList steps={w.steps} data={data} />}
@@ -416,7 +416,7 @@ function TryIt({ workflow, type, data }: { workflow: Workflow; type: Type; data:
       {type.key === 'manager_change' && <PersonPicker label="New manager" value={manager} onChange={p => { setManager(p); setResult(undefined); }} />}
       {type.key === 'leave' && <label>Leave type<select value={leave} onChange={e => { setLeave(e.target.value); setResult(undefined); }}>
         <option value="">Any</option>{data.leave_types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-      <button disabled={!person || (type.key === 'manager_change' && !manager)}>Show steps</button>
+      <button className="primary" disabled={!person || (type.key === 'manager_change' && !manager)}>Show steps</button>
     </form>
     <Notice kind="error">{error}</Notice>
     {result && <>
@@ -560,7 +560,7 @@ function PartyRow({ party, uses, earlier, busy, run, canEdit }: { party: Party; 
         }}>
           <label>Last day<input type="date" required value={ending.day} onChange={e => setEnding({ ...ending, day: e.target.value })} /></label>
           <label>Approval reference<input {...REFERENCE} value={ending.reference} onChange={e => setEnding({ ...ending, reference: e.target.value })} /></label>
-          <button disabled={busy}>Save</button><button type="button" onClick={() => setEnding(null)}>Cancel</button>
+          <button className="primary" disabled={busy}>Save</button><button type="button" onClick={() => setEnding(null)}>Cancel</button>
         </form>}
       </li>)}</ul>
       {past.length > 0 && <details><summary>Past ({past.length})</summary><ul>{past.map(m => <li key={m.id}>{m.name} <span className="muted">{dates(m)}</span></li>)}</ul></details>}
@@ -575,7 +575,7 @@ function PartyRow({ party, uses, earlier, busy, run, canEdit }: { party: Party; 
           <label>First day<input type="date" required min={localToday()} value={from} onChange={e => setFrom(e.target.value)} /></label>
           <label>Last day (optional)<input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} /></label>
           <label>Approval reference<input {...REFERENCE} value={reference} onChange={e => setReference(e.target.value)} /></label>
-          <button disabled={busy || !person}>Save</button>
+          <button className="primary" disabled={busy || !person}>Save</button>
         </form>
       </details>}
       {canEdit && <button className="link" disabled={busy} onClick={() => (!party.active || window.confirm(`Close ${party.name}? It can be opened again.`))

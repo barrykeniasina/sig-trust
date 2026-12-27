@@ -1,12 +1,13 @@
+import Notices from './pages/Notices';
+import Home from './pages/Home';
 import ApplicationAccess from './pages/ApplicationAccess';
 import EmailDelivery from './pages/EmailDelivery';
-import { Mail } from 'lucide-react';
+import { activeItem, navigationFor, routeAccess, type Group } from './navigation';
 import { ENV_NAME } from './environment';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3, CalendarCheck, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, Clock, IdCard, Network, LogOut, Menu,
-  Blocks, Eye, KeyRound, ContactRound, FileText, Workflow, Scale, ScrollText, Settings, ShieldCheck, Trash2, UserCheck, X, type LucideIcon,
+  ChevronDown, ChevronRight, House, Eye, LogOut, Menu, UserCheck, X,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import { AuthContext, may, type User } from './auth';
@@ -39,58 +40,6 @@ import Absence from './pages/Absence';
 import GetWallet, { GetWalletPoster } from './pages/GetWallet';
 import { LOGO_URL } from './branding';
 import Bell from './components/Bell';
-
-type Item = { to: string; label: string; short?: string; icon: LucideIcon; show: (u: User) => boolean };
-
-/** Pages, grouped; each shown only when the user's role grants the module (see Roles & permissions). */
-const NAV: { group: string; items: Item[] }[] = [
-  {
-    group: 'Overview',
-    items: [
-      { to: '/me', label: 'My attendance', icon: CalendarCheck, show: (u) => may(u, 'self_service') },
-      { to: '/my-leave', label: 'My leave', icon: CalendarPlus, show: (u) => may(u, 'my_leave') && !!u.employee_id },
-      { to: '/today', label: 'Today', icon: Clock, show: (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length) },
-      { to: '/reports', label: 'Reports', icon: BarChart3, show: (u) => may(u, 'reports') },
-      { to: '/summary', label: 'Summary report', short: 'Summary', icon: BarChart3, show: (u) => may(u, 'reports') },
-    ],
-  },
-  {
-    group: 'Workflows',
-    items: [
-      { to: '/directory-changes/supervisors', label: 'Supervisors to confirm', icon: UserCheck, show: (u) => !!u.supervisor_confirmation },
-      { to: '/corrections', label: 'Corrections', icon: ClipboardCheck, show: (u) => may(u, 'attendance_review') || (may(u, 'self_service', 'create') && !!u.employee_id) },
-      { to: '/absence', label: 'Absence & lateness reasons', short: 'Reasons', icon: FileText, show: (u) => may(u, 'absence') || (may(u, 'self_service', 'create') && !!u.employee_id) },
-      { to: '/leave', label: 'Leave approvals & balances', short: 'Leave', icon: CalendarDays, show: (u) => may(u, 'leave_approval') || may(u, 'leave_admin') || !!u.approver || !!u.acting_for?.length },
-      // Supervisors name a stand-in; HR and administrators do it for their organisation.
-      { to: '/acting', label: 'Stand-ins', icon: UserCheck, show: (u) => u.scope === 'team' || may(u, 'leave_admin', 'update') || may(u, 'users', 'update') || !!u.acting_for?.length },
-    ],
-  },
-  {
-    group: 'People',
-    items: [
-      { to: '/people', label: 'People & credentials', short: 'People', icon: IdCard, show: (u) => may(u, 'people') },
-      { to: '/employee-directory', label: 'Employee Directory', icon: ContactRound, show: (u) => !!u.directory_access },
-      { to: '/organisation', label: 'Organisation', icon: Network, show: (u) => may(u, 'organisation') || !!u.reporting_access },
-      { to: '/schedules', label: 'Work schedules', short: 'Schedules', icon: Clock, show: (u) => may(u, 'schedules') },
-      { to: '/payroll', label: 'Payroll headcount check', short: 'Payroll check', icon: Scale, show: (u) => may(u, 'payroll_check') },
-    ],
-  },
-  {
-    group: 'Administration',
-    items: [
-      { to: '/admin', label: 'Kiosks & accounts', short: 'Admin', icon: Settings, show: (u) => may(u, 'devices') || may(u, 'users') },
-      { to: '/roles', label: 'Roles & permissions', short: 'Roles', icon: ShieldCheck, show: (u) => may(u, 'roles') },
-      { to: '/workflows', label: 'Approval workflows', icon: Workflow, show: (u) => may(u, 'workflows') },
-      { to: '/modules', label: 'Modules', icon: Blocks, show: (u) => u.role === 'super_admin' },
-      { to: '/application-access', label: 'Application access', icon: KeyRound, show: (u) => u.role === 'super_admin' },
-      { to: '/email-delivery', label: 'Email delivery', icon: Mail, show: (u) => u.role === 'super_admin' },
-      { to: '/audit', label: 'Audit trail', short: 'Audit', icon: ScrollText, show: (u) => may(u, 'audit') },
-      { to: '/deleted', label: 'Deleted items', short: 'Deleted', icon: Trash2, show: (u) => may(u, 'schedules', 'delete') || may(u, 'payroll_check', 'delete') || may(u, 'roles', 'delete') || may(u, 'people', 'delete') || may(u, 'devices', 'delete') },
-    ],
-  },
-];
-
-const showFor = (to: string) => (u: User) => NAV.flatMap((g) => g.items).find((i) => i.to === to)!.show(u);
 
 const initials = (name: string) =>
   name
@@ -143,50 +92,48 @@ function Portal() {
     );
   }
 
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.show(user)) })).filter((g) => g.items.length);
-  const home = groups[0]?.items[0]?.to ?? '/me';
+  const groups = navigationFor(user);
+
 
   return (
     <AuthContext.Provider value={{ user, logout }}>
       <Shell user={user} groups={groups} logout={logout}>
         <Routes>
-          <Route path="/me" element={<Guard show={showFor('/me')}><MyAttendance /></Guard>} />
-          <Route path="/my-leave" element={<Guard show={showFor('/my-leave')}><MyLeave /></Guard>} />
+          <Route path="/announcements" element={<Guard show={routeAccess['/announcements']}><Notices key="board" /></Guard>} />
+          <Route path="/manage-notices" element={<Guard show={routeAccess['/manage-notices']}><Notices key="manage" manage /></Guard>} />
+          <Route path="/home" element={<Home />} />
+          <Route path="/me" element={<Guard show={routeAccess['/me']}><MyAttendance /></Guard>} />
+          <Route path="/my-leave" element={<Guard show={routeAccess['/my-leave']}><MyLeave /></Guard>} />
           <Route path="/reports/person/:employeeId" element={<Guard show={(u) => may(u, 'performance')}><PersonAttendance /></Guard>} />
-          <Route path="/today" element={<Guard show={showFor('/today')}><Today /></Guard>} />
-          <Route path="/reports" element={<Guard show={showFor('/reports')}><Reports /></Guard>} />
-          <Route path="/summary" element={<Guard show={showFor('/summary')}><SummaryReport /></Guard>} />
-          <Route path="/directory-changes/supervisors" element={<Guard show={showFor('/directory-changes/supervisors')}><Supervisors /></Guard>} />
-          <Route path="/corrections" element={<Guard show={showFor('/corrections')}><Corrections /></Guard>} />
-          <Route path="/leave" element={<Guard show={showFor('/leave')}><Leave /></Guard>} />
-          <Route path="/people" element={<Guard show={showFor('/people')}><People /></Guard>} />
-          <Route path="/employee-directory" element={<Guard show={showFor('/employee-directory')}><EmployeeDirectory /></Guard>} />
-          <Route path="/organisation" element={<Guard show={showFor('/organisation')}><Organisation /></Guard>} />
-          <Route path="/schedules" element={<Guard show={showFor('/schedules')}><Schedules /></Guard>} />
-          <Route path="/payroll" element={<Guard show={showFor('/payroll')}><Payroll /></Guard>} />
-          <Route path="/admin" element={<Guard show={showFor('/admin')}><Admin /></Guard>} />
-          <Route path="/roles" element={<Guard show={showFor('/roles')}><Roles /></Guard>} />
-          <Route path="/workflows" element={<Guard show={showFor('/workflows')}><Workflows /></Guard>} />
-          <Route path="/modules" element={<Guard show={showFor('/modules')}><Modules /></Guard>} />
-          <Route path="/application-access" element={<Guard show={showFor('/application-access')}><ApplicationAccess /></Guard>} />
-          <Route path="/email-delivery" element={<Guard show={showFor('/email-delivery')}><EmailDelivery /></Guard>} />
+          <Route path="/today" element={<Guard show={routeAccess['/today']}><Today /></Guard>} />
+          <Route path="/reports" element={<Guard show={routeAccess['/reports']}><Reports /></Guard>} />
+          <Route path="/summary" element={<Guard show={routeAccess['/summary']}><SummaryReport /></Guard>} />
+          <Route path="/directory-changes/supervisors" element={<Guard show={routeAccess['/directory-changes/supervisors']}><Supervisors /></Guard>} />
+          <Route path="/corrections" element={<Guard show={routeAccess['/corrections']}><Corrections /></Guard>} />
+          <Route path="/leave" element={<Guard show={routeAccess['/leave']}><Leave /></Guard>} />
+          <Route path="/people" element={<Guard show={routeAccess['/people']}><People /></Guard>} />
+          <Route path="/employee-directory" element={<Guard show={routeAccess['/employee-directory']}><EmployeeDirectory /></Guard>} />
+          <Route path="/organisation" element={<Guard show={routeAccess['/organisation']}><Organisation /></Guard>} />
+          <Route path="/schedules" element={<Guard show={routeAccess['/schedules']}><Schedules /></Guard>} />
+          <Route path="/payroll" element={<Guard show={routeAccess['/payroll']}><Payroll /></Guard>} />
+          <Route path="/admin" element={<Guard show={routeAccess['/admin']}><Admin /></Guard>} />
+          <Route path="/roles" element={<Guard show={routeAccess['/roles']}><Roles /></Guard>} />
+          <Route path="/workflows" element={<Guard show={routeAccess['/workflows']}><Workflows /></Guard>} />
+          <Route path="/modules" element={<Guard show={routeAccess['/modules']}><Modules /></Guard>} />
+          <Route path="/application-access" element={<Guard show={routeAccess['/application-access']}><ApplicationAccess /></Guard>} />
+          <Route path="/email-delivery" element={<Guard show={routeAccess['/email-delivery']}><EmailDelivery /></Guard>} />
           <Route path="/view-as" element={<Guard show={(u) => u.role === 'super_admin'}><ViewAs /></Guard>} />
-          <Route path="/audit" element={<Guard show={showFor('/audit')}><Audit /></Guard>} />
-          <Route path="/deleted" element={<Guard show={showFor('/deleted')}><Deleted /></Guard>} />
-          <Route path="/absence" element={<Guard show={showFor('/absence')}><Absence /></Guard>} />
-          <Route path="/acting" element={<Guard show={showFor('/acting')}><Acting /></Guard>} />
-          <Route path="*" element={<Navigate to={home} replace />} />
+          <Route path="/audit" element={<Guard show={routeAccess['/audit']}><Audit /></Guard>} />
+          <Route path="/deleted" element={<Guard show={routeAccess['/deleted']}><Deleted /></Guard>} />
+          <Route path="/absence" element={<Guard show={routeAccess['/absence']}><Absence /></Guard>} />
+          <Route path="/acting" element={<Guard show={routeAccess['/acting']}><Acting /></Guard>} />
+          <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
       </Shell>
     </AuthContext.Provider>
   );
 }
 
-/**
- * The SIG Workforce app shell ("Executive Slate & Ledger"): dark sidebar with grouped pages,
- * a 64 px header with the breadcrumb and the user menu, the page, and a footer bar.
- * The sidebar folds to icons on wide screens and slides in on small ones.
- */
 function Shell({
   user,
   groups,
@@ -194,7 +141,7 @@ function Shell({
   children,
 }: {
   user: User;
-  groups: typeof NAV;
+  groups: Group[];
   logout: () => void;
   children: ReactNode;
 }) {
@@ -204,18 +151,27 @@ function Shell({
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  const links = groups.flatMap((g) => g.items);
-  const current = links.find((i) => location.pathname.startsWith(i.to));
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const atHome = location.pathname === '/home';
+  const current = activeItem(groups, location.pathname, location.search);
+  const currentGroup = groups.find(g => current && g.items.includes(current));
 
   useEffect(() => {
     setDrawer(false);
     setMenu(false);
     setOpenGroup(null);
-  }, [location.pathname]);
+  }, [location.key]);
+
   useEffect(() => {
-    if (!openGroup) return;
+    if (!openGroup && !drawer) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !navRef.current?.contains(e.target as Node)) setOpenGroup(null);
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        if (drawer) toggleRef.current?.focus();
+        else navRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
+      } else if (navRef.current?.contains(e.target as Node) || toggleRef.current?.contains(e.target as Node)) return;
+      setOpenGroup(null);
+      setDrawer(false);
     };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', close);
@@ -223,7 +179,7 @@ function Shell({
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', close);
     };
-  }, [openGroup]);
+  }, [openGroup, drawer]);
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
@@ -248,40 +204,36 @@ function Shell({
             <span className="ax-brand-name">SIG Workforce</span>
           </Link>
 
-          <nav className="ax-topnav" aria-label="Main navigation" ref={navRef}>
-            {groups.map((g) =>
-              g.group === 'Overview' || g.items.length === 1 ? (
-                g.items.map(({ to, label, short, icon: Icon }) => (
-                  <NavLink key={to} to={to} className="ax-topnav-link" title={label}>
-                    <Icon size={15} aria-hidden />
-                    <span>{short ?? label}</span>
-                  </NavLink>
-                ))
-              ) : (
-                <div key={g.group} className="ax-topnav-group">
-                  <button
-                    type="button"
-                    className={`ax-topnav-link${g.items.some((i) => location.pathname.startsWith(i.to)) ? ' active' : ''}`}
-                    aria-haspopup="menu"
-                    aria-expanded={openGroup === g.group}
-                    onClick={() => setOpenGroup(openGroup === g.group ? null : g.group)}
-                  >
-                    <span>{g.group}</span>
-                    <ChevronDown size={13} aria-hidden />
-                  </button>
-                  {openGroup === g.group && (
-                    <div className="ax-topnav-menu" role="menu">
-                      {g.items.map(({ to, label, icon: Icon }) => (
-                        <NavLink key={to} to={to} className="ax-topnav-menu-item" role="menuitem">
-                          <Icon size={15} aria-hidden />
-                          <span>{label}</span>
-                        </NavLink>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ),
-            )}
+          <nav className="ax-topnav" id="workforce-nav" aria-label="Main navigation" ref={navRef}
+            onBlur={e => {
+              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== toggleRef.current) {
+                setOpenGroup(null);
+                setDrawer(false);
+              }
+            }}>
+            <Link to="/home" aria-label="Home" title="Home" aria-current={atHome ? 'page' : undefined} className={atHome ? 'ax-topnav-link active' : 'ax-topnav-link'}>
+              <House size={16} aria-hidden />Home
+            </Link>
+            {groups.map(g => (
+              <div key={g.group} className="ax-topnav-group">
+                <button type="button" className={g === currentGroup ? 'ax-topnav-link active' : 'ax-topnav-link'}
+                  aria-expanded={openGroup === g.group}
+                  onClick={() => setOpenGroup(openGroup === g.group ? null : g.group)}>
+                  <span>{g.group}</span><ChevronDown size={14} aria-hidden />
+                </button>
+                {openGroup === g.group && (
+                  <div className="ax-topnav-menu">
+                    {g.items.map(item => (
+                      <Link key={item.to} to={item.to} aria-current={current === item ? 'page' : undefined}
+                        className={current === item ? 'ax-topnav-menu-item active' : 'ax-topnav-menu-item'}>
+                        <item.icon size={16} aria-hidden />
+                        <span>{item.label}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </nav>
 
           <div className="ax-header-right">
@@ -334,27 +286,16 @@ function Shell({
                 </div>
               )}
             </div>
-            <button type="button" className="ax-icon-btn ax-menu-toggle" onClick={() => setDrawer(!drawer)} aria-label={drawer ? 'Close menu' : 'Open menu'} aria-expanded={drawer}>
+            <button type="button" className="ax-icon-btn ax-menu-toggle" ref={toggleRef} aria-controls="workforce-nav" onClick={() => {
+              setOpenGroup(drawer ? null : currentGroup?.group ?? groups[0]?.group ?? null);
+              setDrawer(!drawer);
+              if (!drawer) requestAnimationFrame(() => navRef.current?.querySelector<HTMLElement>(currentGroup ? 'button[aria-expanded="true"]' : 'a')?.focus());
+            }} aria-label={drawer ? 'Close menu' : 'Open menu'} aria-expanded={drawer}>
               {drawer ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
             </button>
           </div>
         </div>
 
-        {drawer && (
-          <nav className="ax-drawer" aria-label="Main navigation">
-            {groups.map((g) => (
-              <div key={g.group} className="ax-drawer-group">
-                <div className="ax-nav-caption">{g.group}</div>
-                {g.items.map(({ to, label, icon: Icon }) => (
-                  <NavLink key={to} to={to} className="ax-drawer-link">
-                    <Icon size={16} aria-hidden />
-                    <span>{label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            ))}
-          </nav>
-        )}
       </header>
 
       <div className="ax-subbar">
@@ -362,6 +303,7 @@ function Shell({
           <nav aria-label="Breadcrumb" className="ax-breadcrumb">
             <Link to="/">SIG Workforce</Link>
             <ChevronRight size={13} aria-hidden />
+            {currentGroup && <span className="ax-section-name">{currentGroup.group} <ChevronRight size={13} aria-hidden /></span>}
             <span className="ax-breadcrumb-current">{current?.label ?? (location.pathname === '/view-as' ? 'View as' : 'Home')}</span>
           </nav>
           <span className="ax-context-chip" title="Your access">

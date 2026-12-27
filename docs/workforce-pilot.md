@@ -1,5 +1,21 @@
 # SIG Workforce pilot implementation
 
+## Phase 6A navigation in local Docker
+
+Use [the navigation map](../sig-workforce-phase-6.md#a2-move-and-split-destinations) to find the new menu paths. The public URL prefix remains `/attendance`. On mobile, open the menu and expand a group. Escape closes the menu.
+
+| Task | Menu |
+|---|---|
+| Review assigned leave | Tasks & Approvals → Leave Approvals |
+| Maintain leave records | Workforce Management → Leave Management → Balances, Leave & duty records or Leave types |
+| Review reporting relationships | My Team → Reporting Lines |
+| Edit the structure or link a reporting group | Workforce Management → Organisation |
+| Reconcile employee links | Workforce Management → Employee Directory |
+| Configure teams and routes | Administration → Approval Workflows |
+| Review sign-in monitoring or email previews | Administration → Application Access or Email Delivery |
+
+Use **View as** to inspect a role without editing records. Check direct links with actual pilot accounts before UAT.
+
 ## Branding
 
 Run `scripts/build-sigtime-branding.sh` to regenerate web, report and tablet images from `branding/workforce/sigworkforce.png`. Rebuild the web, API and kiosk packages after regenerating. The browser uses content hashes for the logo and favicon. The tablet retains package ID `sb.gov.sig.kiosk`. Use the existing signing key and verify an upgrade on an enrolled device.

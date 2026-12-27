@@ -110,7 +110,7 @@ function Scope({ selected }: { selected: number[] }) {
           </button>
         )}
       </div>
-      {focused && <Link to="/organisation?view=reporting-lines">View all reporting groups</Link>}
+      {focused && <Link className="button" to="/organisation?view=reporting-lines"><Network size={16} aria-hidden />View all reporting groups</Link>}
       <Notice kind="error">{error}</Notice>
       {state?.failure && <Notice kind="error">{errors[state.failure] ?? 'Directory refresh failed.'} {state.chart && 'Showing the last successful snapshot.'}</Notice>}
       {stale && !state?.failure && <Notice kind="info">The scheduled refresh is overdue. Check the last successful refresh time.</Notice>}

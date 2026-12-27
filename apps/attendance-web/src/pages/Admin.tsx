@@ -670,7 +670,7 @@ function SharedFieldsSettings({ onError }: { onError: (m: string) => void }) {
             </label>
           ))}
         </fieldset>
-        <button type="submit" disabled={!changed || busy}>
+        <button className="primary" type="submit" disabled={!changed || busy}>
           {busy ? 'Saving…' : 'Save'}
         </button>
         {saved && !changed && <span role="status"> Saved. New kiosk codes use these fields.</span>}

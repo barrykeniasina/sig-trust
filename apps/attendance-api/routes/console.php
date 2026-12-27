@@ -41,3 +41,8 @@ Schedule::command('access:sync')->everyMinute()->withoutOverlapping(10);
 if (ReportingAccess::enabled()) {
     Schedule::command('workforce:refresh')->everyMinute();
 }
+
+Artisan::command('workforce:notice-mail', function (\App\Services\Notifications\NoticeMail $mail) {
+    $mail->deliver();
+})->purpose('Deliver due announcements and circulars');
+Schedule::command('workforce:notice-mail')->everyMinute()->withoutOverlapping(15);

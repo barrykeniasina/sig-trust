@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api, describeError } from '../api';
 import Notice from '../components/Notice';
@@ -15,7 +16,8 @@ interface History {
 }
 
 export default function EmailDelivery() {
-  const [status, setStatus] = useState('');
+  const [search] = useSearchParams();
+  const [status, setStatus] = useState(search.get('status') === 'failed' ? 'failed' : '');
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<History>();

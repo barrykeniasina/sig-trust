@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { api, describeError } from '../api';
 import { useAuth } from '../auth';
@@ -24,18 +25,20 @@ const KIND: Record<string, string> = { add: 'Add missing punch', void: 'Remove p
 
 export default function Corrections() {
   const { may } = useAuth();
-  const [status, setStatus] = useState(may('attendance_review') ? 'pending' : 'all');
+  const [params] = useSearchParams();
+  const mine = params.has('mine');
+  const [status, setStatus] = useState(!mine && may('attendance_review') ? 'pending' : 'all');
   const [items, setItems] = useState<Correction[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
   const load = useCallback(async () => {
     try {
-      setItems((await api<{ requests: Correction[] }>(`/corrections?status=${status}`)).requests);
+      setItems((await api<{ requests: Correction[] }>(`/corrections?mine=${mine ? 1 : 0}&status=${status}`)).requests);
     } catch (e) {
       setError(describeError(e));
     }
-  }, [status]);
+  }, [status, mine]);
 
   useEffect(() => {
     load();
@@ -63,7 +66,8 @@ export default function Corrections() {
       <h1>{may('attendance_review') ? 'Correction requests' : 'My correction requests'}</h1>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
-      {may('attendance_review') && <CardReviews />}
+      {mine && <p>Showing my requests · <Link to="/corrections">All corrections</Link></p>}
+      {!mine && may('attendance_review') && <CardReviews />}
       <div className="toolbar">
         <label>
           Show

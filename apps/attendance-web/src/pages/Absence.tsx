@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { absenceDocumentUrl, api, describeError, upload } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
@@ -62,8 +62,9 @@ async function shrinkAll(files: FileList | null, maxSide: number): Promise<File[
 export default function Absence() {
   const { user, may } = useAuth();
   const [params] = useSearchParams();
+  const mine = params.has('mine');
   const reviewer = may('absence');
-  const [status, setStatus] = useState(reviewer ? 'pending' : 'all');
+  const [status, setStatus] = useState(!mine && reviewer ? 'pending' : 'all');
   const [items, setItems] = useState<AbsenceReason[]>([]);
   const [kinds, setKinds] = useState<ReasonCode[]>([]);
   const [lateKinds, setLateKinds] = useState<ReasonCode[]>([]);
@@ -78,7 +79,7 @@ export default function Absence() {
   const load = useCallback(async () => {
     try {
       const result = await api<{ reasons: AbsenceReason[]; kinds: ReasonCode[]; late_kinds: ReasonCode[]; limits: Limits }>(
-        `/absence-reasons?status=${status}&kind=${kindFilter}`,
+        `/absence-reasons?mine=${mine ? 1 : 0}&status=${status}&kind=${kindFilter}`,
       );
       setItems(result.reasons);
       setKinds(result.kinds);
@@ -87,7 +88,7 @@ export default function Absence() {
     } catch (e) {
       setError(describeError(e));
     }
-  }, [status, kindFilter]);
+  }, [status, kindFilter, mine]);
 
   useEffect(() => {
     load();
@@ -153,6 +154,7 @@ export default function Absence() {
         emergency and so on), or why they arrived late on a day flagged Late. Late arrivals with an accepted reason no longer need review. {reviewer ? 'A supervisor or HR officer accepts or rejects each one, never their own or one they recorded.' : 'Your supervisor or HR accepts it.'}{' '}
         Accepted reasons show those days as &quot;Explained absence&quot; in reports. Planned time away is leave, not an absence reason.
       </p>
+      {mine && <p>Showing my requests · <Link to="/absence">All reasons</Link></p>}
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
       <div className="toolbar">

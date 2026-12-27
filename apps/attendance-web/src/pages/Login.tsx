@@ -55,10 +55,10 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
     <div className="login">
       <div className="card login-card">
         <img src={LOGO_URL} alt="SIG Workforce" className="login-logo" />
-        <p className="login-links">
-          SIG Workforce · Time &amp; Attendance and Leave
+        <h1>Sign in to SIG Workforce</h1>
+        <p className="muted">
+          Check your attendance, apply for leave and track your requests. Reviewers can also see which requests need their approval.
         </p>
-        <h1>Sign in</h1>
         <Notice kind="error">{error}</Notice>
         {options.entra && (
           <>
@@ -94,7 +94,8 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
         )}
         {options.self_registration && (
           <p className="login-links">
-            No account and no government Microsoft account? <Link to="/register">Request an account</Link>
+            {options.entra ? 'No Workforce or government Microsoft account?' : 'New to SIG Workforce?'}{' '}
+            <Link to="/register">Request an account</Link>
           </p>
         )}
       </div>

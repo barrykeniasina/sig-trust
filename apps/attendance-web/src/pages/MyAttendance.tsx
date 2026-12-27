@@ -1,5 +1,6 @@
+import { ClipboardCheck, FileText } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, describeError } from '../api';
 import { useAuth } from '../auth';
 import DaysTable from '../components/DaysTable';
@@ -15,7 +16,7 @@ const TABS = [['summary', 'My summary'], ['days', 'My days'], ['identity', 'My I
 type Tab = (typeof TABS)[number][0];
 
 export default function MyAttendance() {
-  const { user } = useAuth();
+  const { user, may } = useAuth();
   const [from, setFrom] = useState(localToday(-13));
   const [to, setTo] = useState(localToday());
   const [days, setDays] = useState<DaySummary[]>([]);
@@ -49,12 +50,18 @@ export default function MyAttendance() {
   return (
     <>
       <h1>My attendance</h1>
+      {user.employee_id && may('self_service', 'create') && (
+        <nav className="toolbar attendance-requests" aria-label="Attendance requests">
+          <Link className="button" to="/corrections"><ClipboardCheck size={17} aria-hidden />Correction requests</Link>
+          <Link className="button" to="/absence"><FileText size={17} aria-hidden />Absence &amp; lateness reasons</Link>
+        </nav>
+      )}
       {user.employee_id && <WebClock onClocked={load} />}
       {user.employee_id && (
         <div className="tabs" role="tablist">
           {TABS.map(([key, label]) => (
             <button key={key} role="tab" aria-selected={tab === key} className={`tab ${tab === key ? 'is-active' : ''}`}
-              onClick={() => setSearch(key === 'summary' ? {} : { tab: key }, { replace: true })}>
+              onClick={() => setSearch(key === 'summary' ? {} : { tab: key })}>
               {label}
             </button>
           ))}

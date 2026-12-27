@@ -35,7 +35,7 @@ class GraphMailer
     }
 
     /** Graph acceptance is not a receipt from the destination mailbox. */
-    public function send(string $to, string $subject, string $text, string $html): bool
+    public function send(string $to, string $subject, string $text, string $html, ?string $pdf = null): bool
     {
         $c = config('attendance.mail');
         $to = self::destination($to);
@@ -55,11 +55,14 @@ class GraphMailer
                     'message' => [
                         'subject' => $subject,
                         'body' => ['contentType' => 'HTML', 'content' => $html],
-                        'attachments' => [[
+                        'attachments' => array_merge([[
                             '@odata.type' => '#microsoft.graph.fileAttachment', 'name' => 'sig-workforce.png',
                             'contentType' => 'image/png', 'isInline' => true, 'contentId' => 'sig-workforce',
                             'contentBytes' => base64_encode(file_get_contents(resource_path('branding/sig-time-logo.png'))),
-                        ]],
+                        ]], $pdf === null ? [] : [[
+                            '@odata.type' => '#microsoft.graph.fileAttachment', 'name' => 'workforce-circular.pdf',
+                            'contentType' => 'application/pdf', 'contentBytes' => base64_encode($pdf),
+                        ]]),
                         'toRecipients' => [['emailAddress' => ['address' => $to]]],
                     ],
                     'saveToSentItems' => false,

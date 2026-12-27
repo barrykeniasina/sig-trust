@@ -153,6 +153,27 @@ export default function Roles() {
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
 
+      <details className="card" id="announcement-access" open={window.location.hash === '#announcement-access' || undefined}>
+        <summary style={{cursor:'pointer'}}><strong>Announcements &amp; Circulars · Who has access?</strong></summary>
+        <p>Saved permissions by role. Board readers see notices for their audience. Management applies within the assigned unit and its subunits. Only the Administrator can target all Workforce users.</p>
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{['Role','Active accounts','Board','Manage view','Draft','Publish & withdraw','Email & retry'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{roles.map(r=>{
+              const manage = r.scope !== 'own' && r.grants.notices?.includes('read');
+              const publish = manage && r.grants.notices?.includes('update');
+              return <tr key={r.id}><td><button type="button" className="link" disabled={dirty} onClick={()=>{
+                choose(r);
+                document.getElementById('notice-grants')?.scrollIntoView({block:'center'});
+              }}>{r.name}</button></td><td>{r.users}</td>
+              {[r.grants.notice_board?.includes('read'), manage, manage && r.grants.notices?.includes('create'),
+                publish, publish && r.grants.notice_email?.includes('update')].map((yes,i)=><td key={i}>{yes ? 'Yes' : '—'}</td>)}</tr>;
+            })}</tbody>
+          </table>
+        </div>
+        <p className="muted">Select a role to review its permissions. Save or undo pending changes before switching.</p>
+      </details>
+
       <div className="split">
         <section className="card tree-card">
           <h2>
@@ -278,9 +299,13 @@ export default function Roles() {
                 <tbody>
                   {groups.map((group) => (
                     <Fragment key={group}>
-                      <tr className="perm-group">
+                      <tr className="perm-group" id={group === 'Announcements & Circulars' ? 'notice-grants' : undefined}>
                         <th colSpan={5} scope="rowgroup">
                           {group}
+                          {group === 'Announcements & Circulars' && <p style={{textTransform:'none',letterSpacing:'normal'}}>
+                            Board Read includes Home, downloads and receiving email. Manage notices needs Read plus Create to draft or Update to publish. Email distribution also needs publishing access.
+                            {draft.scope === 'own' && ' Own records only gives no management audience.'}
+                          </p>}
                         </th>
                       </tr>
                       {modules
