@@ -68,7 +68,7 @@ final class MyRequests
             return $own(CorrectionRequest::with($id ? ['decider', 'requester', 'originalEvent'] : ['decider']))->get()->map(fn ($r) => $this->reviewed($r, $source, 'AC', 'Attendance correction'));
         }
         if ($source === 'absence') {
-            return $own(AbsenceReason::with($id ? ['decider', 'submitter', 'documents'] : ['decider']))->get()
+            return $own(AbsenceReason::with($id ? ['decider', 'submitter', 'documents:id,absence_reason_id,original_name'] : ['decider']))->get()
                 ->map(fn ($r) => $this->reviewed($r, $source, 'AR', $r->kind === 'late' ? 'Lateness reason' : 'Absence reason'));
         }
         // The form answers stay on My Leave: they are not even read here.
@@ -126,8 +126,7 @@ final class MyRequests
         $annual = $r->type->code === 'annual';
 
         return $this->row($r, 'leave', $annual ? 'AL' : 'LV', $r->type->name, $status, $stage, $with) + [
-            // The same rule as LeaveController::certificate.
-            'certificate' => $annual && $status === 'approved' && $r->currentRecord?->category === 'annual',
+            'certificate' => $r->hasCertificate(),
         ];
     }
 

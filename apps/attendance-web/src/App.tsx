@@ -1,6 +1,7 @@
 import Notices from './pages/Notices';
 import Home from './pages/Home';
 import MyApprovals from './pages/MyApprovals';
+import MyDocuments from './pages/MyDocuments';
 import MyRequests from './pages/MyRequests';
 import MyTeam from './pages/MyTeam';
 import ApplicationAccess from './pages/ApplicationAccess';
@@ -106,6 +107,7 @@ function Portal() {
           <Route path="/manage-notices" element={<Guard show={routeAccess['/manage-notices']}><Notices key="manage" manage /></Guard>} />
           <Route path="/home" element={<Home />} />
           <Route path="/my-approvals" element={<Guard show={routeAccess['/my-approvals']}><MyApprovals /></Guard>} />
+          <Route path="/my-documents" element={<Guard show={routeAccess['/my-documents']}><MyDocuments /></Guard>} />
           <Route path="/my-requests" element={<Guard show={routeAccess['/my-requests']}><MyRequests /></Guard>} />
           <Route path="/me" element={<Guard show={routeAccess['/me']}><MyAttendance /></Guard>} />
           <Route path="/my-leave" element={<Guard show={routeAccess['/my-leave']}><MyLeave /></Guard>} />

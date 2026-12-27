@@ -483,8 +483,7 @@ class LeaveController extends Controller
             'step' => $step,
             'annual_form' => $reads ? $r->annual_form : null,
             'corrections' => $workflow ? $this->corrections($r, $reads) : [],
-            'certificate' => $own && $r->status === 'approved' && $r->type->code === 'annual'
-                && $r->currentRecord?->category === 'annual',
+            'certificate' => $own && $r->hasCertificate(),
             'can_cancel' => ($own && $r->isPending()) || ($user->may('leave_admin', 'delete') && ! $own && ($r->isPending() || $r->status === 'approved')),
         ];
     }

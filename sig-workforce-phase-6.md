@@ -1,6 +1,6 @@
 # SIG Workforce Phase 6 implementation plan
 
-**6A through 6A.2, 6B.2 My Requests, 6B.3 My Approvals and 6B.4 My Team deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
+**6A through 6A.2, 6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team and 6B.5 My Documents deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
 
 [Main implementation roadmap](sig-workforce-implementation.md#delivery-roadmap) · [Officer guide](docs/officer-guide/README.md)
 
@@ -25,7 +25,7 @@ Home sits above seven collapsible groups. The menu below shows the full range of
 | Group | 6A · Existing destinations | 6B and later · New destinations |
 |---|---|---|
 | **Home** | 6A.1 personalised Home | Add shortcuts as new services become available |
-| **My Workspace** | Announcements & Circulars, My Attendance, My Leave, My Identity | 6B.2 My Requests (built), 6B.5 My Documents |
+| **My Workspace** | Announcements & Circulars, My Attendance, My Leave, My Identity | 6B.2 My Requests (built), 6B.5 My Documents (built) |
 | **Tasks & Approvals** | Leave Approvals, Attendance Corrections, Absence & Lateness, Supervisor Confirmations, Stand-ins | 6B.3 My Approvals with a count of actionable items (built) |
 | **Services** | Hide until a catalogue is available | 6C Service Catalogue with enabled service categories |
 | **My Team** | Today’s Attendance, Reporting Lines | 6B.4 Team Overview & Calendar (built) |
@@ -119,7 +119,7 @@ At publication, email defaults on for circulars and off for announcements when a
 
 ## 6B · One place for daily work
 
-**6B.2 My Requests, 6B.3 My Approvals and 6B.4 My Team are built locally. Next is B5 My Documents.** Each can be piloted independently.
+**6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team and 6B.5 My Documents are built locally. Next is B6 Other SIG Applications.** Each can be piloted independently.
 
 | Order | Deliverable | First usable version | Acceptance check |
 |---|---|---|---|
@@ -127,7 +127,7 @@ At publication, email defaults on for circulars and off for announcements when a
 | B2 | My Requests · built locally | Combine the officer’s leave, attendance corrections and absence submissions. Show reference, submitted date, status, stage, next action and a link to the original record. | The officer can locate a returned request, correct it and track the outcome without seeing colleagues’ submissions. |
 | B3 | My Approvals · built locally | Start with assigned leave steps. Add corrections, absence reviews and supervisor confirmations as each supports a reliable eligibility check. | Count distinct actionable tasks. Two eligible team members see the same task. After one acts, the other cannot decide it again. |
 | B4 | My Team · built locally, without stand-ins | Add team attendance, upcoming approved leave, authorised stand-ins and a calendar. Reuse reporting scope. | A reviewer assigned one cross-ministry task gains no access to the other ministry’s team calendar. Exclude medical reasons and documents. |
-| B5 | My Documents | Start with Annual Leave certificates and letters through the existing download endpoint. | Download is available only after final approval and becomes unavailable after cancellation. No duplicate PDF storage. |
+| B5 | My Documents · built locally | Start with Annual Leave certificates and letters through the existing download endpoint. | Download is available only after final approval and becomes unavailable after cancellation. No duplicate PDF storage. |
 | B6 | Other SIG Applications | Publish verified links to the HR and payroll portal and other approved applications. Label external destinations. | Confirm the destination with its owner. No credentials or employee details in URLs. Each application manages its own access. |
 
 ### 6B.2 My Requests
@@ -179,6 +179,15 @@ Place **My Approvals** under **Tasks & Approvals**. Link Home’s review count t
 - **Today** counts the team by status. **Away in the next 60 days** lists approved leave and duty. **Team calendar** shows one month, up to 12 months back or ahead, with search, unit and "only people away" filters and the number away each day.
 - People away show as On leave or Official duty. The kind of leave, reasons, references and documents are never sent to the page, because sick leave is medical information. Requests still waiting for approval are not shown.
 - Weekends and public holidays follow each person's schedule and province and do not count as days away.
+
+### 6B.5 My Documents
+
+**Built locally 27 December 2026.** [Open My Documents](https://localhost:9443/attendance/my-documents). There is no migration and no new permission.
+
+- **Leave certificates.** One PDF with the certificate and approval letter for each approved Annual Leave. It is made when it is downloaded and never stored. It leaves the list, and its link stops working, when the leave is cancelled.
+- **My supporting documents.** Images attached to the officer's own absence or lateness reasons, with who added them if it was someone else. They open through the existing link, which checks the access and records the view in the audit trail.
+- Officers see only their own list. Approvers get no copy. Attendance-only advisers see attachments but no certificates.
+- Workforce does not hold payslips, contracts or other personnel files. Those stay in the HR and payroll portal.
 
 ### Shared implementation rules
 

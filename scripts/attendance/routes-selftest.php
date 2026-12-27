@@ -21,6 +21,7 @@ function check(string $name, bool $ok, string $detail = ''): void
 $routes = app('router')->getRoutes();
 $base = '/attendance/api/v1';
 $expect = [
+    ['GET', '/me/documents', 'MyDocumentController@index', ['role']],
     ['GET', '/me/team', 'MyTeamController@index', ['perm:reports,read']],
     ['GET', '/me/team/today', 'MyTeamController@today', ['perm:reports,read']],
     ['GET', '/me/approvals', 'MyApprovalController@index', ['role']],

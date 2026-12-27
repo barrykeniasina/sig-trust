@@ -56,7 +56,8 @@ export default function MyAttendance() {
           <Link className="button" to="/absence"><FileText size={17} aria-hidden />Absence &amp; lateness reasons</Link>
         </nav>
       )}
-      {user.employee_id && <WebClock onClocked={load} />}
+      {/* Clocking in belongs to attendance, not to the identity card. */}
+      {user.employee_id && tab !== 'identity' && <WebClock onClocked={load} />}
       {user.employee_id && (
         <div className="tabs" role="tablist">
           {TABS.map(([key, label]) => (

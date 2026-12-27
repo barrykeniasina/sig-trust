@@ -1,7 +1,7 @@
 import { may, type User } from './auth';
 import {
   BarChart3, Blocks, CalendarCheck, CalendarDays, CalendarPlus, ClipboardCheck, Clock,
-  Megaphone, ContactRound, FileText, Files, ListChecks, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
+  Megaphone, ContactRound, FileText, Files, FolderOpen, ListChecks, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
   ShieldCheck, Trash2, UserCheck, Users, Workflow, type LucideIcon,
 } from 'lucide-react';
 
@@ -11,6 +11,7 @@ export const routeAccess = {
   '/announcements': u => may(u, 'notice_board'),
   '/manage-notices': u => u.scope !== 'own' && may(u, 'notices'),
   '/my-requests': (u) => !!u.employee_id && (may(u, 'my_leave') || may(u, 'self_service')),
+  '/my-documents': (u) => !!u.employee_id && (may(u, 'my_leave') || may(u, 'self_service')),
   // The same rule as MyApprovals::sources: who may be asked to decide, not who may only read.
   '/my-approvals': (u) => may(u, 'leave_approval', 'update') || may(u, 'leave_admin', 'update') || !!u.approver || !!u.acting_for?.length
     || (may(u, 'attendance_review') && may(u, 'attendance_review', 'update')) || (may(u, 'absence') && may(u, 'absence', 'update')),
@@ -54,6 +55,7 @@ const groups: Group[] = [
     group: 'My Workspace',
     items: [
       page('/my-requests', 'My Requests', Files),
+      page('/my-documents', 'My Documents', FolderOpen),
       page('/me', 'My Attendance', CalendarCheck),
       page('/my-leave', 'My Leave', CalendarPlus),
       page('/announcements', 'Announcements & Circulars', Megaphone),

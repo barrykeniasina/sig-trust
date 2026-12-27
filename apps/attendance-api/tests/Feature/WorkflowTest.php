@@ -1304,6 +1304,51 @@ class WorkflowTest extends TestCase
         $this->assertSame(['X', 'Z'], array_column($as('X')->assertOk()->json('people'), 'employee_id'));
     }
 
+    public function test_my_documents_lists_own_certificates_and_attachments_only(): void
+    {
+        $this->requestTables();
+        $this->publishAnnual();
+        $this->otherRequests(); // one attachment for O and one for C2
+        DB::table('absence_documents')->update(['uploaded_by' => $this->u['O']->id, 'created_at' => '2026-12-22 00:00:00']);
+        DB::table('absence_documents')->insert(['id' => 3, 'absence_reason_id' => 1, 'original_name' => 'page 2.jpg', 'content' => 'SECRET',
+            'uploaded_by' => $this->u['H']->id, 'created_at' => '2026-12-23 00:00:00']);
+        $list = fn (string $who = 'O', string $query = '') => $this->actingAs(User::findOrFail($this->u[$who]->id))->getJson(self::URL.'/me/documents'.$query);
+        $file = fn (int $id) => $this->actingAs(User::findOrFail($this->u['O']->id))->get(self::URL."/me/leave-requests/$id/certificate.pdf");
+        $id = $this->submitLeave();
+        $approve = function (int $id, string $by) {
+            foreach (['M', 'D', 'C1', 'H'] as $who) {
+                $this->assertSame([], array_values(array_filter($this->actingAs($this->u[$by])->getJson(self::URL.'/me/documents')->json('documents'), fn ($d) => $d['kind'] === 'certificate' && $d['id'] === $id)));
+                $this->actingAs($this->u[$who])->postJson(self::URL."/leave-requests/$id/decision",
+                    ['task_id' => collect($this->inbox($who))->firstWhere('id', $id)['workflow']['task_id'], 'decision' => 'approve'])->assertOk();
+            }
+        };
+        $approve($id, 'O'); // not in the list before the last step
+        $theirs = $this->submitLeave('C2');
+        DB::table('leave_requests')->where('id', $theirs)->update(['status' => 'approved']);
+        DB::table('leave_and_duty')->insert(['leave_request_id' => $theirs, 'employee_id' => 'C2', 'leave_type_id' => 1, 'category' => 'annual',
+            'start_date' => '2026-12-29', 'end_date' => '2026-12-29', 'created_at' => '2026-12-28 09:00:00']);
+
+        $page = $list()->assertOk()->assertJsonPath('total', 3)->assertJsonPath('counts', ['certificate' => 1, 'attachment' => 2])->assertDontSee('SECRET');
+        $this->assertSame([['certificate', "AL-$id"], ['attachment', 'AR-1'], ['attachment', 'AR-1']], array_map(fn ($d) => [$d['kind'], $d['reference']], $page->json('documents')));
+        $page->assertJsonPath('documents.0.detail', '29 Dec 2026')->assertJsonPath('documents.0.date', '2026-12-28')
+            ->assertJsonPath('documents.1.added_by', 'Person H')->assertJsonPath('documents.2.added_by', null);
+        $list('O', '?kind=attachment&search=page')->assertJsonPath('total', 1)->assertJsonPath('documents.0.id', 3);
+        $list('O', '?search='.urlencode('dec 2026 al-'))->assertJsonPath('total', 1);
+        $list('O', '?kind=payslip')->assertUnprocessable();
+        $list('C2')->assertJsonPath('documents.0.reference', "AL-$theirs")->assertJsonPath('total', 2);
+        $file($theirs)->assertNotFound();
+        $list('M')->assertOk()->assertJsonPath('any', false); // approving it gives the approver no copy
+        $list('admin')->assertForbidden();
+
+        // An attendance-only officer has no certificates; cancelled leave has none either.
+        DB::table('leave_requests')->where('id', $id)->update(['status' => 'cancelled']);
+        DB::table('leave_and_duty')->where('leave_request_id', $id)->update(['cancelled_at' => '2026-12-28 10:00:00']);
+        $list()->assertJsonPath('counts', ['attachment' => 2]);
+        $file($id)->assertNotFound();
+        DB::table('role_permissions')->where('module', 'my_leave')->delete();
+        $list('C2')->assertJsonPath('kinds', ['attachment'])->assertJsonPath('total', 1);
+    }
+
     public function test_an_advisor_clocks_in_but_has_no_leave(): void
     {
         $this->leaveTables();

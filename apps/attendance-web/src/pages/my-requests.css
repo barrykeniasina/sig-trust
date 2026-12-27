@@ -33,3 +33,5 @@
   .my-requests td[data-label] > small { grid-column: 2; }
 }
 .my-requests .other-checks { margin-top: 18px; }
+.my-requests .document-name { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.my-requests .document-name svg { flex: none; color: var(--ax-brand); }

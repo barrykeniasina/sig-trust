@@ -62,6 +62,12 @@ class LeaveRequest extends Model
         return $this->belongsTo(User::class, 'hr_decided_by');
     }
 
+    /** Approved annual leave still on record: the officer may download its certificate and letter. */
+    public function hasCertificate(): bool
+    {
+        return $this->status === 'approved' && $this->type->code === 'annual' && $this->currentRecord?->category === 'annual';
+    }
+
     public function isPending(): bool
     {
         return in_array($this->status, self::PENDING, true);

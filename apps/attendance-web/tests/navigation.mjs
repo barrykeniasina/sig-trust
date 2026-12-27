@@ -40,6 +40,8 @@ try {
   assert.deepEqual(navigationFor(officer).map(g => g.group), ['My Workspace']);
   assert.equal(items(officer)[0], '/my-requests');
   assert(items(advisor).includes('/my-requests'));
+  assert(items(advisor).includes('/my-documents'));
+  assert(!items(admin).includes('/my-documents'));
   assert(!items(admin).includes('/my-requests'));
   assert(!items({ ...officer, employee_id: null }).includes('/my-requests'));
   assert.equal(current(officer, '/my-requests', '?request=leave-12'), '/my-requests');
