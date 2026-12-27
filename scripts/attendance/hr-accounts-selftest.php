@@ -74,6 +74,19 @@ try {
     check('Organisation page lists the HR officer with position code and sign-in', $listed && $listed['role_code'] === 'hr'
         && $listed['auth_source'] === 'entra', json_encode($listed));
 
+    // Accounts list: the unit of the staff record, and only the reader's own ministry.
+    $elsewhere = Department::create(['name' => 'HR Test Other Ministry', 'kind' => 'ministry', 'active' => true]);
+    app(App\Services\Organisation\OrgStructure::class)->forget();
+    foreach (['HRTEST-IN' => $division->id, 'HRTEST-OUT' => $elsewhere->id] as $number => $unitId) {
+        App\Models\Employee::create(['employee_id' => $number, 'hr_reference' => $number, 'display_name' => $number, 'department_id' => $unitId, 'employment_status' => 'active', 'source' => 'manual']);
+        $make(strtolower($number), 'officer', null)->update(['employee_id' => $number]);
+    }
+    $list = fn (User $u) => collect(call($u->fresh(), $admin, 'users', [])[1]['users'])->keyBy('username');
+    check('Administrator sees accounts of every ministry with the staff unit', $list($boss)->get('hrtest-in')['staff_unit_id'] === $division->id
+        && $list($boss)->get('hrtest-out')['staff_unit'] === 'HR Test Other Ministry');
+    $own = $list($ministryAdmin);
+    check('Ministry administrator sees only their own ministry', $own->has('hrtest-in') && ! $own->has('hrtest-out') && ! $own->has('hrtest-boss'));
+
     // Edit: name, position, unit, Microsoft username.
     DB::table('sessions')->insert(['id' => 'hrtest-session', 'user_id' => $hr->id, 'payload' => '', 'last_activity' => time()]);
     [$status, $body] = call($boss, $admin, 'updateUser', ['display_name' => 'Hana One', 'role' => 'admin', 'department_id' => $division->id,

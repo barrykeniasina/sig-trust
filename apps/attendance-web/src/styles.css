@@ -755,3 +755,12 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .annual-dialog .actions { margin-top: 1rem; }
 
 .ax-viewing { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 10px 16px; background: var(--ax-pending-soft); color: var(--ax-pending-strong); border-block: 1px solid currentColor; }
+
+.card-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.card-heading h2 { margin: 0; }
+.form-dialog { width: min(520px, 94vw); border: 1px solid var(--ax-border); border-radius: var(--ax-radius); color: var(--ax-text-body); }
+.form-dialog::backdrop { background: rgb(9 31 57 / 48%); }
+.form-dialog label { display: block; margin-bottom: 12px; }
+.form-dialog select { width: 100%; text-overflow: ellipsis; }
+.form-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.form-dialog input { width: 100%; }

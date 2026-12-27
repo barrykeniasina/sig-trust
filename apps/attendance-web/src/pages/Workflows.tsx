@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, describeError } from '../api';
 import { useAuth } from '../auth';
 import Notice from '../components/Notice';
+import UnitFilters, { ANYWHERE, type Place as PlaceChoice } from '../components/UnitFilters';
 import { localToday } from '../types';
+import { chain, type Unit } from '../units';
 import './workflows.css';
 
 type Who = 'direct_manager' | 'new_manager' | 'office' | 'team' | 'hr';
@@ -26,7 +28,7 @@ type Data = {
   leave_mode: 'off' | 'check' | 'on'; checks: Check[];
   review: ReviewTask[];
   types: Type[]; second_person: boolean; workflows: Workflow[]; parties: Party[];
-  units: { id: number; path: string }[]; leave_types: { id: number; name: string }[];
+  units: { id: number; path: string }[]; places: (Unit & { module_on: boolean; uses: Record<string, { unit_id: number; path: string } | null> })[]; leave_types: { id: number; name: string }[];
 };
 type Person = { employee_id: string; display_name: string; position_title: string | null };
 type Run = (action: () => Promise<unknown>, done: string) => Promise<boolean>;
@@ -108,23 +110,54 @@ function ReviewStep({ task, run, busy }: { task: ReviewTask; run: Run; busy: boo
   </section>;
 }
 
+const places = (data: Data) => new Map<number, Unit>(data.places.map(p => [p.id, p]));
+/** The lowest of ministry, division and unit that is chosen. */
+const lowest = (place: PlaceChoice) => Number(place.unit || place.division || place.ministry);
+
 function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
   type: Type; data: Data; busy: boolean; run: Run; canDraft: boolean; canPublish: boolean;
 }) {
-  const [unit, setUnit] = useState('');
+  const [place, setPlace] = useState(ANYWHERE);
+  const [status, setStatus] = useState('');
+  const [adding, setAdding] = useState(false);
   const all = data.workflows.filter(w => w.type === type.key);
-  const units = [...new Set(all.map(w => w.unit_id))];
+  const byId = places(data);
+  const units = [...new Set(all.map(w => w.unit_id))].sort((a, b) => pathOf(all, a).localeCompare(pathOf(all, b)));
+  const within = lowest(place);
+  const chosen = data.places.find(p => p.id === within);
+  const shown = units.filter(id => (!within || chain(id, byId).has(within)) && (!status || all.some(w => w.unit_id === id && w.status === status)));
+  const above = chosen?.uses[type.key];
   const start = (unitId: number) => run(() => api('/workflows', { method: 'POST', body: { type: type.key, unit_id: unitId } }), 'Draft created. Check the steps, then publish.');
-  const free = data.units.filter(u => !units.includes(u.id));
   return (
     <section className="card">
-      <h2>{type.name}</h2>
+      <div className="card-heading">
+        <h2>{type.name}</h2>
+        {canDraft && data.places.length > 0 && <button className="primary" disabled={busy} onClick={() => setAdding(true)}><Plus size={14} aria-hidden /> Add workflow</button>}
+      </div>
       {type.live && type.key === 'leave' && <Notice kind="info">Published routes apply to new Annual Leave requests only. Other leave types keep their existing approvals.</Notice>}
       {type.key === 'leave' && data.leave_mode === 'check' && <Notice kind="info">Check mode: leave is still approved by the supervisor and HR. For each new Annual Leave request, Workforce records who this workflow would have asked.</Notice>}
       {type.key === 'leave' && data.leave_mode === 'off' && <Notice kind="info">Leave does not use this workflow on this server. The supervisor and HR approve it, as before.</Notice>}
       {!type.live && type.key !== 'leave' && <Notice kind="info">You can prepare and publish this workflow now. Requests do not use it yet: that part is still to be built.</Notice>}
+      {units.length > 0 && <>
+        <div className="toolbar unit-filters">
+          <UnitFilters units={data.places} place={place} onChange={setPlace} />
+          <label>Status
+            <select value={status} onChange={e => setStatus(e.target.value)}>
+              <option value="">Any status</option>
+              <option value="published">Published</option>
+              <option value="draft">With a draft</option>
+            </select>
+          </label>
+          {(within > 0 || status) && <button className="secondary" onClick={() => { setPlace(ANYWHERE); setStatus(''); }}>Clear</button>}
+        </div>
+        <p className="muted" role="status">{shown.length === units.length ? `Workflows for ${units.length} ${units.length === 1 ? 'unit' : 'units'}` : `${shown.length} of ${units.length} units with a workflow`}</p>
+      </>}
+      {chosen && above && above.unit_id !== chosen.id && <Notice kind="info">
+        {chosen.name} has no published workflow of its own. It uses the one for {above.path}.
+      </Notice>}
+      {chosen && !above && !shown.length && <p>{chosen.name} has no published workflow, and nothing above it has one that applies here.</p>}
       {!units.length && <p>No workflow yet.</p>}
-      {units.map(id => {
+      {shown.map(id => {
         const mine = all.filter(w => w.unit_id === id);
         const draft = mine.find(w => w.status === 'draft');
         const live = mine.find(w => w.status === 'published');
@@ -141,17 +174,59 @@ function TypeCard({ type, data, busy, run, canDraft, canPublish }: {
         </div>;
       })}
       {type.key === 'leave' && data.checks.length > 0 && <Checks checks={data.checks} />}
-      {canDraft && free.length > 0 && <form className="module-form" onSubmit={e => { e.preventDefault(); void start(Number(unit)).then(ok => ok && setUnit('')); }}>
-        <label>Add a workflow for
-          <select required value={unit} onChange={e => setUnit(e.target.value)}>
-            <option value="">Choose a unit…</option>
-            {free.map(u => <option key={u.id} value={u.id}>{u.path}</option>)}
-          </select>
-        </label>
-        <button disabled={busy || !unit}><Plus size={14} /> Start a draft</button>
-      </form>}
+      {adding && <AddWorkflow type={type} data={data} onClose={() => setAdding(false)} onAdded={where => {
+        setAdding(false);
+        setStatus('');
+        setPlace(where); // show the new draft
+        void run(async () => undefined, 'Draft created. Check the steps, then publish.');
+      }} />}
     </section>
   );
+}
+
+const pathOf = (all: Workflow[], unit: number) => all.find(w => w.unit_id === unit)?.path ?? '';
+
+function AddWorkflow({ type, data, onClose, onAdded }: { type: Type; data: Data; onClose: () => void; onAdded: (place: PlaceChoice) => void }) {
+  const { user } = useAuth();
+  const [place, setPlace] = useState(ANYWHERE);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const unit = data.places.find(p => p.id === lowest(place));
+  const existing = data.workflows.filter(w => w.type === type.key && w.unit_id === unit?.id);
+  const has = existing.some(w => w.status !== 'retired');
+  const above = unit?.uses[type.key];
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (!unit) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/workflows', { method: 'POST', body: { type: type.key, unit_id: unit.id } });
+      onAdded(place);
+    } catch (e) {
+      setError(explain(e));
+      setBusy(false);
+    }
+  }
+  const title = 'wf-add-' + type.key;
+  return <dialog ref={dialog} className="form-dialog" aria-labelledby={title} onClose={onClose} onCancel={e => { if (busy) e.preventDefault(); }}>
+    <form onSubmit={add}>
+      <h2 id={title}>Add workflow: {type.name}</h2>
+      <p className="muted">Choose who it is for. It covers the lowest one you choose and everything below it that has no workflow of its own.</p>
+      <Notice kind="error">{error}</Notice>
+      <UnitFilters units={data.places} place={place} onChange={p => { setPlace(p); setError(''); }} />
+      {unit && (!unit.module_on ? <p className="wf-warn">The Workflow module is off for {unit.name}. {user.role === 'super_admin'
+          ? <>Turn it on under <Link to="/modules">Modules</Link> first.</> : 'Ask the Administrator to turn it on first.'}</p>
+        : has ? <p className="wf-warn">{unit.name} already has a workflow. Close this and use New version, or continue its draft.</p>
+        : <p>{above ? `${unit.name} uses the workflow for ${above.path} until you publish this one.` : `${unit.name} has no published workflow now.`} This makes a draft. Nothing changes until it is published.</p>)}
+      <div className="form-dialog-actions">
+        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+        <button className="primary" disabled={busy || !unit || !unit.module_on || has}>{busy ? 'Creating…' : 'Create draft'}</button>
+      </div>
+    </form>
+  </dialog>;
 }
 
 /** Check mode: the present approval beside the workflow's. */

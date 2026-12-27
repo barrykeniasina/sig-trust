@@ -154,6 +154,21 @@ class WorkflowTest extends TestCase
         $this->assertDatabaseCount('approval_route_steps', 0);
     }
 
+    public function test_the_page_says_whose_workflow_each_unit_uses(): void
+    {
+        $this->publish('leave', [['Manager', 'direct_manager', 'approve']]);
+        $this->actingAs(User::where('role', 'super_admin')->firstOrFail());
+        $places = collect($this->getJson(self::URL.'/workflows')->assertOk()->json('places'));
+        $this->assertGreaterThan(1, $places->count());
+        foreach (['leave', 'manager_change'] as $type) {
+            foreach ($places as $p) {
+                $route = app(Workflows::class)->for($type, $p['id']); // the page and the engine must agree
+                $this->assertSame($route ? (int) $route->unit_id : null, $p['uses'][$type]['unit_id'] ?? null, $p['name']);
+            }
+        }
+        $this->assertSame(2, $places->firstWhere('id', 2)['uses']['leave']['unit_id']);
+    }
+
     public function test_a_delegated_role_stays_inside_its_unit(): void
     {
         $this->role('wf', 'organisation', ['workflows' => 'CRU']);
@@ -161,7 +176,8 @@ class WorkflowTest extends TestCase
         $party = $this->party('team', 'ICT team', ['C1']);
         $id = $this->publish('leave', [['Manager', 'direct_manager', 'approve']]);
         $other = $this->account('W', 'wf', 9, false);
-        $this->actingAs($other)->getJson(self::URL.'/workflows')->assertOk()->assertJsonCount(0, 'workflows')->assertJsonCount(0, 'parties')->assertJsonCount(1, 'units');
+        $this->actingAs($other)->getJson(self::URL.'/workflows')->assertOk()->assertJsonCount(0, 'workflows')->assertJsonCount(0, 'parties')->assertJsonCount(1, 'units')
+            ->assertJsonCount(1, 'places')->assertJsonPath('places.0.id', 9)->assertJsonPath('places.0.uses.leave', null);
         $this->postJson(self::URL.'/workflows', ['type' => 'leave', 'unit_id' => 2])->assertForbidden();
         $this->postJson(self::URL."/workflows/$id/retire", ['reference' => 'HR-1'])->assertForbidden();
         $this->postJson(self::URL."/workflows/$id/try", ['employee_id' => 'O'])->assertForbidden();

@@ -28,11 +28,12 @@ final class ModuleController
 
         return response()->json([
             'modules' => collect(UnitModules::ALL)->map(fn ($m, $key) => ['key' => $key, 'name' => $m[0], 'description' => $m[1],
-                'units_on' => count($this->modules->units($key))])->values(),
+                'on' => $this->modules->units($key)])->values(),
             'settings' => $settings->map(fn ($s) => ['unit_id' => (int) $s->unit_id, 'enabled' => (bool) $s->enabled,
                 'path' => $this->org->path((int) $s->unit_id)] + (array) $s)->all(),
-            'units' => $this->org->units()->filter(fn ($u) => $this->groups->active((int) $u->id))
-                ->map(fn ($u) => ['id' => (int) $u->id, 'path' => $this->org->path((int) $u->id)])->sortBy('path')->values(),
+            // With inactive units, whose settings can still be removed.
+            'units' => $this->org->units()->map(fn ($u) => ['id' => (int) $u->id, 'path' => $this->org->path((int) $u->id), 'name' => $u->name,
+                'parent_id' => $u->parent_id ? (int) $u->parent_id : null, 'kind' => $u->kind, 'active' => $this->groups->active((int) $u->id)])->sortBy('path')->values(),
         ])->header('Cache-Control', 'private, no-store');
     }
 

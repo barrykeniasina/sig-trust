@@ -5,6 +5,8 @@ import { api, describeError } from '../api';
 import Notice from '../components/Notice';
 import { useAuth } from '../auth';
 import { treeOrder } from '../types';
+import UnitFilters, { ANYWHERE } from '../components/UnitFilters';
+import { chain, type Unit } from '../units';
 import QRCode from 'qrcode';
 import type { WalletApp } from './GetWallet';
 
@@ -33,6 +35,8 @@ interface UserRow {
   department: string | null;
   active: boolean;
   auth_source?: string;
+  staff_unit_id: number | null;
+  staff_unit: string | null;
 }
 interface RoleOption {
   code: string;
@@ -59,7 +63,8 @@ export default function Admin() {
   const [sites, setSites] = useState<Site[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [registry, setRegistry] = useState<RegistryRow[]>([]);
-  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
+  const [departments, setDepartments] = useState<Unit[]>([]);
+  const [place, setPlace] = useState(ANYWHERE);
   const [error, setError] = useState('');
   const [newToken, setNewToken] = useState('');
   const [find, setFind] = useState('');
@@ -78,7 +83,7 @@ export default function Admin() {
         setUsers(u.users);
         setRoles(u.roles);
       }
-      const ref = await api<{ employees: RegistryRow[]; departments: { id: number; name: string }[] }>('/reference');
+      const ref = await api<{ employees: RegistryRow[]; departments: Unit[] }>('/reference');
       setRegistry(ref.employees.map((e) => ({ ...e, department: null })));
       setDepartments(ref.departments);
     } catch (e) {
@@ -108,11 +113,15 @@ export default function Admin() {
   }
 
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const byId = new Map(departments.map((d) => [d.id, d]));
+  const within = Number(place.unit || place.division || place.ministry);
+  const filtering = words.length > 0 || within > 0;
   const found = users.filter((u) => {
-    const text = [u.username, u.display_name, u.role_name, u.employee_id, u.department, u.active ? 'active' : 'disabled'].join(' ').toLowerCase();
+    if (within && ![u.department_id, u.staff_unit_id].some((id) => chain(id, byId).has(within))) return false;
+    const text = [u.username, u.display_name, u.role_name, u.employee_id, u.department, u.staff_unit, u.active ? 'active' : 'disabled'].join(' ').toLowerCase();
     return words.every((w) => text.includes(w));
   });
-  const shown = all || words.length ? found : found.slice(0, FEW);
+  const shown = all || filtering ? found : found.slice(0, FEW);
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
   return (
@@ -202,21 +211,23 @@ export default function Admin() {
       {may('users') && (
       <section className="card" id="accounts">
         <h2>Accounts</h2>
-        <div className="toolbar">
+        <div className="toolbar unit-filters">
+          <UnitFilters units={departments} place={place} onChange={setPlace} />
           <label>
-            Find an account
-            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, username, role, employee number or unit" style={{ width: '22rem', maxWidth: '100%' }} />
+            Search
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, username, role, employee number or unit" />
           </label>
-          <span className="muted" role="status">
-            {words.length ? `${found.length} of ${users.length} accounts` : `Showing ${shown.length} of ${users.length} accounts`}
-            {!words.length && users.length > FEW && (
+          {filtering && <button type="button" className="secondary" onClick={() => { setFind(''); setPlace(ANYWHERE); }}>Clear</button>}
+        </div>
+        <p className="muted" role="status">
+            {filtering ? `${found.length} of ${users.length} accounts` : `Showing ${shown.length} of ${users.length} accounts`}
+            {!filtering && users.length > FEW && (
               <>
                 {' · '}
                 <button type="button" className="link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all'}</button>
               </>
             )}
-          </span>
-        </div>
+        </p>
         {editing && (
           <EditUser
             key={editing.id}
@@ -259,7 +270,10 @@ export default function Admin() {
                   <small className="muted">{u.scope === 'all' ? 'Everyone' : u.scope === 'organisation' ? 'Organisation' : u.scope === 'team' ? 'Team' : 'Own records'}</small>
                 </td>
                 <td>{u.employee_id ?? '—'}</td>
-                <td>{u.department ?? '—'}</td>
+                <td>
+                  {u.department ?? u.staff_unit ?? '—'}
+                  {u.department && u.staff_unit && u.staff_unit_id !== u.department_id && <><br /><small className="muted">Staff record: {u.staff_unit}</small></>}
+                </td>
                 <td>
                   {may('users', 'update') && (
                     <div className="actions">

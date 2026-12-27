@@ -63,6 +63,7 @@ final class WorkflowController
         $members = DB::table('approval_party_members as m')->join('employees as e', 'e.employee_id', '=', 'm.employee_id')
             ->orderByDesc('m.starts_on')->get(['m.*', 'e.display_name'])->groupBy('party_id');
         $on = $this->modules->units('workflow');
+        $uses = array_map(fn ($type) => $this->workflows->coverage($type), array_combine(array_keys(Workflows::TYPES), array_keys(Workflows::TYPES)));
 
         return response()->json([
             'review' => ! $user->may('workflows', 'update') ? [] : DB::table('approval_tasks as t')
@@ -100,6 +101,12 @@ final class WorkflowController
             ])->values(),
             'units' => collect($on)->filter(fn ($id) => $user->coversUnit($id))
                 ->map(fn ($id) => ['id' => $id, 'path' => $this->org->path($id)])->sortBy('path')->values(),
+            // Every unit the reader covers, to filter and to add a workflow: whether the module is on and whose workflow it uses.
+            'places' => $this->org->units()->filter(fn ($u) => $user->coversUnit((int) $u->id))->sortBy('name')->values()->map(fn ($u) => [
+                'id' => (int) $u->id, 'name' => $u->name, 'parent_id' => $u->parent_id ? (int) $u->parent_id : null, 'kind' => $u->kind, 'active' => (bool) $u->active,
+                'module_on' => in_array((int) $u->id, $on, true),
+                'uses' => array_map(fn ($used) => isset($used[$u->id]) ? ['unit_id' => $used[$u->id], 'path' => $this->org->path($used[$u->id])] : null, $uses),
+            ]),
             'leave_types' => LeaveType::where('active', true)->orderBy('name')->get(['id', 'name']),
         ])->header('Cache-Control', 'private, no-store');
     }

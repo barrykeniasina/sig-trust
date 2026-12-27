@@ -133,11 +133,14 @@ class AdminController extends Controller
     {
         $actor = $request->user();
 
-        return ['users' => $this->accountsQuery($actor)->with(['department', 'roleRecord.permissions'])->orderBy('username')->get()->map(fn (User $u) => [
+        return ['users' => $this->accountsQuery($actor)->with(['department', 'employee.department', 'roleRecord.permissions'])->orderBy('username')->get()->map(fn (User $u) => [
             'id' => $u->id, 'username' => $u->username, 'display_name' => $u->display_name, 'role' => $u->role,
             'role_name' => $u->roleRecord?->name ?? $u->role, 'scope' => $u->scope(), 'employee_id' => $u->employee_id,
             'department_id' => $u->department_id, 'department' => $u->department?->name, 'auth_source' => $u->auth_source ?? 'local',
             'active' => $u->active,
+            // Where the linked staff record is placed; most officer accounts have no unit of their own.
+            'staff_unit_id' => $u->employee && $actor->coversUnit((int) $u->employee->department_id) ? $u->employee->department_id : null,
+            'staff_unit' => $u->employee && $actor->coversUnit((int) $u->employee->department_id) ? $u->employee->department?->name : null,
         ]), 'roles' => Role::orderByDesc('built_in')->orderBy('name')->get(['code', 'name', 'scope', 'description'])
             ->filter(fn (Role $r) => $actor->mayAssignRole($r))->values()];
     }

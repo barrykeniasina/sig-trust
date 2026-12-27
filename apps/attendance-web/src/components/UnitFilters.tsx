@@ -4,7 +4,7 @@ export type Place = { ministry: string; division: string; unit: string };
 
 export const ANYWHERE: Place = { ministry: '', division: '', unit: '' };
 
-/** Ministry, then division, then unit or team. Each list follows the choice before it. */
+/** Ministry, then division, then unit or team. Each list follows the choice before it. A reader of one division gets no ministry list. */
 export default function UnitFilters({ units, place, onChange }: { units: Unit[]; place: Place; onChange: (place: Place) => void }) {
   const byId = new Map(units.map((u) => [u.id, u]));
   const top = (u: Unit) => u.kind === 'ministry' || u.kind === 'agency';
@@ -17,18 +17,18 @@ export default function UnitFilters({ units, place, onChange }: { units: Unit[];
   const list = (all: Unit[], above: string) => all.map((u) => <option key={u.id} value={u.id}>{label(u, above)}</option>);
   return (
     <>
-      <label>Ministry
+      {units.some(top) && <label>Ministry
         <select value={place.ministry} onChange={(e) => onChange({ ministry: e.target.value, division: '', unit: '' })}>
           <option value="">All ministries</option>
           {units.filter(top).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
-      </label>
-      <label>Division
+      </label>}
+      {units.some((u) => u.kind === 'division') && <label>Division
         <select value={place.division} onChange={(e) => onChange({ ...place, division: e.target.value, unit: '' })}>
           <option value="">All divisions</option>
           {list(units.filter((u) => u.kind === 'division' && under(u, place.ministry)), place.ministry)}
         </select>
-      </label>
+      </label>}
       <label>Unit or team
         <select value={place.unit} onChange={(e) => onChange({ ...place, unit: e.target.value })}>
           <option value="">All units</option>

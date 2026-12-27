@@ -290,7 +290,7 @@ class DirectoryLinksTest extends DirectoryTestCase
         $this->putJson($url, ['unit_id' => 99] + $data)->assertUnprocessable();
         DB::table('departments')->where('id', 1)->update(['active' => 0]);
         $this->assertSame([2], $modules()); // an inactive parent closes everything below it
-        $this->getJson($url)->assertOk()->assertJsonCount(2, 'settings')->assertJsonPath('modules.0.units_on', 1);
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'settings')->assertJsonCount(1, 'modules.0.on');
         $this->assertSame(3, DB::table('audit_events')->where('action', 'module.changed')->count());
     }
 }

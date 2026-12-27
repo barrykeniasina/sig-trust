@@ -69,6 +69,27 @@ final class Workflows
         return null;
     }
 
+    /**
+     * for() for every unit at once.
+     *
+     * @return array<int, int> unit => the unit whose published workflow it uses
+     */
+    public function coverage(string $type): array
+    {
+        $routes = DB::table('approval_routes')->where('request_type', $type)->where('status', 'published')->pluck('unit_id')->map(fn ($id) => (int) $id)->flip();
+        $used = [];
+        foreach ($routes->isEmpty() ? [] : $this->modules->units('workflow') as $unit) {
+            foreach ($this->org->chain($unit) as $above) {
+                if ($routes->has((int) $above->id)) {
+                    $used[$unit] = (int) $above->id;
+                    break;
+                }
+            }
+        }
+
+        return $used;
+    }
+
     public function draft(string $type, int $unit, User $actor): int
     {
         if (! in_array($unit, $this->modules->units('workflow'), true)) {
