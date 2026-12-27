@@ -1,6 +1,6 @@
 # SIG Workforce Phase 6 implementation plan
 
-**6A through 6A.2 deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
+**6A through 6A.2 and 6B.2 My Requests deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
 
 [Main implementation roadmap](sig-workforce-implementation.md#delivery-roadmap) · [Officer guide](docs/officer-guide/README.md)
 
@@ -25,7 +25,7 @@ Home sits above seven collapsible groups. The menu below shows the full range of
 | Group | 6A · Existing destinations | 6B and later · New destinations |
 |---|---|---|
 | **Home** | 6A.1 personalised Home | Add shortcuts as new services become available |
-| **My Workspace** | Announcements & Circulars, My Attendance, My Leave, My Identity | 6B.2 My Requests, 6B.5 My Documents |
+| **My Workspace** | Announcements & Circulars, My Attendance, My Leave, My Identity | 6B.2 My Requests (built), 6B.5 My Documents |
 | **Tasks & Approvals** | Leave Approvals, Attendance Corrections, Absence & Lateness, Supervisor Confirmations, Stand-ins | 6B My Approvals with a count of actionable items |
 | **Services** | Hide until a catalogue is available | 6C Service Catalogue with enabled service categories |
 | **My Team** | Today’s Attendance, Reporting Lines | 6B Team Overview, Team Calendar |
@@ -75,7 +75,7 @@ All routes below are relative to `/attendance`. Only the leave management query 
 [Open Home locally](https://localhost:9443/attendance/home). The dashboard brings B1 forward. It reads existing permissions, employee links and workflow authority. There are no new grants, database migrations or sign-in changes.
 
 - **My workplace** shows today’s first clock-in and last clock-out when recorded, or the scheduled status. Leave balances use the current Solomon Islands year. A day off is shown even when the detailed attendance report has no activity to display.
-- **My recent requests** shows the latest five submissions by date across permitted leave, correction and absence pages. Leave links open individual requests. Corrections and absence links open the officer’s own list. The unified request history remains in B2.
+- **My recent requests** shows the latest five submissions by date across permitted leave, correction and absence pages. Each one opens in [My Requests](#6b2-my-requests).
 - **Waiting for my review** counts eligible leave decisions, corrections and absence reasons. A team assignment alone does not give broader team reporting access. The unified inbox remains in B3.
 - **Today’s attendance** counts active staff in the existing reporting scope, including unscheduled people. Its link opens the existing activity report, which omits days off without activity.
 - **Administration checks** shows access group sync warnings and failed email attempts in the last 24 hours to central administrators. Workflow managers can see counts of blocked or overdue leave steps within scope.
@@ -119,18 +119,34 @@ At publication, email defaults on for circulars and off for announcements when a
 
 ## 6B · One place for daily work
 
-**Next priority is 6B.2 My Requests, followed by 6B.3 My Approvals.** Both are planned. Each can be piloted independently.
+**6B.2 My Requests is built locally. Next is 6B.3 My Approvals.** Each can be piloted independently.
 
 | Order | Deliverable | First usable version | Acceptance check |
 |---|---|---|---|
 | B1 | Home · delivered locally in 6A.1 | Show today’s attendance, leave balance, recent requests and permitted quick actions. Add supervisor cards only within scope. | An attendance-only adviser sees attendance without personal leave balances. A failed card does not block the rest of Home. |
-| B2 | My Requests | Combine the officer’s leave, attendance corrections and absence submissions. Show reference, submitted date, status, stage, next action and a link to the original record. | The officer can locate a returned request, correct it and track the outcome without seeing colleagues’ submissions. |
+| B2 | My Requests · built locally | Combine the officer’s leave, attendance corrections and absence submissions. Show reference, submitted date, status, stage, next action and a link to the original record. | The officer can locate a returned request, correct it and track the outcome without seeing colleagues’ submissions. |
 | B3 | My Approvals | Start with assigned leave steps. Add corrections, absence reviews and supervisor confirmations as each supports a reliable eligibility check. | Count distinct actionable tasks. Two eligible team members see the same task. After one acts, the other cannot decide it again. |
 | B4 | My Team | Add team attendance, upcoming approved leave, authorised stand-ins and a calendar. Reuse reporting scope. | A reviewer assigned one cross-ministry task gains no access to the other ministry’s team calendar. Exclude medical reasons and documents. |
 | B5 | My Documents | Start with Annual Leave certificates and letters through the existing download endpoint. | Download is available only after final approval and becomes unavailable after cancellation. No duplicate PDF storage. |
 | B6 | Other SIG Applications | Publish verified links to the HR and payroll portal and other approved applications. Label external destinations. | Confirm the destination with its owner. No credentials or employee details in URLs. Each application manages its own access. |
 
 ### 6B.2 My Requests
+
+**Built locally 27 December 2026.** [Open My Requests](https://localhost:9443/attendance/my-requests). It reads the existing records. There is no migration and no new permission.
+
+| Request | Reference | Stage and responsible person |
+|---|---|---|
+| Annual Leave | `AL-12`, as printed on the certificate | Workflow step and its officer or team, or Supervisor and HR where no workflow is on |
+| Other leave | `LV-12` | Supervisor, then HR |
+| Attendance correction | `AC-12` | One review by a supervisor or HR |
+| Absence or lateness reason | `AR-12` | One review by a supervisor or HR |
+
+- Officers see five statuses: Pending, Returned to you, Approved, Rejected and Cancelled. Accepted reasons show as Approved and withdrawn reasons as Cancelled.
+- The list needs a linked employee record. Leave needs My leave (read). Corrections and reasons need My attendance (read). Someone else's request gives the same answer as one that does not exist, including for HR, reviewers and the Administrator.
+- Correcting, cancelling and withdrawing stay on the original pages. Corrections and reasons cannot be returned for changes. That needs a workflow for those types.
+- Before UAT, follow one returned ICTS request from start to finish in the browser. The automated tests cover it.
+
+The original scope was:
 
 Place **My Requests** first in **My Workspace**, above Announcements & Circulars. Keep Home as the top-level entry and link its recent requests card to the full history. Add My Documents in 6B.5.
 

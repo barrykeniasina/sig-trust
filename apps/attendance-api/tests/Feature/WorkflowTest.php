@@ -972,22 +972,153 @@ class WorkflowTest extends TestCase
 
     public function test_home_summarises_personal_leave_and_current_tasks_without_form_data(): void
     {
-        $this->leaveTables();
+        $this->requestTables();
         $this->publishAnnual();
         $id = $this->submitLeave();
         $url = self::URL.'/home';
-        $this->getJson($url)->assertOk()->assertJsonPath('leave.0.id', $id)
-            ->assertJsonPath('balances.0.available', 4)->assertJsonMissingPath('leave.0.annual_form')
+        $this->getJson($url)->assertOk()->assertJsonPath('requests.0.reference', 'AL-'.$id)
+            ->assertJsonPath('balances.0.available', 4)->assertJsonMissingPath('requests.0.annual_form')
             ->assertJsonMissingPath('failedMail')->assertJsonMissingPath('syncWarnings');
         $this->getJson($url.'/team')->assertForbidden();
         $this->actingAs($this->u['M'])->getJson($url)->assertOk()
-            ->assertJsonCount(0, 'leave')->assertJsonPath('leaveTasks', 1);
+            ->assertJsonCount(0, 'requests')->assertJsonPath('leaveTasks', 1);
         $task = $this->inbox('M')[0]['workflow']['task_id'];
         $this->postJson(self::URL."/leave-requests/$id/decision", ['task_id' => $task, 'decision' => 'approve'])->assertOk();
         $this->getJson($url)->assertJsonPath('leaveTasks', 0);
         $this->actingAs($this->u['D'])->getJson($url)->assertJsonPath('leaveTasks', 1);
-        $this->actingAs($this->u['O'])->getJson($url)->assertJsonPath('leave.0.stage', 'Director');
-        $this->actingAs($this->u['H'])->getJson($url)->assertJsonMissingPath('balances')->assertJsonMissingPath('leave');
+        $this->actingAs($this->u['O'])->getJson($url)->assertJsonPath('requests.0.stage', 'Director');
+        $this->actingAs($this->u['H'])->getJson($url)->assertJsonMissingPath('balances')->assertJsonMissingPath('requests');
+    }
+
+    private function requestTables(): void
+    {
+        $this->leaveTables();
+        DB::statement('CREATE TABLE attendance_events(id TEXT PRIMARY KEY, employee_id TEXT, event_type TEXT, occurred_at TEXT)');
+        DB::statement('CREATE TABLE correction_requests(id INTEGER PRIMARY KEY, employee_id TEXT, kind TEXT, original_event_id TEXT,
+            proposed_event_type TEXT, proposed_occurred_at TEXT, reason TEXT, status TEXT, requested_by INTEGER, decided_by INTEGER,
+            decided_at TEXT, decision_note TEXT, resulting_event_id TEXT, created_at TEXT)');
+        DB::statement('CREATE TABLE absence_reasons(id INTEGER PRIMARY KEY, employee_id TEXT, kind TEXT, start_date TEXT, end_date TEXT,
+            reason TEXT, note TEXT, status TEXT, submitted_by INTEGER, created_at TEXT, decided_by INTEGER, decided_at TEXT, decision_note TEXT)');
+        DB::statement('CREATE TABLE absence_documents(id INTEGER PRIMARY KEY, absence_reason_id INTEGER, original_name TEXT, bytes INTEGER,
+            width INTEGER, height INTEGER, sha256 TEXT, content TEXT, uploaded_by INTEGER, created_at TEXT)');
+    }
+
+    /** One of each for the officer and one for a colleague, all numbered 1 and 2 in their own tables. */
+    private function otherRequests(): void
+    {
+        foreach (['O' => 1, 'C2' => 2] as $who => $id) {
+            DB::table('correction_requests')->insert(['id' => $id, 'employee_id' => $who, 'kind' => 'add', 'proposed_event_type' => 'IN',
+                'proposed_occurred_at' => '2026-12-23 21:00:00', 'reason' => 'Kiosk was down', 'status' => 'approved',
+                'requested_by' => $this->u[$who]->id, 'decided_by' => $this->u['M']->id, 'decided_at' => '2026-12-24 01:00:00', 'created_at' => '2026-12-24 00:00:00']);
+            DB::table('absence_reasons')->insert(['id' => $id, 'employee_id' => $who, 'kind' => 'absence', 'start_date' => '2026-12-21', 'end_date' => '2026-12-22',
+                'reason' => 'sick_certificate', 'note' => 'Private note '.$who, 'status' => 'rejected', 'submitted_by' => $this->u[$who]->id,
+                'decided_by' => $this->u['H']->id, 'decided_at' => '2026-12-23 01:00:00', 'decision_note' => 'Report not readable', 'created_at' => '2026-12-22 00:00:00']);
+            DB::table('absence_documents')->insert(['id' => $id, 'absence_reason_id' => $id, 'original_name' => 'report.jpg', 'content' => 'SECRET']);
+        }
+    }
+
+    public function test_my_requests_lists_every_kind_with_search_and_filters(): void
+    {
+        $this->requestTables();
+        $this->publishAnnual();
+        $this->otherRequests();
+        $leave = $this->submitLeave();
+        $url = self::URL.'/me/requests';
+        $list = fn (string $query = '') => $this->actingAs($this->u['O'])->getJson($url.$query)->assertOk();
+        $list()->assertJsonPath('total', 3)->assertJsonPath('sources', ['leave', 'correction', 'absence'])
+            ->assertJsonPath('counts', ['pending' => 1, 'approved' => 1, 'rejected' => 1]);
+        // The same number in three tables gives three references, newest first.
+        $this->assertSame(1, $leave);
+        $this->assertSame(['AL-1', 'AC-1', 'AR-1'], array_column($list()->json('requests'), 'reference'));
+        $list()->assertJsonPath('requests.0.stage', 'Manager')->assertJsonPath('requests.0.with', 'Person M')->assertJsonPath('requests.0.certificate', false)
+            ->assertJsonPath('requests.1.with', 'Person M')->assertJsonPath('requests.2.with', 'Person H');
+        $list('?search=ac-1')->assertJsonPath('total', 1)->assertJsonPath('requests.0.source', 'correction');
+        $list('?search='.urlencode('annual al-'))->assertJsonPath('total', 1);
+        $list('?search=nothing')->assertJsonPath('total', 0)->assertJsonPath('any', true)->assertJsonPath('counts', []);
+        $list('?status=rejected')->assertJsonPath('requests.0.reference', 'AR-1')->assertJsonPath('total', 1)->assertJsonPath('counts.pending', 1);
+        $list('?source=leave&page=99')->assertJsonPath('total', 1)->assertJsonPath('page', 1);
+        $this->getJson($url.'?status=pending_hr')->assertUnprocessable();
+        $this->getJson($url.'?source=people')->assertUnprocessable();
+    }
+
+    public function test_my_requests_never_shows_a_colleagues_request(): void
+    {
+        $this->requestTables();
+        $this->publishAnnual();
+        $this->otherRequests();
+        $mine = $this->submitLeave();
+        $theirs = $this->submitLeave('C2');
+        $url = self::URL.'/me/requests/';
+        $this->actingAs($this->u['O']);
+        foreach (["leave/$mine", 'correction/1', 'absence/1'] as $path) {
+            $this->getJson($url.$path)->assertOk();
+        }
+        foreach (["leave/$theirs", 'correction/2', 'absence/2', 'leave/999', 'people/1'] as $path) {
+            $this->getJson($url.$path)->assertNotFound();
+        }
+        $this->getJson($url.'absence/1')->assertJsonPath('documents', [['id' => 1, 'name' => 'report.jpg']])
+            ->assertJsonPath('timeline.1.title', 'Rejected')->assertJsonPath('timeline.1.note', 'Report not readable')
+            ->assertDontSee('SECRET');
+        // Reviewing a request does not make it the reviewer's own, and neither does being HR or the administrator.
+        $this->actingAs($this->u['M'])->getJson($url."leave/$mine")->assertNotFound();
+        $this->actingAs($this->u['M'])->getJson(rtrim($url, '/'))->assertOk()->assertJsonPath('total', 0)->assertJsonPath('any', false);
+        $this->actingAs($this->u['H'])->getJson($url."leave/$mine")->assertNotFound();
+        $this->actingAs($this->u['admin'])->getJson(rtrim($url, '/'))->assertForbidden();
+
+        // An attendance-only officer follows corrections and reasons, never leave.
+        DB::table('role_permissions')->where('module', 'my_leave')->delete();
+        $this->actingAs(User::findOrFail($this->u['O']->id));
+        $this->getJson(rtrim($url, '/'))->assertOk()->assertJsonPath('sources', ['correction', 'absence'])->assertJsonPath('total', 2);
+        $this->getJson($url."leave/$mine")->assertNotFound();
+        $this->getJson(rtrim($url, '/').'?source=leave')->assertOk()->assertJsonPath('total', 0);
+    }
+
+    public function test_my_requests_follows_a_returned_leave_to_its_certificate_and_cancellation(): void
+    {
+        $this->requestTables();
+        $this->publishAnnual();
+        $id = $this->submitLeave();
+        $show = fn () => $this->actingAs(User::findOrFail($this->u['O']->id))->getJson(self::URL."/me/requests/leave/$id")->assertOk();
+        $titles = fn () => array_column($show()->json('timeline'), 'title');
+        $decide = fn (string $who, string $decision = 'approve') => $this->actingAs($this->u[$who])->postJson(self::URL."/leave-requests/$id/decision",
+            ['task_id' => $this->inbox($who)[0]['workflow']['task_id'], 'decision' => $decision, 'note' => 'Note from '.$who])->assertOk();
+        $this->assertSame(['Submitted', 'Now: Manager', 'Next: Director', 'Next: Review', 'Next: HR'], $titles());
+        $this->assertSame(['Person O', 'Person M', 'Person D', 'ICT Corporate Services', 'HR'], array_column($show()->json('timeline'), 'by'));
+
+        $decide('M', 'return');
+        $show()->assertJsonPath('status', 'returned')->assertJsonPath('with', 'You')->assertJsonPath('timeline.1.note', 'Note from M');
+        $this->assertSame(['Submitted', 'Manager: returned for changes', 'Correct the request and send it again'], $titles());
+        $this->actingAs($this->u['O'])->postJson(self::URL."/me/leave-requests/$id/resubmit",
+            ['reason' => 'New dates', 'start_date' => '2026-12-30', 'end_date' => '2026-12-31'])->assertSuccessful();
+        $this->assertSame(['Submitted', 'Manager: returned for changes', 'Corrected and sent again', 'Now: Manager'], array_slice($titles(), 0, 4));
+        $show()->assertJsonPath('status', 'pending')->assertJsonPath('facts.0.value', '30 Dec 2026 to 31 Dec 2026');
+
+        foreach (['M', 'D', 'C1', 'H'] as $who) {
+            $show()->assertJsonPath('certificate', false);
+            $decide($who);
+        }
+        $show()->assertJsonPath('status', 'approved')->assertJsonPath('certificate', true)->assertJsonPath('stage', 'HR')->assertJsonPath('with', 'Person H')
+            ->assertJsonMissingPath('annual_form');
+        $this->assertSame(['Manager: approved', 'Director: approved', 'Review: recommended', 'HR: completed'], array_slice($titles(), -4));
+
+        DB::table('leave_and_duty')->where('leave_request_id', $id)->update(['cancelled_at' => '2026-12-28 10:00:00']);
+        DB::table('leave_requests')->where('id', $id)->update(['status' => 'cancelled', 'cancelled_by' => $this->u['H']->id, 'cancelled_at' => '2026-12-28 10:00:00', 'cancel_note' => 'Recalled']);
+        $show()->assertJsonPath('status', 'cancelled')->assertJsonPath('certificate', false)->assertJsonPath('stage', null);
+        $last = collect($show()->json('timeline'))->last();
+        $this->assertSame(['Cancelled', 'Person H', 'Recalled'], [$last['title'], $last['by'], $last['note']]);
+    }
+
+    /** Where no workflow is on (UAT today) the supervisor, then HR, decide. */
+    public function test_my_requests_shows_the_present_approval_where_no_workflow_is_on(): void
+    {
+        $this->requestTables();
+        config(['attendance.leave_workflow' => 'check']);
+        $id = $this->submitLeave();
+        $show = fn () => $this->actingAs($this->u['O'])->getJson(self::URL."/me/requests/leave/$id")->assertOk();
+        $show()->assertJsonPath('status', 'pending')->assertJsonPath('stage', 'HR')->assertJsonPath('timeline.1.title', 'Now: HR');
+        $this->actingAs($this->u['H'])->postJson(self::URL."/leave-requests/$id/decision", ['decision' => 'reject', 'note' => 'Too busy'])->assertOk();
+        $show()->assertJsonPath('status', 'rejected')->assertJsonPath('with', 'Person H')
+            ->assertJsonPath('timeline.1.title', 'HR: rejected')->assertJsonPath('timeline.1.note', 'Too busy')->assertJsonCount(2, 'timeline');
     }
 
     public function test_an_advisor_clocks_in_but_has_no_leave(): void

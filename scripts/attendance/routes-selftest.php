@@ -21,6 +21,8 @@ function check(string $name, bool $ok, string $detail = ''): void
 $routes = app('router')->getRoutes();
 $base = '/attendance/api/v1';
 $expect = [
+    ['GET', '/me/requests', 'MyRequestController@index', ['role']],
+    ['GET', '/me/requests/leave/12', 'MyRequestController@show', ['role']],
     ['GET', '/me/clock', 'WebClockController@state', ['perm:self_service,read']],
     ['POST', '/me/clock', 'WebClockController@store', ['perm:self_service,create', 'throttle:web-clock']],
     ['GET', '/card-reviews/0b0e5f3e-1c1d-4a4a-9a9a-1b2c3d4e5f60/turn-photo', 'CardReviewController@turnPhoto', ['perm:attendance_review,read']],

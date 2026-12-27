@@ -38,6 +38,11 @@ try {
   assert(items(admin).includes('/manage-notices'));
   assert(!items(officer).includes('/manage-notices'));
   assert.deepEqual(navigationFor(officer).map(g => g.group), ['My Workspace']);
+  assert.equal(items(officer)[0], '/my-requests');
+  assert(items(advisor).includes('/my-requests'));
+  assert(!items(admin).includes('/my-requests'));
+  assert(!items({ ...officer, employee_id: null }).includes('/my-requests'));
+  assert.equal(current(officer, '/my-requests', '?request=leave-12'), '/my-requests');
   assert(items(officer).includes('/my-leave'));
   assert(!items(advisor).includes('/my-leave'));
   assert(!items(reviewer).includes('/my-leave'));

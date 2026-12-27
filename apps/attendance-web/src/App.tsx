@@ -1,5 +1,6 @@
 import Notices from './pages/Notices';
 import Home from './pages/Home';
+import MyRequests from './pages/MyRequests';
 import ApplicationAccess from './pages/ApplicationAccess';
 import EmailDelivery from './pages/EmailDelivery';
 import { activeItem, navigationFor, routeAccess, type Group } from './navigation';
@@ -102,6 +103,7 @@ function Portal() {
           <Route path="/announcements" element={<Guard show={routeAccess['/announcements']}><Notices key="board" /></Guard>} />
           <Route path="/manage-notices" element={<Guard show={routeAccess['/manage-notices']}><Notices key="manage" manage /></Guard>} />
           <Route path="/home" element={<Home />} />
+          <Route path="/my-requests" element={<Guard show={routeAccess['/my-requests']}><MyRequests /></Guard>} />
           <Route path="/me" element={<Guard show={routeAccess['/me']}><MyAttendance /></Guard>} />
           <Route path="/my-leave" element={<Guard show={routeAccess['/my-leave']}><MyLeave /></Guard>} />
           <Route path="/reports/person/:employeeId" element={<Guard show={(u) => may(u, 'performance')}><PersonAttendance /></Guard>} />

@@ -12,6 +12,7 @@ use App\Services\Attendance\DailySummaryService;
 use App\Services\Attendance\WebClock;
 use App\Services\Identity\ApplicationAccess;
 use App\Services\Leave\LeaveService;
+use App\Services\Requests\MyRequests;
 use App\Support\Modules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,15 +44,9 @@ final class HomeController
                     ->whereIn('id', array_keys($balances))->orderBy('code')->get()
                     ->map(fn ($type) => ['code' => $type->code, 'available' => $balances[$type->id]['available']]);
             };
-            $cards['leave'] = fn () => $this->recentLeave($user);
         }
-        if ($id && $user->may('self_service', 'create')) {
-            foreach (['corrections' => CorrectionRequest::class, 'absence' => AbsenceReason::class] as $key => $model) {
-                $cards[$key] = fn () => $model::where('employee_id', $id)->latest()->orderByDesc('id')
-                    ->limit(5)->get(['id', 'created_at', 'status'])->map(fn ($row) => [
-                        'id' => $row->id, 'at' => $row->created_at->timestamp, 'status' => $row->status,
-                    ]);
-            }
+        if (MyRequests::sources($user)) {
+            $cards['requests'] = fn () => app(MyRequests::class)->all($user)->take(5)->values();
         }
         if ($user->may('leave_approval') || $user->may('leave_admin') || ($id && $user->takesApprovals()) || $user->actingFor()->isNotEmpty()) {
             $cards['leaveTasks'] = fn () => $this->leaveTasks($user);
@@ -90,21 +85,6 @@ final class HomeController
         }
 
         return $result;
-    }
-
-    private function recentLeave(User $user)
-    {
-        return LeaveRequest::with('type')->where('employee_id', $user->employee_id)
-            ->latest()->orderByDesc('id')->limit(5)->get(['id', 'leave_type_id', 'status', 'created_at'])
-            ->map(function ($row) {
-                $route = $row->isPending() ? $this->leave->workflow->route($row) : null;
-                $stage = $route?->status === 'in_progress'
-                    ? DB::table('approval_tasks as t')->join('approval_route_steps as s', 's.id', '=', 't.step_id')
-                        ->where('t.request_id', $route->id)->where('t.status', 'open')->value('s.name') : null;
-
-                return ['id' => $row->id, 'at' => $row->created_at->timestamp, 'name' => $row->type->name,
-                    'status' => $route?->status === 'returned' ? 'returned' : $row->status, 'stage' => $stage];
-            });
     }
 
     private function leaveTasks(User $user): int

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ApplicationAccessController;
 use App\Http\Controllers\Api\HomeController;
+use App\Http\Controllers\Api\MyRequestController;
 use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\SupervisorConfirmationController;
 use App\Http\Controllers\Api\ReportingController;
@@ -156,6 +157,12 @@ Route::prefix('attendance/api')->group(function () {
         Route::middleware('perm:my_leave,create')->group(function () {
             Route::post('/me/leave-requests/{id}/resubmit', [LeaveController::class, 'resubmit'])->whereNumber('id');
             Route::post('/me/leave-requests', [LeaveController::class, 'store']);
+        });
+        // My Requests: own leave, corrections and reasons together. The controller checks the permission for each kind.
+        Route::middleware('role')->group(function () {
+            Route::get('/me/requests', [MyRequestController::class, 'index']);
+            Route::get('/me/requests/{source}/{id}', [MyRequestController::class, 'show'])
+                ->whereIn('source', \App\Services\Requests\MyRequests::SOURCES)->whereNumber('id');
         });
         // Own or team corrections (the list is limited to what the user may see).
         Route::middleware('role')->get('/corrections', [CorrectionController::class, 'index']);

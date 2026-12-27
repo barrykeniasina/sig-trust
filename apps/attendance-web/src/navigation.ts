@@ -1,7 +1,7 @@
 import { may, type User } from './auth';
 import {
   BarChart3, Blocks, CalendarCheck, CalendarDays, CalendarPlus, ClipboardCheck, Clock,
-  Megaphone, ContactRound, FileText, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
+  Megaphone, ContactRound, FileText, Files, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
   ShieldCheck, Trash2, UserCheck, Workflow, type LucideIcon,
 } from 'lucide-react';
 
@@ -10,6 +10,7 @@ type Access = (user: User) => boolean;
 export const routeAccess = {
   '/announcements': u => may(u, 'notice_board'),
   '/manage-notices': u => u.scope !== 'own' && may(u, 'notices'),
+  '/my-requests': (u) => !!u.employee_id && (may(u, 'my_leave') || may(u, 'self_service')),
   '/me': (u) => may(u, 'self_service'),
   '/my-leave': (u) => may(u, 'my_leave') && !!u.employee_id,
   '/today': (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length),
@@ -47,6 +48,7 @@ const groups: Group[] = [
   {
     group: 'My Workspace',
     items: [
+      page('/my-requests', 'My Requests', Files),
       page('/me', 'My Attendance', CalendarCheck),
       page('/my-leave', 'My Leave', CalendarPlus),
       page('/announcements', 'Announcements & Circulars', Megaphone),

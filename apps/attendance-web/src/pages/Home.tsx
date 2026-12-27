@@ -9,19 +9,17 @@ import {
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { navigationFor, routeAccess } from '../navigation';
-import { daysText, LEAVE_STATUS } from '../types';
+import { daysText } from '../types';
+import { REQUEST_STATUS, requestLink, type MyRequest } from './MyRequests';
 import './home.css';
 
-type Recent = { id: number; at: number; name?: string; status: string; stage?: string | null };
 type Count = number | null;
 type Data = {
   asOf: string;
   webClock?: boolean;
   attendance?: { category: string; first_in: string | null; last_out: string | null; holiday: string | null } | null;
   balances?: { code: string; available: number }[] | null;
-  leave?: Recent[] | null;
-  corrections?: Recent[] | null;
-  absence?: Recent[] | null;
+  requests?: MyRequest[] | null;
   leaveTasks?: Count;
   correctionTasks?: Count;
   absenceTasks?: Count;
@@ -37,9 +35,6 @@ const dayLabels: Record<string, string> = {
   present: 'Present', leave: 'On leave', duty: 'Official duty', later: 'Not yet due',
   missing: 'No clock-in', explained: 'Explained absence', unscheduled: 'Not scheduled',
 };
-const statuses: Record<string, string> = {
-  ...LEAVE_STATUS, pending: 'Pending', accepted: 'Accepted', withdrawn: 'Withdrawn', returned: 'Returned for changes',
-};
 
 function ActionList({ title, rows }: { title: string; rows: Row[] }) {
   const visible = rows.filter(row => row[3] !== undefined);
@@ -54,23 +49,18 @@ function ActionList({ title, rows }: { title: string; rows: Row[] }) {
   </section>;
 }
 
-function RecentRequests({ data }: { data: Data }) {
-  const sources = ['leave', 'corrections', 'absence'] as const;
-  if (!sources.some(key => data[key] !== undefined)) return null;
-  const requests = sources.flatMap(key => (data[key] ?? []).map(row => ({
-    ...row, url: key === 'leave' ? '/my-leave?request=' + row.id : '/' + key + '?mine=1',
-    title: row.name ?? (key === 'absence' ? 'Absence or lateness' : 'Attendance correction'),
-  }))).sort((a,b) => b.at - a.at).slice(0,5);
+function RecentRequests({ requests }: { requests: MyRequest[] | null }) {
   return <section className="card">
     <h2>My recent requests</h2>
-    {sources.some(key => data[key] === null) ? <p className="hint">Some requests could not be loaded.</p>
+    {requests === null ? <p className="hint">Your requests could not be loaded.</p>
       : !requests.length && <p className="muted">Your latest submissions will appear here.</p>}
-    {requests.map(row => <Link className="home-row" key={row.url + ':' + row.id} to={row.url}>
+    {requests?.map(row => <Link className="home-row" key={row.reference} to={requestLink(row)}>
       <FileText size={18} aria-hidden />
-      <span>{row.title}<small>#{row.id} · {new Date(row.at * 1000).toLocaleDateString('en-GB', { timeZone, dateStyle: 'medium' })}</small></span>
-      <strong className={'home-state state-' + row.status}>{row.stage || statuses[row.status] || row.status}</strong>
+      <span>{row.title}<small>{row.reference} · {new Date(row.at * 1000).toLocaleDateString('en-GB', { timeZone, dateStyle: 'medium' })}</small></span>
+      <strong className={'home-state state-' + row.status}>{row.status === 'pending' ? row.stage : REQUEST_STATUS[row.status]}</strong>
       <ChevronRight size={15} aria-hidden />
     </Link>)}
+    <Link className="button small" to="/my-requests">View all my requests</Link>
   </section>;
 }
 
@@ -137,7 +127,7 @@ export default function Home() {
     }
   }
   const team = routeAccess['/today'](user);
-  const hasMain = team || (data && [data.leave, data.absence, data.corrections, data.leaveTasks, data.correctionTasks, data.absenceTasks].some(v => v !== undefined));
+  const hasMain = team || (data && [data.requests, data.leaveTasks, data.correctionTasks, data.absenceTasks].some(v => v !== undefined));
 
   return <div className="home-page">
     <header className="home-welcome">
@@ -172,7 +162,7 @@ export default function Home() {
           ['/absence', 'Absence & lateness', Clock, data.absenceTasks],
         ]} />}
         {team && <TeamSummary refresh={refresh} />}
-        {data && <RecentRequests data={data} />}
+        {data?.requests !== undefined && <RecentRequests requests={data.requests} />}
       </div>}
       <div>
         <section className="card">

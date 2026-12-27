@@ -6,6 +6,10 @@ SIG Workforce is the new name for SIG TAMS. Use your existing attendance bookmar
 
 After signing in, open **Home** to check your attendance, available leave and recent requests. Select a card to open the relevant page. Reviewers can also see work waiting for them. Use **Refresh** for an immediate update. On a phone, **Home** is inside the main menu.
 
+## My Requests
+
+Open **My Workspace → My Requests** to follow your leave, attendance corrections and absence or lateness reasons in one list. Search by reference, such as `AL-12`, or filter by type and status. Open a request to see each step, who has it now and any comments. If it says **Returned to you**, select **Correct and send again**. When Annual Leave is approved, download the certificate here.
+
 ## Announcements and circulars
 
 Home shows up to three notices for you, with pinned notices first. Choose **View all notices** or open **My Workspace → Announcements & Circulars**. Search by title or reference and select **Download circular (PDF)** to save a copy. A notice may disappear when it expires, is withdrawn or your placement changes.
