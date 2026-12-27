@@ -140,7 +140,7 @@ def check():
         if 'support-si.quest' in text:
             sys.exit(f'Development address in the package: {path}')
         # Markers are filled in in text files only; an APK's compressed bytes can look like one.
-        unknown = set() if path.suffix == '.apk' else set(re.findall(r'@@([A-Z_]+)@@', text)) - {'NAME', 'ATTENDANCE_HOST', 'OLD_ATTENDANCE_HOST', 'ISSUER_HOST', 'VERIFY_HOST'}
+        unknown = set() if path.suffix == '.apk' else set(re.findall(r'@@([A-Z_]+)@@', text)) - {'NAME', 'ATTENDANCE_HOST', 'OLD_ATTENDANCE_HOSTS', 'ISSUER_HOST', 'VERIFY_HOST'}
         if unknown:
             sys.exit(f'Unknown marker {unknown} in {path}')
 

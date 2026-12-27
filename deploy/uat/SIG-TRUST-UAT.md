@@ -69,8 +69,8 @@ Ask the DNS administrator for these 3 names. All of them point to the internal I
 
 | Name | Use | Who opens it |
 |---|---|---|
-| `sigtams-<domain>` | SIG TAMS (from 1.1.20; `ATTENDANCE_NAME` in uat.env) | Staff computers, kiosk tablets |
-| `sigtime-<domain>` | Old SIG TAMS name: the API still answers (kiosk tablets set up with it), pages move to `sigtams-<domain>` | Kiosk tablets set up before 1.1.20 |
+| `workforce-<domain>` | SIG Workforce (from 1.1.28; `ATTENDANCE_NAME` in uat.env) | Staff computers, kiosk tablets |
+| `sigtams-<domain>`, `sigtime-<domain>` | Old names (only for a server installed before 1.1.28): the API still answers, pages move to `workforce-<domain>` | Old bookmarks and emails, kiosk tablets set up before 1.1.28 |
 | `issuer-<domain>` | Credential issuer, `did:web:issuer-<domain>` | Staff phones (wallet) |
 | `verify-<domain>` | Verifier, `did:web:verify-<domain>:v1:verify` | Staff phones (wallet) |
 
@@ -78,12 +78,28 @@ A record for only `<domain>` is not enough. The names have a dash, not a dot, be
 certificate for `*.sig.gov.sb` is valid for them. Check it from a staff computer:
 
 ```bash
-nslookup sigtams-uat.sig.gov.sb
+nslookup workforce-uat.sig.gov.sb
 ```
 
 Phones and tablets must use the government DNS (the office Wi-Fi). On mobile data these names do not work.
 
-**Moving from `sigtime-` to `sigtams-` (1.1.20).** Before installing 1.1.20: (1) DNS record `sigtams-uat.sig.gov.sb`
+**Moving from `sigtams-` to `workforce-` (1.1.28).** In this order:
+
+1. DNS: an A record `workforce-uat.sig.gov.sb` to `192.168.4.87` on all DNS servers. Keep `sigtams-uat` and `sigtime-uat`.
+2. Entra app registration, **Authentication**, **Web**: add the redirect URI
+   `https://workforce-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback` and keep the `sigtams-` one. Without it
+   Microsoft sign-in stops with error AADSTS50011.
+3. Certificate: `*.sig.gov.sb` covers the new name. Nothing to do.
+4. On the server, `grep ATTENDANCE_NAME uat.env`. If the line is there, change it to `ATTENDANCE_NAME=workforce`; if it is
+   not, the new name is used by itself. Then install 1.1.28. Do not change it on 1.1.27: that version does not keep
+   `sigtams-` working.
+5. `./uat.sh status` must show the new address, and that both old names answer kiosks and move browsers on.
+
+Old bookmarks and links in emails open the new address, and everyone signs in once more. To stay on the old address, set
+`ATTENDANCE_NAME=sigtams` and run `./uat.sh start`. The issuer and verifier names do not change, so wallets and credentials
+keep working. Tell staff the new address before the change.
+
+**Moving from `sigtime-` to `sigtams-` (1.1.20, done).** Before installing 1.1.20: (1) DNS record `sigtams-uat.sig.gov.sb`
 to the server's address on all DNS servers, and `nslookup` above answers; (2) in the Entra app registration,
 Authentication, add the redirect URI `https://sigtams-uat.sig.gov.sb/attendance/api/v1/auth/entra/callback`
 (keep the `sigtime-` one). The `*.sig.gov.sb` certificate already covers the new name. After the update, old
@@ -205,7 +221,7 @@ Then, from a staff computer:
 
 | Step | Expected result |
 |---|---|
-| Open `https://sigtams-<domain>` | The sign-in page, with no certificate warning |
+| Open `https://workforce-<domain>` | The sign-in page, with no certificate warning |
 | Sign in as `officer1` and request leave | The request waits for the supervisor |
 | Sign in as `supervisor1`, then `hr1`, and approve it | The leave is approved, and the balance of `officer1` is lower |
 | As `admin`: Administration, Kiosk terminals, register a terminal | A QR code to set up the tablet |
@@ -242,7 +258,7 @@ The wallet is **SIG Identity** (from 0.22.1-sig.6; it was SIG Trust Wallet). It 
 A phone that had SIG Trust Wallet installs SIG Identity as a new app and gets its credential issued again.
 The plan is in `docs/sig-identity-implementation.md`.
 
-**Get SIG Identity (from 1.1.23):** staff install the wallet themselves from `https://sigtams-<domain>/get`,
+**Get SIG Identity (from 1.1.23):** staff install the wallet themselves from `https://workforce-<domain>/get`,
 without the Play Store. My attendance shows its QR code; Kiosks & accounts has a printable poster and the
 setting **Offer SIG Identity download** (turn it off once Intune installs the app). The APK comes with a SIG
 TAMS update that was built with `--wallet` and stays in `app/wallet/` until the next such update; a new APK
@@ -698,9 +714,9 @@ server.
 | Package 1.1.1 on the server | To do: the copy stopped, because the build computer lost its connection to the server |
 | Docker on the server | To do: needs `sudo` on the server (section 17) |
 | SIG Digital Trust on the server | To do |
-| DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers. **For 1.1.20: `sigtams-uat.sig.gov.sb` to `192.168.4.87` on all 3 DNS servers** |
+| DNS | Done: `sigtime-uat`, `issuer-uat` and `verify-uat.sig.gov.sb` point to `192.168.4.87` on all 3 DNS servers. **`sigtams-uat` (1.1.20) and `workforce-uat.sig.gov.sb` (1.1.28) also point there** |
 | Certificate | To do: the `*.sig.gov.sb` certificate, with the approval of its owner |
-| Wallet app | SIG Identity UAT wallet (`SIG-Identity-0.22.1-sig.6-uat.apk`, 64-bit Android phones), from `https://sigtams-<domain>/get`: to be tested on a phone |
+| Wallet app | SIG Identity UAT wallet (`SIG-Identity-0.22.1-sig.6-uat.apk`, 64-bit Android phones), from `https://workforce-<domain>/get`: to be tested on a phone |
 
 ## 13. The UAT server
 
@@ -723,7 +739,7 @@ server.
 | The server is the issuer | Credentials do not depend on another computer |
 | Install completely offline | The server has no internet access |
 | Use `10.250.220.0` to `10.250.239.255` for containers, the same as CRVS | The standard Docker addresses are in use on the office network. The range is reserved already for the CRVS server |
-| Use names with a dash (`sigtams-uat...`), not a dot | A certificate for `*.sig.gov.sb` covers one level of names only |
+| Use names with a dash (`workforce-uat...`), not a dot | A certificate for `*.sig.gov.sb` covers one level of names only |
 | SQL Server memory 2 GB | The server has 8 GB |
 | HR officers issue credentials in SIG TAMS; the issuer portal is only on the server | Each issue has a named person in the audit log |
 | Separate database logins for each part, never `sa` or `postgres` | A fault in one part cannot change the data of another |

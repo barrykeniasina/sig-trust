@@ -69,7 +69,7 @@ All lines must show `OK`, including `docker0 uses 10.250.220.1/24` and `User sig
 sudo -iu sigtrust
 cd /opt/sigtrust/sig-trust-uat
 ./uat.sh init                                            # makes uat.env
-sed -i 's/^DOMAIN=.*/DOMAIN=uat.sig.gov.sb/' uat.env     # the names: sigtams-uat (sigtime-uat before 1.1.20), issuer-uat, verify-uat
+sed -i 's/^DOMAIN=.*/DOMAIN=uat.sig.gov.sb/' uat.env     # the names: workforce-uat (sigtams-uat before 1.1.28), issuer-uat, verify-uat
 ./uat.sh init                                            # makes the passwords and keys
 ```
 
@@ -90,7 +90,7 @@ Then:
 ./uat.sh users          # the first accounts and passwords: keep them safe, do not send them in chat
 ```
 
-The end of `start` must say: `All checks passed. Open https://sigtams-uat.sig.gov.sb`.
+The end of `start` must say: `All checks passed. Open https://workforce-uat.sig.gov.sb`.
 
 ## E. The real certificate
 
@@ -113,7 +113,7 @@ The end of `start` must say: `All checks passed. Open https://sigtams-uat.sig.go
 
 | Step | Expected |
 |---|---|
-| Open `https://sigtams-uat.sig.gov.sb` | Sign-in page, no certificate warning |
+| Open `https://workforce-uat.sig.gov.sb` | Sign-in page, no certificate warning |
 | Sign in as `officer1`, request leave; `supervisor1` then `hr1` approve | Leave approved |
 | Open `https://issuer-uat.sig.gov.sb/.well-known/did.json` | `"id": "did:web:issuer-uat.sig.gov.sb"` |
 | Open `https://verify-uat.sig.gov.sb` | The verifier page |

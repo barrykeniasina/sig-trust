@@ -1,5 +1,5 @@
-# SIG TAMS API (FastCGI to Laravel). In attendance.inc, and alone on the old name sigtime-<DOMAIN>
-# (1.1.20), so kiosk tablets set up with that name keep working.
+# SIG TAMS API (FastCGI to Laravel). In attendance.inc, and alone on the old names sigtams-<DOMAIN>
+# and sigtime-<DOMAIN>, so kiosk tablets set up with them keep working.
 location /attendance/api/ {
     set $attendance_api attendance-api:9000;
     client_max_body_size 64k;
