@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\ApplicationAccessController;
 use App\Http\Controllers\Api\HomeController;
 use App\Http\Controllers\Api\MyApprovalController;
 use App\Http\Controllers\Api\MyRequestController;
+use App\Http\Controllers\Api\MyTeamController;
 use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\SupervisorConfirmationController;
 use App\Http\Controllers\Api\ReportingController;
@@ -204,6 +205,9 @@ Route::prefix('attendance/api')->group(function () {
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {
             Route::get('/home/team', [HomeController::class, 'team']);
+            // Supervisors' own team (checked inside).
+            Route::get('/me/team', [MyTeamController::class, 'index']);
+            Route::get('/me/team/today', [MyTeamController::class, 'today']);
             Route::get('/reports/today', [AttendanceController::class, 'today']);
             Route::get('/reports/attendance', [AttendanceController::class, 'report']);
             Route::get('/reports/attendance.pdf', [AttendanceController::class, 'attendancePdf']);

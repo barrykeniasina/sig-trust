@@ -22,11 +22,11 @@ final class Listing
     }
 
     /** @return array{rows: Collection, total: int, page: int, pages: int} the last page when there are fewer */
-    public static function page(Collection $rows, int $page): array
+    public static function page(Collection $rows, int $page, int $size = self::PER_PAGE): array
     {
-        $pages = max(1, (int) ceil($rows->count() / self::PER_PAGE));
+        $pages = max(1, (int) ceil($rows->count() / $size));
         $page = min(max(1, $page), $pages);
 
-        return ['rows' => $rows->forPage($page, self::PER_PAGE)->values(), 'total' => $rows->count(), 'page' => $page, 'pages' => $pages];
+        return ['rows' => $rows->forPage($page, $size)->values(), 'total' => $rows->count(), 'page' => $page, 'pages' => $pages];
     }
 }

@@ -1239,6 +1239,71 @@ class WorkflowTest extends TestCase
         $this->assertNotSame($leave, $elsewhere);
     }
 
+    public function test_my_team_shows_a_supervisor_who_is_away_but_never_why(): void
+    {
+        $this->leaveTables();
+        DB::statement('ALTER TABLE leave_types ADD COLUMN kind TEXT');
+        DB::table('leave_types')->update(['kind' => 'leave']);
+        DB::table('leave_types')->insert(['id' => 3, 'name' => 'Official duty', 'active' => 1, 'code' => 'official_duty', 'kind' => 'duty']);
+        DB::statement('DROP TABLE public_holidays');
+        DB::statement('CREATE TABLE public_holidays(id INTEGER PRIMARY KEY, holiday_date TEXT, name TEXT, province TEXT, deleted_at TEXT)');
+        DB::table('public_holidays')->insert(['holiday_date' => '2027-01-01 00:00:00', 'name' => 'New Year']);
+        DB::table('departments')->insert(['id' => 3, 'name' => 'Networks', 'parent_id' => 2, 'active' => 1]);
+        DB::table('employees')->where('employee_id', 'C1')->update(['department_id' => 3]);
+        $this->role('supervisor', 'team', ['reports' => 'R']);
+        $as = fn (string $who, string $query = '') => $this->actingAs(User::findOrFail($this->u[$who]->id))->getJson(self::URL.'/me/team'.$query);
+        DB::table('users')->where('id', $this->u['M']->id)->update(['role' => 'supervisor']);
+        // M's team is their unit and those below; X, in another ministry, reports to M too.
+        DB::table('employees')->where('employee_id', 'X')->update(['supervisor_id' => 'M']);
+        DB::table('employees')->insert(['employee_id' => 'Z', 'display_name' => 'Person Z', 'department_id' => 9, 'employment_status' => 'active']);
+        DB::table('employees')->insert(['employee_id' => 'L', 'display_name' => 'Person L', 'department_id' => 2, 'employment_status' => 'inactive']);
+        $record = fn (string $who, int $type, string $from, string $to, ?string $cancelled = null) => DB::table('leave_and_duty')->insert(['employee_id' => $who,
+            'leave_type_id' => $type, 'category' => [1 => 'annual', 2 => 'sick', 3 => 'official_duty'][$type], 'start_date' => $from, 'end_date' => $to,
+            'approval_reference' => 'SECRET-REF', 'cancelled_at' => $cancelled]);
+        $record('O', 2, '2026-12-30', '2027-01-04'); // ill over New Year's Day and a weekend
+        $record('C1', 3, '2027-01-05', '2027-01-05');
+        $record('X', 1, '2027-01-04', '2027-01-04');
+        $record('Z', 1, '2027-01-04', '2027-01-04'); // not in the team
+        $record('H', 1, '2027-01-04', '2027-01-04', '2026-12-27 00:00:00'); // cancelled
+        $record('H2', 1, '2027-06-01', '2027-06-02'); // too far ahead for "coming up"
+        DB::table('leave_requests')->insert(['employee_id' => 'C2', 'leave_type_id' => 1, 'start_date' => '2027-01-06', 'end_date' => '2027-01-06', 'status' => 'pending_hr']);
+
+        $page = $as('M', '?month=2027-01')->assertOk()->assertJsonPath('team', 8)->assertJsonPath('today', '2026-12-28')->assertJsonCount(31, 'dates')
+            ->assertDontSee('SECRET')->assertDontSee('ick')->assertDontSee('Annual')->assertDontSee('annual')->assertDontSee('Person Z')->assertDontSee('Person L');
+        $days = collect($page->json('people'))->pluck('days', 'employee_id');
+        // 1 January is a holiday, 2 and 3 a weekend, 4 the last day away, 5 back at work.
+        $this->assertSame(['holiday', 'off', 'off', 'leave', ''], array_slice($days['O'], 0, 5));
+        $this->assertSame('duty', $days['C1'][4]);
+        $this->assertSame('', $days['C2'][5]); // only asked for
+        $this->assertSame('', $days['H'][3]);
+        $this->assertSame([0, 0, 0, 2, 1, 0], array_slice($page->json('away'), 0, 6));
+        $this->assertSame([['Person O', 'leave'], ['Person X', 'leave'], ['Person C1', 'duty']], array_map(fn ($c) => [$c['name'], $c['kind']], $page->json('coming')));
+        $this->assertSame(['Elsewhere', 'Ministry › ICT', 'Ministry › ICT › Networks'], array_column($page->json('units'), 'name'));
+
+        $names = fn (string $query) => array_column($as('M', '?month=2027-01&'.$query)->assertOk()->json('people'), 'employee_id');
+        $this->assertSame(['C1', 'O', 'X'], $names('away=1'));
+        $this->assertSame(['C1'], $names('unit=3'));
+        $this->assertSame(['C1'], $names('away=1&unit=2&search='.urlencode('person c')));
+        $this->assertSame([], $names('unit=1&search=zz'));
+        foreach (['month=2027-13', 'month=2025-11', 'month=2028-01', 'unit=x'] as $bad) {
+            $as('M', '?'.$bad)->assertUnprocessable();
+        }
+
+        // Only supervisors: not officers, HR, the Administrator, or (for now) somebody standing in.
+        DB::table('acting_supervisors')->insert(['supervisor_user_id' => $this->u['M']->id, 'acting_user_id' => $this->u['C2']->id,
+            'starts_on' => '2026-12-28', 'ends_on' => '2026-12-28']);
+        $this->assertTrue(User::findOrFail($this->u['C2']->id)->may('reports'));
+        foreach (['O', 'C2', 'H', 'admin'] as $who) {
+            $as($who)->assertForbidden();
+            $as($who, '/today')->assertForbidden();
+        }
+        // A supervisor who also stands in for M still sees only their own team.
+        DB::table('users')->where('id', $this->u['X']->id)->update(['role' => 'supervisor']);
+        DB::table('acting_supervisors')->insert(['supervisor_user_id' => $this->u['M']->id, 'acting_user_id' => $this->u['X']->id,
+            'starts_on' => '2026-12-28', 'ends_on' => '2026-12-28']);
+        $this->assertSame(['X', 'Z'], array_column($as('X')->assertOk()->json('people'), 'employee_id'));
+    }
+
     public function test_an_advisor_clocks_in_but_has_no_leave(): void
     {
         $this->leaveTables();

@@ -1,6 +1,6 @@
 # SIG Workforce Phase 6 implementation plan
 
-**6A through 6A.2, 6B.2 My Requests and 6B.3 My Approvals deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
+**6A through 6A.2, 6B.2 My Requests, 6B.3 My Approvals and 6B.4 My Team deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
 
 [Main implementation roadmap](sig-workforce-implementation.md#delivery-roadmap) · [Officer guide](docs/officer-guide/README.md)
 
@@ -28,7 +28,7 @@ Home sits above seven collapsible groups. The menu below shows the full range of
 | **My Workspace** | Announcements & Circulars, My Attendance, My Leave, My Identity | 6B.2 My Requests (built), 6B.5 My Documents |
 | **Tasks & Approvals** | Leave Approvals, Attendance Corrections, Absence & Lateness, Supervisor Confirmations, Stand-ins | 6B.3 My Approvals with a count of actionable items (built) |
 | **Services** | Hide until a catalogue is available | 6C Service Catalogue with enabled service categories |
-| **My Team** | Today’s Attendance, Reporting Lines | 6B Team Overview, Team Calendar |
+| **My Team** | Today’s Attendance, Reporting Lines | 6B.4 Team Overview & Calendar (built) |
 | **Workforce Management** | People & Credentials, Employee Directory, Organisation, Leave Management, Work Schedules, Payroll Headcount Check | Add management tools only as operational needs arise |
 | **Reports & Insights** | Attendance Reports, Summary Reports, existing individual performance drill-down | Phase 7 Workforce Dashboard, Leave Reports and Performance Reports |
 | **Administration** | Manage Notices, Kiosks & Accounts, Roles & Permissions, Approval Workflows, Modules, Application Access, Email Delivery, Audit Trail, Deleted Items | 6C Forms & Templates and catalogue configuration |
@@ -119,14 +119,14 @@ At publication, email defaults on for circulars and off for announcements when a
 
 ## 6B · One place for daily work
 
-**6B.2 My Requests and 6B.3 My Approvals are built locally. Next is B4 My Team.** Each can be piloted independently.
+**6B.2 My Requests, 6B.3 My Approvals and 6B.4 My Team are built locally. Next is B5 My Documents.** Each can be piloted independently.
 
 | Order | Deliverable | First usable version | Acceptance check |
 |---|---|---|---|
 | B1 | Home · delivered locally in 6A.1 | Show today’s attendance, leave balance, recent requests and permitted quick actions. Add supervisor cards only within scope. | An attendance-only adviser sees attendance without personal leave balances. A failed card does not block the rest of Home. |
 | B2 | My Requests · built locally | Combine the officer’s leave, attendance corrections and absence submissions. Show reference, submitted date, status, stage, next action and a link to the original record. | The officer can locate a returned request, correct it and track the outcome without seeing colleagues’ submissions. |
 | B3 | My Approvals · built locally | Start with assigned leave steps. Add corrections, absence reviews and supervisor confirmations as each supports a reliable eligibility check. | Count distinct actionable tasks. Two eligible team members see the same task. After one acts, the other cannot decide it again. |
-| B4 | My Team | Add team attendance, upcoming approved leave, authorised stand-ins and a calendar. Reuse reporting scope. | A reviewer assigned one cross-ministry task gains no access to the other ministry’s team calendar. Exclude medical reasons and documents. |
+| B4 | My Team · built locally, without stand-ins | Add team attendance, upcoming approved leave, authorised stand-ins and a calendar. Reuse reporting scope. | A reviewer assigned one cross-ministry task gains no access to the other ministry’s team calendar. Exclude medical reasons and documents. |
 | B5 | My Documents | Start with Annual Leave certificates and letters through the existing download endpoint. | Download is available only after final approval and becomes unavailable after cancellation. No duplicate PDF storage. |
 | B6 | Other SIG Applications | Publish verified links to the HR and payroll portal and other approved applications. Label external destinations. | Confirm the destination with its owner. No credentials or employee details in URLs. Each application manages its own access. |
 
@@ -170,6 +170,16 @@ The original scope was:
 
 Place **My Approvals** under **Tasks & Approvals**. Link Home’s review count to this unified inbox. Begin with assigned leave decisions, then include the other reviews listed in B3. Use the same eligibility checks for the count, list and decision screen, including team and stand-in assignments.
 
+### 6B.4 My Team
+
+**Built locally 27 December 2026.** [Open My Team](https://localhost:9443/attendance/my-team). There is no migration and no new permission.
+
+- **Access.** Roles with team scope and attendance reports, which is the built-in Supervisor role. HR, Corporate Services, administrators and officers do not see it. Someone who has direct reports but the Officer role needs the Supervisor role first.
+- **Stand-ins are left out for now.** An acting officer does not get the page. A supervisor who also stands in for another sees only their own team here. Today's Attendance still includes the people they cover.
+- **Today** counts the team by status. **Away in the next 60 days** lists approved leave and duty. **Team calendar** shows one month, up to 12 months back or ahead, with search, unit and "only people away" filters and the number away each day.
+- People away show as On leave or Official duty. The kind of leave, reasons, references and documents are never sent to the page, because sick leave is medical information. Requests still waiting for approval are not shown.
+- Weekends and public holidays follow each person's schedule and province and do not count as days away.
+
 ### Shared implementation rules
 
 - Use the existing request and approval services as the source of truth. Start with read-only lists and links to original decision screens. Recheck authority on every action.
@@ -207,7 +217,7 @@ Place **My Approvals** under **Tasks & Approvals**. Link Home’s review count t
 | Decision | Proposed owner | Needed by |
 |---|---|---|
 | Confirm the order built in My Approvals: overdue first, then the longest waiting | ICTS and Corporate Services | UAT of B3 |
-| Confirm calendar visibility for acting officers and senior management | Ministry HR | B4 |
+| Decided 27 December 2026: supervisors see the team calendar. Still open: acting officers and senior management | Ministry HR | After B4 |
 | Supply the official HR and payroll portal URL and support contact | Portal owner | B6 |
 | Select the first configurable form, its reviewer, records policy and publisher | Corporate Services and ICTS | 6C |
 | Confirm passage eligibility, financial delegation, Finance and Payroll teams | MoFT | Phase 5B integration |

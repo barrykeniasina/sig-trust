@@ -54,6 +54,10 @@ try {
   assert(items(acting).includes('/leave'));
   assert(!items(supervisor).includes('/leave?tab=balances'));
   assert(items(supervisor).includes('/today'));
+  assert(items(supervisor).includes('/my-team'));
+  const standIn = { ...officer, scope: 'own', acting_for: [{ username: 's' }], permissions: { ...officer.permissions, reports: ['read'] } };
+  assert(items(standIn).includes('/today'));
+  for (const user of [standIn, acting, corporate, hr, admin, { ...supervisor, scope: 'organisation' }]) assert(!items(user).includes('/my-team'));
   assert(!items(corporate).includes('/payroll'));
   assert(items(admin).includes('/application-access'));
   assert.equal(current(hr, '/leave', '?tab=records'), '/leave?tab=balances');

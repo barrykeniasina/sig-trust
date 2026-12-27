@@ -2,7 +2,7 @@ import { may, type User } from './auth';
 import {
   BarChart3, Blocks, CalendarCheck, CalendarDays, CalendarPlus, ClipboardCheck, Clock,
   Megaphone, ContactRound, FileText, Files, ListChecks, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
-  ShieldCheck, Trash2, UserCheck, Workflow, type LucideIcon,
+  ShieldCheck, Trash2, UserCheck, Users, Workflow, type LucideIcon,
 } from 'lucide-react';
 
 // Route permissions remain independent of the shortcuts displayed in each menu.
@@ -16,6 +16,8 @@ export const routeAccess = {
     || (may(u, 'attendance_review') && may(u, 'attendance_review', 'update')) || (may(u, 'absence') && may(u, 'absence', 'update')),
   '/me': (u) => may(u, 'self_service'),
   '/my-leave': (u) => may(u, 'my_leave') && !!u.employee_id,
+  // Supervisors only. Standing in for one does not open it for now.
+  '/my-team': (u) => u.scope === 'team' && may(u, 'reports'),
   '/today': (u) => may(u, 'reports') && (u.scope !== 'own' || !!u.acting_for?.length),
   '/reports': (u) => may(u, 'reports'),
   '/summary': (u) => may(u, 'reports'),
@@ -74,6 +76,7 @@ const groups: Group[] = [
   {
     group: 'My Team',
     items: [
+      page('/my-team', 'Team Overview & Calendar', Users),
       page('/today', 'Today’s Attendance', Clock),
       page('/organisation', 'Reporting Lines', Network, u => !!u.reporting_access, '?view=reporting-lines'),
     ],
