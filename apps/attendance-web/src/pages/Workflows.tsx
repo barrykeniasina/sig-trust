@@ -229,6 +229,48 @@ function AddWorkflow({ type, data, onClose, onAdded }: { type: Type; data: Data;
   </dialog>;
 }
 
+/** Every unit the reader covers: an office or team can be prepared before the Workflow module is on. */
+function AddParty({ data, onClose, onAdded }: { data: Data; onClose: () => void; onAdded: (name: string) => void }) {
+  const { user } = useAuth();
+  const [place, setPlace] = useState(ANYWHERE);
+  const [kind, setKind] = useState('office');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const unit = data.places.find(p => p.id === lowest(place));
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (!unit) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/approval-parties', { method: 'POST', body: { unit_id: unit.id, kind, name: name.trim() } });
+      onAdded(name.trim());
+    } catch (e) {
+      setError(explain(e));
+      setBusy(false);
+    }
+  }
+  return <dialog ref={dialog} className="form-dialog" aria-labelledby="wf-add-party" onClose={onClose} onCancel={e => { if (busy) e.preventDefault(); }}>
+    <form onSubmit={add}>
+      <h2 id="wf-add-party">Add office or team</h2>
+      <p className="muted">Choose where it belongs. It is added to the lowest one you choose.</p>
+      <Notice kind="error">{error}</Notice>
+      <UnitFilters units={data.places} place={place} onChange={p => { setPlace(p); setError(''); }} />
+      <label>Type<select value={kind} onChange={e => setKind(e.target.value)}><option value="office">Office</option><option value="team">Team</option></select></label>
+      <label>Name<input required minLength={2} maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
+      {unit && !unit.module_on && <p className="wf-warn">The Workflow module is off for {unit.name}. You can add this now, but {unit.name} cannot use its own workflow until {user.role === 'super_admin'
+        ? <>it is on under <Link to="/modules">Modules</Link>.</> : 'the Administrator turns it on.'}</p>}
+      <div className="form-dialog-actions">
+        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+        <button className="primary" disabled={busy || !unit || name.trim().length < 2}>{busy ? 'Adding…' : 'Add'}</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 /** Check mode: the present approval beside the workflow's. */
 function Checks({ checks }: { checks: Check[] }) {
   const gaps = checks.filter(c => c.unresolved).length;
@@ -454,7 +496,7 @@ function partyUsage(data: Data) {
 }
 
 function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run: Run; canEdit: boolean }) {
-  const [form, setForm] = useState({ kind: 'office', unit: '', name: '' });
+  const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('');
   const { uses, workflows } = partyUsage(data);
   const selected = workflows.find(w => String(w.id) === filter);
@@ -485,6 +527,7 @@ function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run:
             <option value="closed">Closed</option>
           </select>
         </label>
+        {canEdit && data.places.length > 0 && <button className="primary" disabled={busy} onClick={() => setAdding(true)}><Plus size={14} aria-hidden /> Add office or team</button>}
       </div>
       <div className="wf-party-grid wf-party-columns" aria-hidden="true">
         <span>Office or team</span><span>Workflow and step</span><span>Current members</span>
@@ -492,17 +535,11 @@ function Parties({ data, busy, run, canEdit }: { data: Data; busy: boolean; run:
       {!rows.length && <p className="empty">{data.parties.length ? 'No offices or teams match this filter.' : 'None recorded.'}</p>}
       {rows.map(({ party, visible, earlier }) => <PartyRow key={party.id} party={party} uses={visible}
         earlier={selected?.status === 'retired' ? [] : earlier} busy={busy} run={run} canEdit={canEdit} />)}
-      {canEdit && data.units.length > 0 && <form className="module-form" onSubmit={e => {
-        e.preventDefault();
-        void run(() => api('/approval-parties', { method: 'POST', body: { unit_id: Number(form.unit), kind: form.kind, name: form.name.trim() } }), `${form.name.trim()} added.`)
-          .then(ok => ok && setForm({ ...form, name: '' }));
-      }}>
-        <label>Add<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}><option value="office">Office</option><option value="team">Team</option></select></label>
-        <label>Unit<select required value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })}>
-          <option value="">Choose…</option>{data.units.map(u => <option key={u.id} value={u.id}>{u.path}</option>)}</select></label>
-        <label>Name<input required minLength={2} maxLength={100} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
-        <button disabled={busy}><Plus size={14} /> Add</button>
-      </form>}
+      {adding && <AddParty data={data} onClose={() => setAdding(false)} onAdded={name => {
+        setAdding(false);
+        setFilter('');
+        void run(async () => undefined, `${name} added.`);
+      }} />}
     </section>
   );
 }

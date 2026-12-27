@@ -10,7 +10,7 @@ How to take a code change to the UAT server `sig-icttimeapp1` (`192.168.4.87`).
 | 1. Prepare the version | Laptop (WSL) | you | |
 | 2. Check the code | Laptop | you | 1 minute |
 | 3. Build the package | Laptop, with internet | you | about 5 minutes |
-| 4. Test the upgrade offline | Laptop | you | 15 to 20 minutes |
+| 4. Test the upgrade offline | Laptop | you | about 1 hour (2.5 minutes for each version) |
 | 5. Commit and push | Laptop | you | |
 | 6. Copy to the server | Laptop to server | `timetrack` | 1 to 10 minutes |
 | 7. Install | Server | `sigtrust` | about 5 minutes, SIG TAMS stops for part of it |
@@ -256,8 +256,8 @@ Leave passwords, keys and staff details out of messages when you ask for help.
 
 The safest way is to correct the problem in a new version. If the system cannot be used and you must go back:
 
-**This deletes everything recorded after the backup, clock-ins included.** Tested offline on 21 December 2026, from
-1.1.13 back to 1.1.12, but not on the real server. Use the backup made just before the update: its `VERSION` file must
+**This deletes everything recorded after the backup, clock-ins included.** Tested offline on 27 December 2026, from
+1.1.28 back to 1.1.27, but not on the real server. Use the backup made just before the update: its `VERSION` file must
 show the older version.
 
 ```bash
@@ -267,3 +267,7 @@ cat backups/<name>/VERSION                                         # must show 1
 tar -xf /var/tmp/sig-trust-uat-1.1.12-update.tar -C /opt/sigtrust  # the older version
 ./uat.sh restore backups/<name>                                    # asks you to type "restore"
 ```
+
+**From 1.1.28 back to 1.1.27:** after `restore` (it also puts back `uat.env` from the backup), check that `uat.env`
+does not say `ATTENDANCE_NAME=workforce`. If it does, set `sigtams` and run `./uat.sh start`. Version 1.1.27 answers
+on one main name and `sigtime-` only, so with `workforce` the `sigtams-` address would stop working.

@@ -145,6 +145,8 @@ class WorkflowTest extends TestCase
             $this->postJson(self::URL.'/approval-parties', ['unit_id' => 2, 'kind' => 'team', 'name' => 'T'])->assertForbidden();
         }
         $this->actingAs($this->u['admin'])->postJson(self::URL.'/workflows', ['unit_id' => 9] + $data)->assertUnprocessable()->assertJsonPath('error', 'MODULE_OFF');
+        // An office can be prepared where the module is still off.
+        $this->postJson(self::URL.'/approval-parties', ['unit_id' => 9, 'kind' => 'office', 'name' => 'Early office'])->assertCreated();
         $id = $this->postJson(self::URL.'/workflows', $data)->assertCreated()->json('id');
         $this->postJson(self::URL.'/workflows', $data)->assertConflict();
         $this->getJson(self::URL.'/workflows')->assertOk()->assertJsonPath('workflows.0.status', 'draft')->assertJsonCount(2, 'workflows.0.steps')

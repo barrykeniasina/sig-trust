@@ -498,13 +498,14 @@ backup_upload() {
 }
 # Reminders to clock out, before each schedule ends (ATTENDANCE_CLOCKOUT_REMINDER_MINUTES), and
 # web clock-in photos cleared after ATTENDANCE_WEB_CLOCK_PHOTO_DAYS (1.1.25). From 1.1.26 also the
-# other background work: late approval steps, Application access groups and the directory.
+# other background work: late approval steps, Application access groups and the directory. From 1.1.28
+# also email copies of announcements and circulars, 25 at a time.
 reminders() {
   load_settings
   job_lock reminders 6 || return 0
   local job failed=0
   # Each command decides itself whether it is due. One failure must not stop the others.
-  for job in attendance:clockout-reminders attendance:web-clock-photos attendance:approvals access:sync workforce:refresh; do
+  for job in attendance:clockout-reminders attendance:web-clock-photos attendance:approvals access:sync workforce:notice-mail workforce:refresh; do
     [[ $job != workforce:refresh || ${WORKFORCE_REPORTING_ENABLED:-false} == true ]] || continue
     dc exec -T attendance-api php artisan "$job" < /dev/null || { stamp "$job failed"; failed=1; }
   done
