@@ -8,21 +8,24 @@ use Illuminate\Console\Command;
 final class CalendarRead extends Command
 {
     protected $signature = 'attendance:calendar-read';
-    protected $description = 'Refresh due pilot Outlook calendars without writing to Microsoft 365';
+    protected $description = 'Refresh due Outlook calendars without writing to Microsoft 365';
 
     public function handle(CalendarPilot $pilot): int
     {
         if (! $pilot->enabled()) {
-            $this->info('Calendar pilot disabled or unconfigured.');
+            $this->info('Calendar reads disabled or unconfigured.');
 
             return self::SUCCESS;
         }
+        $start = microtime(true);
         $failed = 0;
-        foreach ($pilot->ids() as $id) {
+        $ids = $pilot->ids();
+        foreach ($ids as $id) {
             if (! $pilot->sync($id)) {
                 $failed++;
             }
         }
+        $this->info(sprintf('Checked %d eligible staff in %.1f seconds.', count($ids), microtime(true) - $start));
         $this->info("Calendar read complete. Failed or locked mailboxes: $failed");
 
         $warnings = count(array_filter($pilot->status()['staff'], fn ($row) => $row['reply_error'] !== null));

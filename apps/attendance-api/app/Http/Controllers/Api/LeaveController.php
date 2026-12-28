@@ -40,9 +40,9 @@ class LeaveController extends Controller
             return ['employee' => false, 'year' => $year, 'types' => [], 'balances' => [], 'requests' => []];
         }
         $balances = $this->leave->balances([(string) $user->employee_id], $year)[(string) $user->employee_id] ?? [];
-        $pilot = config('attendance.calendar.pilot') ? app(CalendarPilot::class) : null;
+        $pilot = app(CalendarPilot::class);
         $now = now(config('attendance.timezone'));
-        $calendar = $pilot?->suggestions((string) $user->employee_id, $now);
+        $calendar = $pilot->suggestions((string) $user->employee_id, $now);
 
         return [
             'employee' => true,

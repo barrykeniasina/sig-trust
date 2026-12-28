@@ -5,7 +5,6 @@ namespace App\Services\Microsoft;
 use App\Models\Employee;
 use App\Models\LeaveRecord;
 use App\Models\LeaveRequest;
-use App\Models\User;
 use App\Services\Attendance\WorkCalendar;
 use App\Support\Audit;
 use Illuminate\Support\Carbon;
@@ -13,13 +12,20 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** An opt-in, read-only overlay. Nothing here writes attendance, leave or Outlook events. */
+/** Read-only availability for active, uniquely linked staff. Nothing here writes attendance, leave or Outlook events. */
 final class CalendarPilot
 {
     private const SETTING = 'outlook.pilot';
     private array $options;
 
-    public function __construct(private readonly CalendarReader $reader)
+    private ?array $roster = null;
+
+    public function __construct(private readonly CalendarReader $reader, private readonly CalendarRoster $directory)
+    {
+        $this->reloadSettings();
+    }
+
+    private function reloadSettings(): void
     {
         $raw = DB::table('settings')->where('key', self::SETTING)->value('value');
         $this->options = json_decode($raw ?? '{}', true) + ['enabled' => false, 'minutes' => 15, 'generation' => ''];
@@ -27,7 +33,7 @@ final class CalendarPilot
 
     public function configure(bool $enabled, int $minutes, string $actor): void
     {
-        abort_if($enabled && (! GraphApp::configured() || ! $this->ids()), 422);
+        abort_if($enabled && (! GraphApp::configured() || ! CalendarRoster::tenantMatches()), 422);
         $this->options = ['enabled' => $enabled, 'minutes' => $minutes,
             'generation' => $enabled === $this->options['enabled'] ? $this->options['generation'] : Str::random(20)];
         DB::table('settings')->updateOrInsert(['key' => self::SETTING], [
@@ -36,33 +42,34 @@ final class CalendarPilot
         Audit::record($actor, 'calendar.settings', null, compact('enabled', 'minutes'));
     }
 
+    private function roster(): array
+    {
+        return $this->roster ??= $this->directory->rows();
+    }
+
     public function ids(): array
     {
-        return config('attendance.calendar.pilot', []);
+        return array_column(array_filter($this->roster(), fn ($row) => $row['mailbox'] !== null), 'employee_id');
     }
 
     public function enabled(): bool
     {
-        return $this->options['enabled'] && GraphApp::configured() && $this->ids();
+        return $this->options['enabled'] && GraphApp::configured() && CalendarRoster::tenantMatches();
     }
 
-    /** No email guessing. Require one unambiguous directory identity. */
     private function mailbox(string $id): ?string
     {
-        $staff = Employee::notDeleted()->find($id);
-        if (! $staff?->isActive() || $staff->isHeld()) {
-            return null;
-        }
-        $links = User::where('employee_id', $id)->where('active', true)->pluck('entra_object_id')
-            ->push($staff->entra_object_id)->filter()->map(fn ($v) => strtolower($v))->unique();
-        $oid = $links->first();
-        if ($links->count() !== 1 || ! Str::isUuid($oid)
-            || Employee::where('entra_object_id', $oid)->where('employee_id', '<>', $id)->exists()
-            || User::where('entra_object_id', $oid)->where('active', true)->where('employee_id', '<>', $id)->exists()) {
-            return null;
+        if ($this->roster === null) {
+            return $this->directory->mailbox($id);
         }
 
-        return $oid;
+        return $this->roster[$id]['mailbox'] ?? null;
+    }
+
+    private function cache()
+    {
+        // The local scheduler and web API run in different containers.
+        return Cache::store(app()->environment('local') && Cache::getDefaultDriver() === 'file' ? 'outlook' : null);
     }
 
     private function key(string $id): string
@@ -97,18 +104,22 @@ final class CalendarPilot
 
     public function sync(string $id, bool $force = false): bool
     {
-        if (! $this->enabled() || ! in_array($id, $this->ids(), true)) {
+        if (! $this->enabled() || ! ($mailbox = $this->mailbox($id))) {
+            return false;
+        }
+        // A sequential run can span several minutes. Respect a disable or relink during the run.
+        $this->reloadSettings();
+        if (! $this->enabled() || ($this->directory->rows($id, $mailbox)[$id]['mailbox'] ?? null) !== $mailbox) {
             return false;
         }
         $key = $this->key($id);
-        $lock = Cache::lock($key.':lock', 300);
+        $lock = $this->cache()->lock($key.':lock', 300);
         if (! $lock->get()) {
             return false;
         }
         try {
             $now = now(config('attendance.timezone'));
-            $previous = Cache::get($key, []);
-            $mailbox = $this->mailbox($id);
+            $previous = $this->cache()->get($key, []);
             if (($previous['mailbox'] ?? null) !== $mailbox) {
                 $previous = [];
             }
@@ -116,39 +127,35 @@ final class CalendarPilot
                 return true;
             }
             $state = ['attempt' => $now->timestamp, 'mailbox' => $mailbox, 'error' => null];
-            if (! $mailbox) {
-                $state['error'] = 'Check active staff and Entra link';
-            } else {
-                $own = LeaveRecord::where('employee_id', $id)->whereNotNull('outlook_event_id')->pluck('outlook_event_id')->all();
+            $own = LeaveRecord::where('employee_id', $id)->whereNotNull('outlook_event_id')->pluck('outlook_event_id')->all();
+            try {
+                $state['events'] = $this->reader->read($mailbox, $now, $own);
+                // MailboxSettings.Read can be unavailable even when Calendars.Read works.
                 try {
-                    $state['events'] = $this->reader->read($mailbox, $now, $own);
-                    // MailboxSettings.Read can be unavailable even when Calendars.Read works.
-                    try {
-                        $reply = $this->reader->automaticReply($mailbox, $now);
-                        if ($reply) {
-                            $reply['expected_return'] = $this->expectedReturn($id, $reply);
-                            $state['events'][] = $reply;
-                        }
-                    } catch (\Throwable $e) {
-                        $state['reply_error'] = $e->getCode() === 403
-                            ? 'Automatic replies access denied' : 'Automatic replies unavailable';
+                    $reply = $this->reader->automaticReply($mailbox, $now);
+                    if ($reply) {
+                        $reply['expected_return'] = $this->expectedReturn($id, $reply);
+                        $state['events'][] = $reply;
                     }
-                    CalendarHistory::capture($id, $mailbox, $now, $state['events'], isset($state['reply_error']));
-                    OutlookNotices::capture($id, hash('sha256', $mailbox), $now, $state['events'], isset($state['reply_error']));
-                    $state['success'] = $now->timestamp;
                 } catch (\Throwable $e) {
-                    // Never log an event, Graph response, access token or mailbox address.
-                    $state['error'] = match ($e->getCode()) {
-                        401, 403 => 'Calendar access denied', 404 => 'Mailbox unavailable',
-                        429 => 'Graph busy, retry next run', default => 'Calendar read failed',
-                    };
-                    $state['success'] = $previous['success'] ?? null;
-                    if (! in_array($e->getCode(), [401, 403, 404], true)) {
-                        $state['events'] = $previous['events'] ?? [];
-                    }
+                    $state['reply_error'] = $e->getCode() === 403
+                        ? 'Automatic replies access denied' : 'Automatic replies unavailable';
+                }
+                CalendarHistory::capture($id, $mailbox, $now, $state['events'], isset($state['reply_error']));
+                OutlookNotices::capture($id, hash('sha256', $mailbox), $now, $state['events'], isset($state['reply_error']));
+                $state['success'] = $now->timestamp;
+            } catch (\Throwable $e) {
+                // Never log an event, Graph response, access token or mailbox address.
+                $state['error'] = match ($e->getCode()) {
+                    401, 403 => 'Calendar access denied', 404 => 'Mailbox unavailable',
+                    429 => 'Graph busy, retry next run', default => 'Calendar read failed',
+                };
+                $state['success'] = $previous['success'] ?? null;
+                if (! in_array($e->getCode(), [401, 403, 404], true)) {
+                    $state['events'] = $previous['events'] ?? [];
                 }
             }
-            Cache::put($key, $state, 86400);
+            $this->cache()->put($key, $state, 86400);
 
             return ! $state['error'];
         } finally {
@@ -159,11 +166,11 @@ final class CalendarPilot
     /** Historical access follows current enrolment and identity, even after a cache restart. */
     public function reportSource(string $id, Carbon $now): ?array
     {
-        if (! $this->enabled() || ! in_array($id, $this->ids(), true) || ! ($mailbox = $this->mailbox($id))) {
+        if (! $this->enabled() || ! ($mailbox = $this->mailbox($id))) {
             return null;
         }
-        $state = Cache::get($this->key($id), []);
-        if (in_array($state['error'] ?? null, ['Calendar access denied', 'Mailbox unavailable'], true)) {
+        $state = $this->cache()->get($this->key($id), []);
+        if (($state['mailbox'] ?? null) === $mailbox && in_array($state['error'] ?? null, ['Calendar access denied', 'Mailbox unavailable'], true)) {
             return null;
         }
         $fresh = $this->fresh($state, $now) && $state['mailbox'] === $mailbox;
@@ -179,14 +186,21 @@ final class CalendarPilot
     public function status(): array
     {
         $rows = [];
-        foreach ($this->ids() as $id) {
-            $state = Cache::get($this->key($id), []);
-            $rows[] = ['employee_id' => $id, 'attempt' => $this->time($state['attempt'] ?? null),
-                'success' => $this->time($state['success'] ?? null), 'error' => $state['error'] ?? null, 'reply_error' => $state['reply_error'] ?? null];
+        foreach ($this->roster() as $row) {
+            $mailbox = $row['mailbox'];
+            unset($row['mailbox']);
+            $state = $mailbox ? $this->cache()->get($this->key($row['employee_id']), []) : [];
+            if (($state['mailbox'] ?? null) !== $mailbox) {
+                $state = [];
+            }
+            $rows[] = $row + ['attempt' => $this->time($state['attempt'] ?? null),
+                'success' => $this->time($state['success'] ?? null), 'error' => $state['error'] ?? null,
+                'reply_error' => $state['reply_error'] ?? null];
         }
+        usort($rows, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
 
         return ['enabled' => $this->options['enabled'], 'minutes' => $this->options['minutes'],
-            'ready' => GraphApp::configured() && (bool) $rows, 'staff' => $rows];
+            'ready' => GraphApp::configured() && CalendarRoster::tenantMatches(), 'staff' => $rows];
     }
 
     private function fresh(array $state, Carbon $now): bool
@@ -223,11 +237,14 @@ final class CalendarPilot
     /** Caller must first scope employees. Never return Graph identifiers. */
     public function view(string $id, Carbon $now, bool $personal = false, ?string $approved = null): ?array
     {
-        if (! $this->enabled() || ! in_array($id, $this->ids(), true)) {
+        if (! $this->enabled() || ! ($mailbox = $this->mailbox($id))) {
             return null;
         }
-        $state = Cache::get($this->key($id), []);
-        $fresh = $this->fresh($state, $now) && ($state['mailbox'] ?? null) === $this->mailbox($id);
+        $state = $this->cache()->get($this->key($id), []);
+        if (($state['mailbox'] ?? null) !== $mailbox) {
+            $state = [];
+        }
+        $fresh = $this->fresh($state, $now);
         $result = ['updated' => $this->time($state['success'] ?? null), 'stale' => ! $fresh, 'reply_unavailable' => $fresh && isset($state['reply_error']), 'events' => []];
         if (! $fresh) {
             return $result;
@@ -245,7 +262,7 @@ final class CalendarPilot
                 continue;
             }
             $token = $this->token($event);
-            if ($personal && Cache::has($this->key($id).':dismiss:'.$token)) {
+            if ($personal && $this->cache()->has($this->key($id).':dismiss:'.$token)) {
                 continue;
             }
             $result['events'][] = [
@@ -266,7 +283,7 @@ final class CalendarPilot
     {
         $view = $this->view($id, now(config('attendance.timezone')), true);
         abort_unless(in_array($token, array_column($view['events'] ?? [], 'key'), true), 404);
-        Cache::put($this->key($id).':dismiss:'.$token, true, 91 * 86400);
+        $this->cache()->put($this->key($id).':dismiss:'.$token, true, 91 * 86400);
     }
 
     public function title(string $id, string $token): ?string
@@ -277,7 +294,7 @@ final class CalendarPilot
         if (! ($visible['shared'] ?? false)) {
             return null;
         }
-        $state = Cache::get($this->key($id));
+        $state = $this->cache()->get($this->key($id));
         foreach ($state['events'] ?? [] as $event) {
             if ($this->token($event) === $token && $this->fresh($state, $now) && $state['mailbox'] === $this->mailbox($id)) {
                 try {

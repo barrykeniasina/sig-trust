@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\SigApplicationController;
 use App\Http\Controllers\Api\ApplicationAccessController;
 use App\Http\Controllers\Api\HomeController;
 use App\Http\Controllers\Api\MyApprovalController;
@@ -203,6 +204,12 @@ Route::prefix('attendance/api')->group(function () {
 
         Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope'])
             ->post('/people/{employeeId}/calendar/review', [CalendarController::class, 'review'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
+
+        Route::get('/me/applications', [SigApplicationController::class, 'mine']);
+        Route::get('/sig-applications', [SigApplicationController::class, 'index']);
+        Route::get('/sig-applications/groups', [SigApplicationController::class, 'groups']);
+        Route::post('/sig-applications', [SigApplicationController::class, 'save']);
+        Route::put('/sig-applications/{id}', [SigApplicationController::class, 'save'])->whereNumber('id');
 
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {

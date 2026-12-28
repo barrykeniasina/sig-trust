@@ -64,6 +64,7 @@ class EntraAuthController extends Controller
         }
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->put('sig_apps_oid', strtolower($claims['oid']));
         Audit::record(Audit::actorFor($user), 'login.succeeded', null, ['method' => 'entra']);
         app(\App\Services\Identity\ApplicationAccess::class)->observe($user, 'microsoft');
 

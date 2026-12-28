@@ -46,3 +46,8 @@ Artisan::command('workforce:notice-mail', function (\App\Services\Notifications\
     $mail->deliver();
 })->purpose('Deliver due announcements and circulars');
 Schedule::command('workforce:notice-mail')->everyMinute()->withoutOverlapping(15);
+
+// UAT invokes the same command inside its existing signins job.
+if (app()->environment('local')) {
+    Schedule::command('attendance:calendar-read')->everyFifteenMinutes()->withoutOverlapping(60)->runInBackground();
+}

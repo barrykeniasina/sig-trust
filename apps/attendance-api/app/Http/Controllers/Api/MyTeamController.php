@@ -29,7 +29,7 @@ final class MyTeamController
             ->header('Cache-Control', 'private, no-store');
     }
 
-    /** GET /me/team/today: counts only. Names are on Today's Attendance. */
+    /** GET /me/team/today: counts and an attendance category per team member. */
     public function today(Request $request)
     {
         abort_unless(MyTeam::allowed($request->user()), 403);

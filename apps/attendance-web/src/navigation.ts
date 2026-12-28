@@ -1,6 +1,6 @@
 import { may, type User } from './auth';
 import {
-  BarChart3, Blocks, CalendarCheck, CalendarDays, CalendarPlus, ClipboardCheck, Clock,
+  BarChart3, LayoutGrid, Blocks, CalendarCheck, CalendarDays, CalendarPlus, ClipboardCheck, Clock,
   Megaphone, ContactRound, FileText, Files, FolderOpen, ListChecks, IdCard, KeyRound, Mail, Network, Scale, ScrollText, Settings,
   ShieldCheck, Trash2, UserCheck, Users, Workflow, type LucideIcon,
 } from 'lucide-react';
@@ -8,6 +8,8 @@ import {
 // Route permissions remain independent of the shortcuts displayed in each menu.
 type Access = (user: User) => boolean;
 export const routeAccess = {
+  '/applications': u => !!u.application_login,
+  '/manage-applications': u => u.role === 'super_admin',
   '/announcements': u => may(u, 'notice_board'),
   '/manage-notices': u => u.scope !== 'own' && may(u, 'notices'),
   '/my-requests': (u) => !!u.employee_id && (may(u, 'my_leave') || may(u, 'self_service')),
@@ -59,6 +61,7 @@ const groups: Group[] = [
       page('/me', 'My Attendance', CalendarCheck),
       page('/my-leave', 'My Leave', CalendarPlus),
       page('/announcements', 'Announcements & Circulars', Megaphone),
+      page('/applications', 'SIG Applications', LayoutGrid),
       page('/me', 'My Identity', IdCard, u => !!u.employee_id, '?tab=identity'),
       page('/corrections', 'My Corrections', ClipboardCheck, u => !may(u, 'attendance_review')),
       page('/absence', 'My Absence & Lateness', FileText, u => !may(u, 'absence')),
@@ -109,6 +112,7 @@ const groups: Group[] = [
       page('/workflows', 'Approval Workflows', Workflow),
       page('/modules', 'Modules', Blocks),
       page('/application-access', 'Application Access', KeyRound),
+      page('/manage-applications', 'Manage SIG Applications', LayoutGrid),
       page('/manage-notices', 'Manage Notices', Megaphone),
       page('/email-delivery', 'Email Delivery', Mail),
       page('/audit', 'Audit Trail', ScrollText),

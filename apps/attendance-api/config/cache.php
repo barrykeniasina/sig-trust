@@ -47,6 +47,12 @@ return [
             'lock_table' => env('DB_CACHE_LOCK_TABLE'),
         ],
 
+        'outlook' => [
+            'driver' => 'file',
+            'path' => storage_path('framework/outlook'),
+            'lock_path' => storage_path('framework/outlook'),
+        ],
+
         'file' => [
             'driver' => 'file',
             'path' => storage_path('framework/cache/data'),

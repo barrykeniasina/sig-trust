@@ -29,7 +29,7 @@ COPY docker/entrypoint.sh /usr/local/bin/sig-entrypoint
 WORKDIR /var/www/html
 COPY --from=vendor --chown=www-data:www-data /app /var/www/html
 RUN rm -rf tests .env .env.example && chmod +x /usr/local/bin/sig-entrypoint \
-    && mkdir -p storage/framework/cache storage/framework/views storage/framework/sessions storage/logs \
+    && mkdir -p storage/framework/outlook storage/framework/cache storage/framework/views storage/framework/sessions storage/logs \
     && chown -R www-data:www-data storage bootstrap/cache
 
 USER www-data

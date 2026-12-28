@@ -17,8 +17,8 @@ SIG Workforce runs in the local Docker environment. The portal reads groups link
 | 5. [Workflow management and cross-group approvals](#phase-5--workflow-management-and-cross-group-approvals) | In progress | Annual Leave runs in local Docker. Holiday Passage remains a separate simulation. |
 | 5A. [Approval routes for ICTS leave](#phase-5a--approval-routes-for-icts-leave) | Published locally | ICTS Annual Leave version 3 routes through the Management Team, Director Team and Corporate Team. [Deputies and the Director start later](#different-routes-for-different-staff). |
 | 5B. [Holiday Passage](#holiday-passage-follows-separately) | Awaiting MoFT decisions | Confirm eligibility, financial delegation and the Finance and Payroll teams. |
-| 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce` for MoFT, starting with ICTS. Compare membership before enforcing access. |
-| 6. [Workforce portal, My Team and leave rollout](sig-workforce-phase-6.md) | 6A through 6A.2 and 6B.2 through 6B.5 built locally | 6A reorganises menus. [6A.1](sig-workforce-phase-6.md#6a1--personalised-home) adds personalised Home. [6A.2](sig-workforce-phase-6.md#6a2--announcements-and-circulars) adds announcements and downloadable circulars. [6B.2](sig-workforce-phase-6.md#6b2-my-requests) adds My Requests. [6B.3](sig-workforce-phase-6.md#6b3-my-approvals) adds My Approvals. [6B.4](sig-workforce-phase-6.md#6b4-my-team) adds My Team with a calendar for supervisors. [6B.5](sig-workforce-phase-6.md#6b5-my-documents) adds My Documents. **Next up is B6 Other SIG Applications.** Scoped team views, documents and application links follow. 6C introduces the service catalogue and forms. Validate team scope and publish approved leave routes during rollout. |
+| 5C. [Application access and Entra identity governance](#phase-5c--application-access-and-entra-identity-governance) | **In progress** | One access group per ministry. Monitoring is built locally; enforcement is not. Pilot `GrpSIGWorkforce-MOFT` for MoFT, starting with ICTS. Compare membership before enforcing access. |
+| 6. [Workforce portal, My Team and leave rollout](sig-workforce-phase-6.md) | 6A through 6A.2 and 6B.2 through 6B.6 built locally | 6A reorganises menus. [6A.1](sig-workforce-phase-6.md#6a1--personalised-home) adds personalised Home. [6A.2](sig-workforce-phase-6.md#6a2--announcements-and-circulars) adds announcements and downloadable circulars. [6B.2](sig-workforce-phase-6.md#6b2-my-requests) adds My Requests. [6B.3](sig-workforce-phase-6.md#6b3-my-approvals) adds My Approvals. [6B.4](sig-workforce-phase-6.md#6b4-my-team) adds My Team with a calendar for supervisors. [6B.5](sig-workforce-phase-6.md#6b5-my-documents) adds My Documents. [6B.6 SIG Applications](sig-workforce-phase-6.md#6b6-sig-applications) lists verified group-based links. 6C introduces the service catalogue and forms. Validate team scope and publish approved leave routes during rollout. |
 | 7. Executive reporting | Planned | Aggregated workforce measures with scoped access. |
 | 8. UAT | 1.1.27 installed 27 December 2026. 1.1.28 (portal, new address) in preparation | Release package, migration checks, acceptance evidence and rollback. |
 
@@ -617,7 +617,7 @@ Built 27 December 2026 for UAT 1.1.27. The Administrator chooses **View as…** 
 | Staff | Team and supervisor for the 33 linked officers, found by work email because employee numbers differ between systems |
 | Modules | Directory for MoFT and ICTS. Workflow for ICTS only |
 | Staff groups | `MoFT-AllStaff` for MoFT and `ICTSU-GrpIT` for ICTS, approved for the directory |
-| Application access | `GrpSIGWorkforce` for MoFT, monitor only |
+| Application access | `GrpSIGWorkforce-MOFT` for MoFT, monitor only |
 | Roles | Advisor (attendance only) for David Air and Lewis Harold Herbertson when they have an Officer login. Workflow Publishing Administrator, and the rule that a second person publishes |
 | Annual Leave | The Director office, the four approval teams and version 3's steps, saved as a draft |
 
@@ -784,6 +784,8 @@ The AD administrator creates the security group **`GrpSIGWorkforce`** in an AD o
 
 After sync, verify the group in the approved SIG tenant, compare its direct members with the roster and record its Entra group Object ID and owner. The administrator enters the group ID for the ministry in **Administration → Application access**. Workforce should read member Object IDs from Entra automatically. No individual Object ID entry is needed for the Director or other staff.
 
+**28 December 2026.** A read-only Entra lookup confirmed the current display name `GrpSIGWorkforce-MOFT` for the same Object ID. The membership figures below are from 26 December.
+
 **Checked 26 December 2026.** `GrpSIGWorkforce`, Object ID `c2ca1fdb-2bd9-4b52-9501-555bf45fda07`, is a security group synced from AD with 31 direct user members and no nested groups. None is disabled or a guest. Entra holds no employee number for any of them, so HR must confirm each link. One member is outside the ICTS directory group, and HR should confirm that this is intended.
 
 ### Monitoring as built
@@ -816,7 +818,7 @@ After sync, verify the group in the approved SIG tenant, compare its direct memb
 
 | Organisation | Access group | State |
 |---|---|---|
-| Ministry of Finance and Treasury | `GrpSIGWorkforce` | Monitor only |
+| Ministry of Finance and Treasury | `GrpSIGWorkforce-MOFT` | Monitor only |
 | Each further ministry | Its own group, for example `GrpSIGWorkforce-Health` | Added when that ministry starts |
 | Whole of government | One group for people who cover every ministry | Optional, not created |
 
@@ -838,7 +840,7 @@ A separate SIG Workflow application would use its own access groups. The Workflo
 | What can the person see or change? | Workforce role, organisational scope and enabled modules |
 | Who can act on a particular request? | The saved approval route, confirmed supervisor, current office or team appointments and valid stand-ins |
 
-For example, Gideon's membership in `GrpSIGWorkforce` makes him eligible to use Workforce. `ICTSU-GrpIT` places him in ICTS. His confirmed manager is Barry. Adding the application group must never place its entire membership under one division or grant HR, administrator or approval authority. Keep the **Ministry or agency** and **Division** filters. Entra Company and Department do not determine placement.
+For example, Gideon's membership in `GrpSIGWorkforce-MOFT` makes him eligible to use Workforce. `ICTSU-GrpIT` places him in ICTS. His confirmed manager is Barry. Adding the application group must never place its entire membership under one division or grant HR, administrator or approval authority. Keep the **Ministry or agency** and **Division** filters. Entra Company and Department do not determine placement.
 
 ### Implementation sequence
 
@@ -871,7 +873,7 @@ When a confirmed removal or disablement is detected, revoke application access a
 - [ ] An incomplete sync triggers a warning without mass revocation (done in monitoring). Stale data, emergency access and rollback are tested under enforcement.
 - [ ] Gideon's and Jacinta's Annual Leave routes still resolve correctly. An unavailable reviewer triggers review without automatic approval.
 
-Expand in stages from the ICTS pilot to MoFT HR, Finance and Payroll, then the remaining MoFT divisions, the Ministry of Public Service and other ministries and agencies. Repeat the roster and scope checks for each cohort in the shared Workforce deployment. A future SIG Applications Portal could use each application's access groups to list eligible systems while each application continues to enforce its own access rules.
+Expand in stages from the ICTS pilot to MoFT HR, Finance and Payroll, then the remaining MoFT divisions, the Ministry of Public Service and other ministries and agencies. Repeat the roster and scope checks for each cohort in the shared Workforce deployment. The local SIG Applications launcher uses each application's configured access groups to list eligible systems while each application continues to enforce its own access rules.
 
 ## Original ICTS pilot reference
 

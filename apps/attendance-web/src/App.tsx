@@ -1,3 +1,4 @@
+import { Applications, ManageApplications } from "./pages/Applications";
 import Notices from './pages/Notices';
 import Home from './pages/Home';
 import MyApprovals from './pages/MyApprovals';
@@ -129,6 +130,8 @@ function Portal() {
           <Route path="/workflows" element={<Guard show={routeAccess['/workflows']}><Workflows /></Guard>} />
           <Route path="/modules" element={<Guard show={routeAccess['/modules']}><Modules /></Guard>} />
           <Route path="/application-access" element={<Guard show={routeAccess['/application-access']}><ApplicationAccess /></Guard>} />
+          <Route path="/applications" element={<Guard show={routeAccess["/applications"]}><Applications /></Guard>} />
+          <Route path="/manage-applications" element={<Guard show={routeAccess["/manage-applications"]}><ManageApplications /></Guard>} />
           <Route path="/email-delivery" element={<Guard show={routeAccess['/email-delivery']}><EmailDelivery /></Guard>} />
           <Route path="/view-as" element={<Guard show={(u) => u.role === 'super_admin'}><ViewAs /></Guard>} />
           <Route path="/audit" element={<Guard show={routeAccess['/audit']}><Audit /></Guard>} />
@@ -167,6 +170,13 @@ function Shell({
   const atHome = location.pathname === '/home';
   const current = activeItem(groups, location.pathname, location.search);
   const currentGroup = groups.find(g => current && g.items.includes(current));
+  const pageLabel = current?.label ?? (location.pathname === '/view-as' ? 'View as' : 'Home');
+  const tabLabel = current?.to === '/my-requests' ? 'My Request' : pageLabel;
+
+  useEffect(() => {
+    document.title = `${tabLabel} . SIG Workforce`;
+    return () => { document.title = 'SIG Workforce'; };
+  }, [tabLabel]);
 
   // Decisions waiting for this person: checked on each page change and every five minutes.
   const decides = routeAccess['/my-approvals'](user);
@@ -334,7 +344,7 @@ function Shell({
             <Link to="/">SIG Workforce</Link>
             <ChevronRight size={13} aria-hidden />
             {currentGroup && <span className="ax-section-name">{currentGroup.group} <ChevronRight size={13} aria-hidden /></span>}
-            <span className="ax-breadcrumb-current">{current?.label ?? (location.pathname === '/view-as' ? 'View as' : 'Home')}</span>
+            <span className="ax-breadcrumb-current">{pageLabel}</span>
           </nav>
           <span className="ax-context-chip" title="Your access">
             <span className="ax-dot is-live" />

@@ -1,14 +1,16 @@
-# Outlook calendars in SIG Time
+# Outlook calendars in SIG Workforce
 
-## Read-only availability pilot (1.1.15)
+## Read-only availability
 
-See the [UAT pilot instructions](../deploy/uat/SIG-TRUST-UAT.md#outlook-calendar-pilot-1115)
-for the employee list, administrator switch, categories and connected acceptance checks.
+[Entra-linked staff](outlook-by-access-group.md) qualify automatically when calendars are enabled. The employee-number list has been retired. See the [UAT instructions](../deploy/uat/SIG-TRUST-UAT.md#outlook-calendars) for the administrator switch, categories and connected acceptance checks.
+
+Local Docker runs the reader every 15 minutes through the reporting scheduler. The API and scheduler share the dedicated Outlook cache volume. UAT runs the same reader through its existing sign-ins job. Both respect the configured refresh interval and the global switch.
+
 The reader uses [Graph calendarView](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview?view=graph-rest-1.0)
 and the existing Graph application identity. A signed-in user's delegated permission alone
 does not enable scheduled reads. Verify effective mailbox access with a test account.
 
-Only explicitly listed, active officers with a unique Entra link qualify. The scheduled
+Only active officers with a unique Entra link qualify. The scheduled
 read retrieves metadata only. A normal-sensitivity event with the officer's sharing category
 can reveal its title to a scoped approver on demand. The response is marked no-store.
 SIG Time does not save titles in its event cache, logs, reports or exported attendance.

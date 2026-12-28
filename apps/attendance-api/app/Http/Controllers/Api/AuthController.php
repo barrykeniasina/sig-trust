@@ -34,6 +34,7 @@ class AuthController extends Controller
             return response()->json(['error' => 'INVALID_CREDENTIALS'], 422);
         }
         RateLimiter::clear($key);
+        $request->session()->forget('sig_apps_oid');
         $request->session()->regenerate();
         /** @var User $user */
         $user = Auth::user();

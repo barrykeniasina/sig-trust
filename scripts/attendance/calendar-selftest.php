@@ -31,7 +31,7 @@ $id = 'SIG-CALENDAR-TEST';
 $oid = 'd194e2bc-2f79-4ff0-8df3-fbdfdbe8e2da';
 $now = Carbon::parse('2026-12-22 10:30', 'Pacific/Guadalcanal');
 Carbon::setTestNow($now);
-config(['attendance.calendar.pilot' => [$id, 'UNLINKED'], 'attendance.mail.tenant_id' => 'fake',
+config(['attendance.entra.tenant_id' => 'fake', 'attendance.mail.tenant_id' => 'fake',
     'attendance.mail.client_id' => 'fake', 'attendance.mail.client_secret' => 'fake',
     'attendance.mail.graph_url' => 'https://graph.example/v1.0', 'attendance.timezone' => 'Pacific/Guadalcanal']);
 app('cache')->setDefaultDriver('array');
@@ -103,7 +103,7 @@ try {
         check('HR settings denied', $e->getStatusCode() === 403);
     }
     $pilot->configure(true, 15, 'test');
-    check('only linked pilot staff', ! $pilot->sync('OUTSIDE') && ! $pilot->sync('UNLINKED') && ! $requests);
+    check('only active linked staff', ! $pilot->sync('OUTSIDE') && ! $pilot->sync('UNLINKED') && ! $requests);
     check('read all pages', $pilot->sync($id) && count($requests) === 3);
     check('bounded minimal query', str_contains($requests[0][1], '2026-12-15T00:00:00+11:00')
         && str_contains($requests[0][1], '2027-03-23T00:00:00+11:00') && ! preg_match('/subject|body|attendees|location/', $requests[0][1]));
@@ -199,11 +199,11 @@ try {
     check('dismiss only affects own list', ! $pilot->suggestions($id, $now)['events'] && count($pilot->view($id, $now)['events']) === 2);
     $mode = 'failed';
     check('failed second page marks stale', ! $pilot->sync($id, true) && $pilot->view($id, $now)['stale']
-        && $pilot->status()['staff'][0]['success'] === '2026-12-22 10:30');
+        && collect($pilot->status()['staff'])->firstWhere('employee_id', $id)['success'] === '2026-12-22 10:30');
     $mode = 'foreign';
     check('reject foreign next link', ! $pilot->sync($id, true) && ! str_contains(json_encode($requests), 'outside.example'));
     $mode = 'denied';
-    check('safe denial', ! $pilot->sync($id, true) && $pilot->status()['staff'][0]['error'] === 'Calendar access denied');
+    check('safe denial', ! $pilot->sync($id, true) && collect($pilot->status()['staff'])->firstWhere('employee_id', $id)['error'] === 'Calendar access denied');
     $mode = 'normal';
     check('recovery', $pilot->sync($id, true) && ! $pilot->view($id, $now)['stale']);
     check('ignore exported ids', count($reader->read($oid, $now, ['occurrence-1'])) === 1);

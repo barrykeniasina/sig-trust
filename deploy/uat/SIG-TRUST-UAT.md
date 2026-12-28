@@ -395,7 +395,7 @@ check mailbox access. This uses the existing pilot switch, staff list and sync i
 No new scheduled task or database migration is needed.
 
 1. Set a time range in **Outlook → Automatic Replies** for a test account.
-   No calendar category is required. Run **Sync now** in the Outlook calendar pilot.
+   No calendar category is required. Run **Sync now** under Outlook calendars.
 2. During the time range, select **Today → Outlook now → Out of office**.
    Look for **Outlook automatic replies**, start and end times and the estimated return.
    The estimate uses the next scheduled shift starting at or after the end, skipping
@@ -407,7 +407,7 @@ No new scheduled task or database migration is needed.
    balances and official attendance stay independent.
 4. Disable replies and sync. The live notice should clear. Completed days remain in Reports.
    Replies without a scheduled time range do not create an absence.
-5. Check **Kiosks & accounts → Outlook calendar pilot** for mailbox warnings.
+5. Check **Kiosks & accounts → Outlook calendars** for mailbox warnings.
    The calendar-read command reports unavailable reply schedules separately. If access
    fails, check consent and mailbox scope. Calendar events remain available.
 
@@ -434,30 +434,14 @@ coverage is unavailable, including unlinked accounts and stale current data. Dai
 retain their existing working-day rules. Check a synthetic holiday across two workdays
 and compare both exports, then cancel it in Outlook and sync again.
 
-### Outlook calendar pilot (1.1.15)
+### Outlook calendars
 
-**Off by default.** The reader uses the Entra application configured on this server.
-It is independent of `ATTENDANCE_CALENDAR_DRIVER`, which controls the existing approved-leave
-writer. Leave the writer off in a read-only pilot. Enabling the reader alone sends no Outlook
-invitations and makes no calendar changes.
+**Off by default on a new installation. Existing installations retain their switch.** This release expands eligibility to all active staff with a unique Microsoft link. The former employee list no longer restricts reads. Application access membership does not determine calendar eligibility.
 
-1. Confirm Microsoft Graph application consent for calendar reads and that the application can
-   access the designated test mailbox. Restrict mailbox access in Exchange. The staff list below
-   only limits SIG TAMS's reader. Check that the test officer is active with a unique Entra object
-   ID on their employee record or linked active account. An email address alone is insufficient.
-2. As `sigtrust`, add `ATTENDANCE_OUTLOOK_PILOT=TEST001,TEST002` to `uat.env`, replacing the
-   examples with approved employee numbers, comma-separated with no spaces. Start with one or two
-   synthetic accounts. Run `./uat.sh start` during the agreed maintenance window. No secrets or
-   real staff numbers belong in source control.
-3. As Administrator, open **Kiosks & accounts → Outlook calendar pilot**. Choose 15, 30 or 60
-   minutes, enable reads and select **Sync now** for the test officer. Check the last attempt,
-   successful read and any errors. Verify the existing `./uat.sh signins` job runs every 15
-   minutes (section 9). Each invocation also checks for due calendar reads. There is no new cron
-   entry. To run just the reader from the application folder use
-   `docker exec sig-trust-uat-attendance-api-1 php artisan attendance:calendar-read`.
-4. To stop, select **Disable calendar reads**. Existing views clear on refresh. To remove the pilot,
-   clear `ATTENDANCE_OUTLOOK_PILOT` in `uat.env` and run `./uat.sh start`. A restart can clear
-   cached availability. Run **Sync now** or wait for the next scheduled read.
+1. Before upgrading from the pilot, select **Disable calendar reads** in the existing administrator screen to review the expanded roster before the first scheduled run. Keep the old deployment settings available for rollback. Remove the obsolete employee list from the active configuration.
+2. After upgrading, open **Kiosks & Accounts → Outlook calendars** as Administrator. Review eligible and excluded staff. Confirm the Graph application can read the intended mailboxes and check Exchange scope. Keep the separate approved-leave writer off for read-only use.
+3. Choose 15, 30 or 60 minutes and select **Enable calendar reads** when ready for the full eligible roster. **Sync now** checks one officer. The existing `./uat.sh signins` job checks due calendars every 15 minutes. For a full check inside the application folder run `docker exec sig-trust-uat-attendance-api-1 php artisan attendance:calendar-read`. Review elapsed time, last success and warnings.
+4. To stop further reads, select **Disable calendar reads**. Existing views clear on refresh. Keep reads off during rollback until the previous restricted roster has been restored.
 
 **Test with a synthetic calendar.** Use the officer's primary Outlook calendar and normal
 sensitivity. Create an all-day event marked Out of office and assign the category `SIG Holiday`
@@ -813,6 +797,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.29-update** | Outlook availability for active staff with unique Entra links, independent of application access groups. Review [calendar rollout](#outlook-calendars) before upgrading. The existing enable switch carries over. No new database migrations. | **Update for 1.1.28** |
 | **1.1.28-update** | **New address `https://workforce-<domain>`** (was `sigtams-`): read "Moving from sigtams- to workforce-" in section 2 first. The old addresses keep working. **Portal:** menus in groups; **Home**; **Announcements & Circulars** with Manage Notices (email copies go out through `./uat.sh reminders`, up to 25 every 5 minutes); **My Requests**, **My Approvals** with a count, **My Team** with a calendar, and **My Documents**. Web clock-in shows on My Attendance only, not on My Identity. **Offices and teams:** **Add office or team** offers every ministry, division and unit. Migrations 000190 to 000192 | **Update for 1.1.27** |
 | **1.1.27-update** | **People page:** the Employees list filters by ministry, division and unit or team. **Attendance today, Reports and Summary report:** the unit list is a tree (ministry, division, unit), and the officer list follows the unit chosen. **Corporate Services officer:** a new role that sees reports, staff, teams, schedules and leave records of its ministry or division and changes nothing, with `./uat.sh seed CorporateServicesSeeder`. **Approval workflows:** each kind of workflow filters by ministry, division, unit and status, and **Add workflow** opens a window to choose the unit. **Accounts:** the same filters on the Administration page; an account is found by its own unit or the unit of its staff record. **Modules:** the same filters, and for the unit chosen, whether each module is on there and which setting it follows. **Change setting** opens a window for the unit, the setting and the approval reference. **View as:** the Administrator can look at Workforce as an HR officer or Corporate Services officer of any ministry, division or unit, without changing anything. People with view-only access no longer see buttons they cannot use. Migration 000180 | **Update for 1.1.26** |
 | **1.1.26-update** | **SIG Workforce**: new name, logo and colours. **Organisation, directory and workflow** (section 9), all off until switched on: reporting lines and staff directory read from Entra groups, Modules, Workflows, Application access (monitor only, nobody is blocked), and the ICTS setup (`./uat.sh seed IctsWorkforceSeeder`). **Leave approval stays with the supervisor and HR**: `ATTENDANCE_LEAVE_WORKFLOW` is `off`; `check` compares without changing anything. Changed for everyone at once: the Annual Leave form and its PDF, the **My Identity** tab, and the names of the pages. Also the Advisor role (attendance only), account search, and site delete and restore. `./uat.sh reminders` does the new background work. Migrations 000030 to 000170 | **Update for 1.1.25** |

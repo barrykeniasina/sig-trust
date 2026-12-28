@@ -396,6 +396,37 @@ class EntraClient
             'department', 'companyName', 'jobTitle', $attribute]));
     }
 
+    /** Direct memberships only. Nested groups cannot grant an enterprise app assignment. */
+    public function launcherGroups(string $oid): array
+    {
+        $graph = $this->graph();
+        $path = '/users/'.rawurlencode($oid);
+        $account = $graph->get($path, ['$select' => 'id,accountEnabled'])->throw()->json();
+        if (($account['accountEnabled'] ?? false) !== true || strtolower($account['id'] ?? '') !== $oid) {
+            return [];
+        }
+        $base = config('attendance.entra.graph_url').$path.'/memberOf';
+        $url = $base.'?$select=id&$top=999';
+        $ids = [];
+        do {
+            $page = $this->graph(false)->get($url)->throw()->json();
+            if (! is_array($page['value'] ?? null)) {
+                throw new EntraException('GRAPH_UNAVAILABLE');
+            }
+            foreach ($page['value'] as $item) {
+                if (($item['@odata.type'] ?? '') === '#microsoft.graph.group') {
+                    $ids[] = strtolower($item['id']);
+                }
+            }
+            $url = $page['@odata.nextLink'] ?? null;
+            if ($url && ! str_starts_with($url, $base.'?')) {
+                throw new EntraException('GRAPH_UNAVAILABLE');
+            }
+        } while ($url);
+
+        return $ids;
+    }
+
     private function graph(bool $withBase = true)
     {
         $client = Http::withToken($this->reportingToken ?? $this->appToken())->acceptJson()->timeout(20);

@@ -212,6 +212,7 @@ services:
       WORKFORCE_ENTRA_CLIENT_ID: ${WORKFORCE_ENTRA_CLIENT_ID:-}
       WORKFORCE_ENTRA_CLIENT_SECRET: ${WORKFORCE_ENTRA_CLIENT_SECRET:-}
       WORKFORCE_REPORTING_DEMO: ${WORKFORCE_REPORTING_DEMO:-false}
+      WORKFORCE_LOCAL_LAUNCHER: ${WORKFORCE_LOCAL_LAUNCHER:-false}
       WORKFORCE_REPORTING_ENABLED: ${WORKFORCE_REPORTING_ENABLED:-false}
       WORKFORCE_REFRESH_MINUTES: ${WORKFORCE_REFRESH_MINUTES:-30}
       WORKFORCE_ICTS_GROUP_IDS: ${WORKFORCE_ICTS_GROUP_IDS:-}
@@ -232,6 +233,7 @@ services:
       ATTENDANCE_CALENDAR_DOMAINS: ${ATTENDANCE_CALENDAR_DOMAINS:-}
     volumes:
       - ../config/employees.csv:/config/employees.csv:ro
+      - outlook-cache:/var/www/html/storage/framework/outlook
     networks: [default, face]
     depends_on:
       attendance-db:
@@ -264,6 +266,8 @@ services:
   reporting-scheduler:
     image: sig-attendance-api:dev
     environment: *workforce-env
+    volumes:
+      - outlook-cache:/var/www/html/storage/framework/outlook
     command: ["php", "artisan", "schedule:work"]
     depends_on:
       attendance-api:
@@ -316,6 +320,7 @@ volumes:
   certify-keys:
   issuer-portal-data:
   attendance-db-data:
+  outlook-cache:
 
 networks:
   default: {}

@@ -4,7 +4,7 @@
 .my-team small { display: block; font-weight: 400; color: var(--ax-text-muted); }
 .team-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .team-tiles div { padding: 12px; background: var(--ax-surface-muted); border-radius: 8px; font-size: 12px; }
-.team-tiles strong { display: block; font-size: 22px; color: var(--ax-brand-hover); }
+.team-tiles strong { display: block; font-size: 22px; color: inherit; }
 .team-coming { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; }
 .team-coming li { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 4px; border-top: 1px solid var(--ax-divider); }
 .team-coming li:first-child { border-top: 0; }
@@ -22,8 +22,8 @@
 .team-grid td { font-weight: 700; }
 .team-grid tfoot :is(th, td) { background: var(--ax-surface-muted); border-bottom: 0; }
 .team-grid tr > th:first-child, .team-grid tbody th { font-weight: 600; color: var(--ax-text-body); }
-.mark-leave { background: var(--ax-pending-soft); color: var(--ax-pending-strong); }
-.mark-duty { background: var(--ax-info-soft); color: var(--ax-info-strong); }
+.my-team .mark-leave { background: #f3edff; color: #6730a8; }
+.my-team .mark-duty, .my-team .mark-training { background: var(--ax-info-soft); color: var(--ax-info-strong); }
 .mark-holiday { background: var(--ax-neutral-border); color: var(--ax-text-body); }
 .mark-off { background: var(--ax-neutral-soft); }
 .team-grid .is-today { box-shadow: inset 2px 0 var(--ax-brand), inset -2px 0 var(--ax-brand); }
@@ -32,4 +32,35 @@
   .team-coming li { grid-template-columns: minmax(0, 1fr) auto; }
   .team-coming li span:first-child { grid-column: 1 / -1; }
   .team-grid tr > th:first-child { min-width: 125px; max-width: 125px; padding-inline: 8px; }
+}
+.my-team .mark-present { background: var(--ax-positive-soft); color: var(--ax-positive-strong); }
+.my-team .mark-missing, .my-team .mark-explained { background: var(--ax-negative-soft); color: var(--ax-negative-strong); }
+.my-team .mark-remote, .my-team .mark-elsewhere { background: var(--ax-neutral-soft); color: var(--ax-text-body); box-shadow: inset 0 0 0 1px var(--ax-border-strong); }
+.my-team .mark-busy, .my-team .mark-away { background: var(--ax-pending-soft); color: var(--ax-pending-strong); }
+.team-switch { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin: 12px 0; }
+.team-switch select { width: auto; }
+.my-team .team-switch [aria-pressed=true] { background: var(--ax-brand); border-color: var(--ax-brand); color: white; }
+.team-grid thead th:not(:first-child) { padding: 0; }
+.team-grid thead button { display: block; width: 100%; min-width: 28px; padding: 6px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ax-brand-hover); font-weight: 700; }
+.team-grid thead button:hover, .team-grid thead button:focus-visible { background: var(--ax-brand-soft); text-decoration: underline; }
+.team-grid td.has-outlook { position: relative; }
+.team-grid td.has-outlook::after, .outlook-dot { content: ''; display: inline-block; background: var(--ax-pending); border-radius: 50%; width: 8px; height: 8px; }
+.team-grid td.has-outlook::after { position: absolute; bottom: 3px; right: 3px; }
+.team-grid td.has-outlook:empty::after { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.team-day { list-style: none; padding: 0; margin: 0 0 12px; max-height: 480px; overflow: auto; }
+.team-columns, .team-day li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(145px, .65fr) minmax(0, 1.2fr); align-items: center; gap: 12px; padding: 12px; overflow-wrap: anywhere; }
+.team-columns { font-size: 13px; background: var(--ax-surface-sunken); border-radius: 6px; }
+.team-day li { border-bottom: 1px solid var(--ax-divider); }
+.team-day .team-kind { display: inline-block; }
+.team-hints { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.team-hints strong { color: var(--ax-positive-strong); }
+.my-team .team-mobile-label { display: none; }
+.my-team .card-heading { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 700px) {
+  .team-columns { display: none; }
+  .team-day li { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0; }
+  .team-hints { grid-column: 1 / -1; }
+  .my-team .team-mobile-label { display: block; font-weight: 600; }
+  .my-team .actions { flex-wrap: wrap; }
+  .my-team .team-month { min-width: auto; }
 }

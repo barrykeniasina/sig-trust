@@ -1,6 +1,6 @@
 # SIG Workforce Phase 6 implementation plan
 
-**6A through 6A.2, 6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team and 6B.5 My Documents deployed locally · Remaining 6B and 6C planned · 27 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
+**6A through 6A.2, 6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team, 6B.5 My Documents and 6B.6 SIG Applications built locally · 6C planned · 28 December 2026 · ICTS pilot, Ministry of Finance and Treasury**
 
 [Main implementation roadmap](sig-workforce-implementation.md#delivery-roadmap) · [Officer guide](docs/officer-guide/README.md)
 
@@ -33,7 +33,7 @@ Home sits above seven collapsible groups. The menu below shows the full range of
 | **Reports & Insights** | Attendance Reports, Summary Reports, existing individual performance drill-down | Phase 7 Workforce Dashboard, Leave Reports and Performance Reports |
 | **Administration** | Manage Notices, Kiosks & Accounts, Roles & Permissions, Approval Workflows, Modules, Application Access, Email Delivery, Audit Trail, Deleted Items | 6C Forms & Templates and catalogue configuration |
 
-Keep notifications, account controls and sign-out in the header. Add **Other SIG Applications** as a launcher in 6B. Add Help & Support once a maintained guide or support destination is available. Keep Offices & Teams inside Approval Workflows.
+Keep notifications, account controls and sign-out in the header. Show **SIG Applications** in My Workspace after Microsoft sign-in. Add Help & Support once a maintained guide or support destination is available. Keep Offices & Teams inside Approval Workflows.
 
 ## 6A · Reorganise the current portal
 
@@ -119,7 +119,7 @@ At publication, email defaults on for circulars and off for announcements when a
 
 ## 6B · One place for daily work
 
-**6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team and 6B.5 My Documents are built locally. Next is B6 Other SIG Applications.** Each can be piloted independently.
+**6B.2 My Requests, 6B.3 My Approvals, 6B.4 My Team, 6B.5 My Documents and 6B.6 SIG Applications are built locally.** Each can be piloted independently.
 
 | Order | Deliverable | First usable version | Acceptance check |
 |---|---|---|---|
@@ -128,7 +128,7 @@ At publication, email defaults on for circulars and off for announcements when a
 | B3 | My Approvals · built locally | Start with assigned leave steps. Add corrections, absence reviews and supervisor confirmations as each supports a reliable eligibility check. | Count distinct actionable tasks. Two eligible team members see the same task. After one acts, the other cannot decide it again. |
 | B4 | My Team · built locally, without stand-ins | Add team attendance, upcoming approved leave, authorised stand-ins and a calendar. Reuse reporting scope. | A reviewer assigned one cross-ministry task gains no access to the other ministry’s team calendar. Exclude medical reasons and documents. |
 | B5 | My Documents · built locally | Start with Annual Leave certificates and letters through the existing download endpoint. | Download is available only after final approval and becomes unavailable after cancellation. No duplicate PDF storage. |
-| B6 | Other SIG Applications | Publish verified links to the HR and payroll portal and other approved applications. Label external destinations. | Confirm the destination with its owner. No credentials or employee details in URLs. Each application manages its own access. |
+| B6 | SIG Applications | Publish verified links to the HR and payroll portal and other approved applications. Label external destinations. | Confirm the destination with its owner. No credentials or employee details in URLs. Each application manages its own access. |
 
 ### 6B.2 My Requests
 
@@ -176,9 +176,15 @@ Place **My Approvals** under **Tasks & Approvals**. Link Home’s review count t
 
 - **Access.** Roles with team scope and attendance reports, which is the built-in Supervisor role. HR, Corporate Services, administrators and officers do not see it. Someone who has direct reports but the Officer role needs the Supervisor role first.
 - **Stand-ins are left out for now.** An acting officer does not get the page. A supervisor who also stands in for another sees only their own team here. Today's Attendance still includes the people they cover.
-- **Today** counts the team by status. **Away in the next 60 days** lists approved leave and duty. **Team calendar** shows one month, up to 12 months back or ahead, with search, unit and "only people away" filters and the number away each day.
-- People away show as On leave or Official duty. The kind of leave, reasons, references and documents are never sent to the page, because sick leave is medical information. Requests still waiting for approval are not shown.
-- Weekends and public holidays follow each person's schedule and province and do not count as days away.
+**Availability enhancement · Local Docker, 28 December 2026.** This follows the existing 1.1.29 package. That archive and UAT are unchanged.
+
+- **Today** counts attendance for the supervisor’s own team. A missing clock-in remains unconfirmed. Approved remote work has its own category. **Refresh** updates both attendance and calendar data. The page also refreshes every five minutes while visible and when the tab becomes visible.
+- **Month** shows today’s attendance alongside approved leave, duty, remote work, holidays and days off. Select a date heading for **Day** view. Search, unit and approved time away filters apply to the calendar. Daily totals count approved time away on working days only.
+- **Day** separates Workforce records from reported Outlook availability. Only a supervisor whose own role also grants Leave approvals Update can see the Outlook overlay. It uses fresh calendar snapshots, starting today and up to the 90-day reader horizon. Missing or stale data cannot establish availability. When calendar reads are disabled the Outlook overlay is hidden.
+- Orange dots mark Outlook activity. Busy times, reported duty, training, travel, remote work and out-of-office intervals never change attendance or approved time away. Private events only show Busy. My Team excludes titles, notes, guests, identifiers for Outlook events, leave types, reasons, documents and pending requests.
+- **Approved time away in the next 60 days** shows the first scheduled working day after each record, skipping public holidays and adjacent approved records. The estimate is omitted when no qualifying day is found within 30 days of the end date and the loaded schedule. Outlook automatic replies can separately supply a return estimate in Day view.
+
+Before rollout, check disabled and stale calendars, an overnight event ending at midnight, a private event during a clocked-in day, a return across a holiday and consecutive approved records. Confirm a supervisor cannot view stand-in staff through this page.
 
 ### 6B.5 My Documents
 
@@ -188,6 +194,18 @@ Place **My Approvals** under **Tasks & Approvals**. Link Home’s review count t
 - **My supporting documents.** Images attached to the officer's own absence or lateness reasons, with who added them if it was someone else. They open through the existing link, which checks the access and records the view in the audit trail.
 - Officers see only their own list. Approvers get no copy. Attendance-only advisers see attachments but no certificates.
 - Workforce does not hold payslips, contracts or other personnel files. Those stay in the HR and payroll portal.
+
+### 6B.6 SIG Applications
+
+**Local pilot, 28 December 2026.** The catalogue starts empty. A Workforce super administrator can open **Administration → Manage SIG Applications** at `/attendance/manage-applications`. **Application Access** still controls Workforce onboarding and monitoring separately.
+
+1. Confirm the Microsoft sign-in URL and access groups with the application owner. Use an HTTPS address without credentials, query parameters or fragments. Add the owner, category, icon, description and display order. Optionally upload a PNG or JPEG logo up to 512 KB and 2048 × 2048 pixels. The server scales it proportionally to fit 256 × 256 pixels. Removing the logo restores the fallback icon. Save as Draft to prepare an entry.
+2. Search Entra by group name prefix or Object ID. Verify the ID before adding a group. Choose **All selected groups** when every direct membership is required. SIG AMIS requires both `GrpSIGWorkforce-MOFT` and `GrpSIGAmis-MOFT`. Use **Any one selected group** only if each group independently qualifies an officer. Existing entries retain their previous any-group rule until edited. Use **Feature on Home** for frequent services. Maintenance shows a card without a link. Disabled and Draft hide the card.
+3. Sign in through Microsoft and open **My Workspace → SIG Applications** at `/attendance/applications`. Check a direct member, a non-member and a removed member. Verify that the destination enforces its own access. Sign in again if the session predates this release.
+
+Workforce checks the signed-in Object ID and enabled account through Graph. The API caches direct memberships per tenant and user for 15 minutes on demand. Open pages refresh every minute and when the tab becomes visible. An expired lookup that fails returns no links. Role previews cannot request personal links. UAT requires Microsoft sign-in. Local Docker can opt into linked password accounts with `WORKFORCE_LOCAL_LAUNCHER=true` in the local .env. This requires the local environment, enabled reporting, an active employee and a confirmed unique directory link for the same tenant. Local reporting credentials can support administrator group lookup independently of Microsoft login.
+
+This release uses selected group IDs as a visibility rule. It does not inspect enterprise app assignments, provision users or establish access at the destination. Applications with individual assignments or additional licensing rules need an eligibility review before publication. Future work includes direct assignment checks and application access requests.
 
 ### Shared implementation rules
 

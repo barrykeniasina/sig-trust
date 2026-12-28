@@ -535,7 +535,7 @@ class WorkflowTest extends TestCase
             'module' => 'self_service', 'can_read' => 1, 'can_create' => 1]);
         DB::table('role_permissions')->insert(['role_id' => DB::table('roles')->where('code', 'officer')->value('id'),
             'module' => 'my_leave', 'can_read' => 1, 'can_create' => 1]);
-        config(['attendance.calendar.driver' => 'off', 'attendance.calendar.pilot' => false]);
+        config(['attendance.calendar.driver' => 'off']);
     }
 
     private function publishAnnual(): void
@@ -1241,6 +1241,48 @@ class WorkflowTest extends TestCase
         $this->assertNotSame($leave, $elsewhere);
     }
 
+    public function test_team_calendar_keeps_fresh_outlook_separate_from_approved_records(): void
+    {
+        $this->leaveTables();
+        DB::statement('ALTER TABLE employees ADD COLUMN entra_object_id TEXT');
+        DB::statement('ALTER TABLE users ADD COLUMN entra_object_id TEXT');
+        DB::statement('CREATE TABLE directory_links(tenant_id TEXT, employee_id TEXT, object_id TEXT)');
+        DB::statement('ALTER TABLE leave_types ADD COLUMN kind TEXT');
+        $this->role('supervisor', 'team', ['reports'=>'R', 'leave_approval'=>'RU']);
+        DB::table('users')->where('id', $this->u['M']->id)->update(['role'=>'supervisor']);
+        $this->actingAs(User::findOrFail($this->u['M']->id));
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-28 10:00', 'Pacific/Guadalcanal'));
+        config(['attendance.mail.tenant_id'=>'test','attendance.entra.tenant_id'=>'test',
+            'attendance.mail.client_id'=>'test','attendance.mail.client_secret'=>'test']);
+        DB::table('settings')->insert(['key'=>'outlook.pilot','value'=>json_encode(['enabled'=>true,'generation'=>'test'])]);
+        $stamp = fn ($time) => \Illuminate\Support\Carbon::parse($time, 'Pacific/Guadalcanal')->timestamp;
+        $oid = 'aaaaaaaa-0000-4000-8000-000000000001';
+        DB::table('employees')->where('employee_id','O')->update(['entra_object_id'=>$oid]);
+        $state = ['success'=>now()->timestamp, 'mailbox'=>$oid, 'events'=>[
+            ['kind'=>'busy','start'=>$stamp('2026-12-28 09:00'),'end'=>$stamp('2026-12-28 10:30'),
+                'id'=>'SECRET','share'=>true,'subject'=>'SECRET','expected_return'=>'SECRET'],
+            ['kind'=>'automatic_reply','start'=>$stamp('2026-12-29 08:00'),'end'=>$stamp('2026-12-31 00:00'),'expected_return'=>'2027-01-04'],
+            ['kind'=>'training','start'=>$stamp('2026-12-31 12:00'),'end'=>$stamp('2027-01-01 00:00')],
+        ]];
+        $key = 'calendar:'.hash('sha256','test|O');
+        \Illuminate\Support\Facades\Cache::put($key,$state,3600);
+        $url = self::URL.'/me/team?month=2026-12';
+        $this->getJson($url)->assertOk()->assertJsonPath('outlook.O.days.2026-12-28.0.kind','busy')
+            ->assertJsonPath('outlook.O.days.2026-12-28.0.current',true)->assertJsonPath('outlook.O.days.2026-12-28.0.return',null)
+            ->assertJsonPath('outlook.O.days.2026-12-29.0.return','2027-01-04')
+            ->assertJsonPath('outlook.O.days.2026-12-30.0.to','24:00')
+            ->assertJsonPath('outlook.O.days.2026-12-31.0.kind','training')
+            ->assertJsonPath('away.27',0)->assertDontSee('SECRET')->assertDontSee($oid);
+        $this->getJson($url.'&search=Person%20C1')->assertJsonMissingPath('outlook.O');
+        $this->getJson($url.'&away=1')->assertJsonCount(0,'people');
+        $this->getJson(self::URL.'/me/team?month=2027-01')->assertJsonMissingPath('outlook.O.days.2027-01-01');
+        $this->travel(21)->minutes();
+        $this->getJson($url)->assertJsonMissingPath('outlook.O');
+        $this->travelBack();
+        DB::table('role_permissions')->where('module','leave_approval')->update(['can_update'=>0]);
+        $this->actingAs(User::findOrFail($this->u['M']->id))->getJson($url)->assertJsonPath('outlook_enabled',false);
+    }
+
     public function test_my_team_shows_a_supervisor_who_is_away_but_never_why(): void
     {
         $this->leaveTables();
@@ -1272,6 +1314,7 @@ class WorkflowTest extends TestCase
 
         $page = $as('M', '?month=2027-01')->assertOk()->assertJsonPath('team', 8)->assertJsonPath('today', '2026-12-28')->assertJsonCount(31, 'dates')
             ->assertDontSee('SECRET')->assertDontSee('ick')->assertDontSee('Annual')->assertDontSee('annual')->assertDontSee('Person Z')->assertDontSee('Person L');
+        $page->assertJsonPath('coming.0.return', '2027-01-05')->assertJsonPath('outlook_enabled', false);
         $days = collect($page->json('people'))->pluck('days', 'employee_id');
         // 1 January is a holiday, 2 and 3 a weekend, 4 the last day away, 5 back at work.
         $this->assertSame(['holiday', 'off', 'off', 'leave', ''], array_slice($days['O'], 0, 5));
@@ -1290,6 +1333,10 @@ class WorkflowTest extends TestCase
         foreach (['month=2027-13', 'month=2025-11', 'month=2028-01', 'unit=x'] as $bad) {
             $as('M', '?'.$bad)->assertUnprocessable();
         }
+
+        DB::table('leave_and_duty')->insert(['employee_id'=>'O','category'=>'remote','start_date'=>'2027-01-05','end_date'=>'2027-01-08','leave_type_id'=>3]);
+        $as('M', '?month=2027-01&away=1')->assertOk()->assertJsonPath('people.1.days.4','remote')
+            ->assertJsonPath('coming.0.return','2027-01-11')->assertJsonPath('away.4',2);
 
         // Only supervisors: not officers, HR, the Administrator, or (for now) somebody standing in.
         DB::table('acting_supervisors')->insert(['supervisor_user_id' => $this->u['M']->id, 'acting_user_id' => $this->u['C2']->id,

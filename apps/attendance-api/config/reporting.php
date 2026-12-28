@@ -2,6 +2,7 @@
 
 // Independent of the employee sync. Missing scope must never select the entire tenant.
 return [
+    'local_launcher' => env('WORKFORCE_LOCAL_LAUNCHER', false),
     'tenant_id' => env('WORKFORCE_ENTRA_TENANT_ID'),
     'client_id' => env('WORKFORCE_ENTRA_CLIENT_ID'),
     'client_secret' => env('WORKFORCE_ENTRA_CLIENT_SECRET'),

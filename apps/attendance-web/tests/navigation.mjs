@@ -33,6 +33,10 @@ try {
     }
   }
   assert.deepEqual(items({}), []);
+  assert(!items(officer).includes("/applications"));
+  assert(items({ ...officer, application_login: true }).includes("/applications"));
+  assert(!items(officer).includes("/manage-applications"));
+  assert(items(admin).includes("/manage-applications"));
   assert(items(officer).includes('/announcements'));
   assert(!items(admin).includes('/announcements'));
   assert(items(admin).includes('/manage-notices'));

@@ -234,14 +234,18 @@ final class OutlookNotices
 
     private static function links(array $noticeIds): Collection
     {
-        return DB::table('outlook_notice_links')->whereIn('notice_id', $noticeIds ?: [0])->orderBy('leave_request_id')->get()->groupBy('notice_id');
+        return DB::table('outlook_notice_links')->whereIntegerInRaw('notice_id', $noticeIds)->orderBy('leave_request_id')->get()->groupBy('notice_id');
     }
 
     /** My Leave. Gone notices without decisions are not shown. */
     public static function forOfficer(string $id, Carbon $now): array
     {
+        $source = app(CalendarPilot::class)->reportSource($id, $now);
+        if (! $source) {
+            return [];
+        }
         $earliest = $now->copy()->subDays(\App\Services\Leave\LeaveService::MAX_DAYS_BACK)->startOfDay()->format('Y-m-d H:i:s');
-        $notices = DB::table('outlook_notices')->where('employee_id', $id)->where('ends_at', '>', $earliest)
+        $notices = DB::table('outlook_notices')->where('employee_id', $id)->where('mailbox_key', $source['identity'])->where('ends_at', '>', $earliest)
             ->whereNull('dismissed_at')->orderBy('starts_at')->limit(50)->get();
         $links = self::links($notices->pluck('id')->all());
         $notices = $notices->filter(fn ($n) => $n->gone_at === null || self::decided($n, $links))->values();
@@ -313,7 +317,7 @@ final class OutlookNotices
             $cover = self::coverage($ids, $from, $to);
         }
         $today = $now->toDateString();
-        $fresh = [];
+        $sources = [];
         $result = [];
         foreach ($rows as $row) {
             $id = (string) $row['employee_id'];
@@ -325,7 +329,8 @@ final class OutlookNotices
                 }
                 $status = self::dayStatus($notice, $cover[$id][$row['date']] ?? null, $row);
                 $flags = self::flags($notice);
-                if ($row['date'] >= $today && ! ($fresh[$id] ??= (bool) ($pilot->reportSource($id, $now)['fresh'] ?? false))) {
+                $source = $sources[$id] ??= $pilot->reportSource($id, $now) ?? [];
+                if (($source['identity'] ?? null) !== $notice->mailbox_key || ($row['date'] >= $today && ! $source['fresh'])) {
                     $flags[] = 'source_unavailable';
                 }
                 $group = array_intersect($flags, ['changed', 'removed']) ? 'conflicting' : self::GROUPS[$status];
@@ -361,7 +366,8 @@ final class OutlookNotices
     {
         abort_unless($user->employee_id, 403);
         $notice = DB::table('outlook_notices')->where('id', $noticeId)->where('employee_id', (string) $user->employee_id)->lockForUpdate()->first();
-        abort_unless($notice, 404);
+        abort_unless($notice && $notice->mailbox_key === (app(CalendarPilot::class)
+            ->reportSource((string) $notice->employee_id, now(config('attendance.timezone')))['identity'] ?? null), 404);
 
         return $notice;
     }
@@ -405,12 +411,17 @@ final class OutlookNotices
     /** Would these dates still touch every notice the request is linked to? */
     public static function linkedOverlap(int $requestId, string $from, string $to): bool
     {
-        if (! config('attendance.calendar.pilot')) {
+        $pilot = app(CalendarPilot::class);
+        if (! $pilot->enabled()) {
             return true;
         }
 
         return DB::table('outlook_notices')->whereIn('id', DB::table('outlook_notice_links')->where('leave_request_id', $requestId)->select('notice_id'))
-            ->get()->every(fn ($notice) => self::overlaps($notice, $from, $to));
+            ->get()->every(function ($notice) use ($pilot, $from, $to) {
+                $source = $pilot->reportSource((string) $notice->employee_id, now(config('attendance.timezone')));
+
+                return ($source['identity'] ?? null) !== $notice->mailbox_key || self::overlaps($notice, $from, $to);
+            });
     }
 
     public static function ownNotice(User $user, int $noticeId): object
@@ -473,7 +484,8 @@ final class OutlookNotices
     {
         abort_unless(self::reviewer($user, $employeeId), 403);
         $notice = DB::table('outlook_notices')->where('id', $noticeId)->where('employee_id', $employeeId)->lockForUpdate()->first();
-        abort_unless($notice, 404);
+        abort_unless($notice && $notice->mailbox_key === (app(CalendarPilot::class)
+            ->reportSource((string) $notice->employee_id, now(config('attendance.timezone')))['identity'] ?? null), 404);
 
         return $notice;
     }

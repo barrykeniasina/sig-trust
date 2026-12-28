@@ -1,3 +1,4 @@
+import { Applications } from "./Applications";
 import { NoticeFeed } from './Notices';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -171,6 +172,7 @@ export default function Home() {
             <Link key={url} to={url} className="home-row"><Icon size={18} aria-hidden /><span>{label}</span><ChevronRight size={16} aria-hidden /></Link>)
             : <p>No pages are available for your account. Contact your Workforce administrator.</p>}
         </section>
+        {user.application_login && <Applications home refresh={refresh} />}
         {may('notice_board') && <NoticeFeed refresh={refresh} />}
         {data && <ActionList title="Administration checks" rows={[
           ['/application-access', 'Access groups with failed or stale syncs', KeyRound, data.syncWarnings],

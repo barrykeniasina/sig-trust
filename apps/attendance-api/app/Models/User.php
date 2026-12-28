@@ -279,6 +279,33 @@ class User extends Authenticatable
         return array_values(array_unique($ids));
     }
 
+    public function applicationIdentity(): ?string
+    {
+        if ($this->viewing || ! $this->active) {
+            return null;
+        }
+        $oid = strtolower((string) $this->entra_object_id);
+        if (session()->has('sig_apps_oid')) {
+            return \Illuminate\Support\Str::isUuid($oid) && session('sig_apps_oid') === $oid ? $oid : null;
+        }
+
+        // Local launcher testing only. Require a confirmed link and reject conflicting identities.
+        $tenant = strtolower((string) config('reporting.tenant_id'));
+        $primary = strtolower((string) config('attendance.entra.tenant_id'));
+        if (! app()->environment('local') || ! config('reporting.local_launcher') || ! config('reporting.enabled')
+            || ! $tenant || ($primary && $primary !== $tenant) || ! $this->employee_id || $this->auth_source !== 'local') {
+            return null;
+        }
+        $link = DB::table('directory_links')->where('tenant_id', $tenant)
+            ->where('employee_id', $this->employee_id)->value('object_id');
+        if (! $link) {
+            return null;
+        }
+        $verified = app(\App\Services\Microsoft\CalendarRoster::class)->mailbox($this->employee_id);
+
+        return $verified === strtolower($link) ? $verified : null;
+    }
+
     public function toPublic(): array
     {
         return [
@@ -297,6 +324,7 @@ class User extends Authenticatable
             'department' => $this->department?->name,
             'department_id' => $this->department_id,
             'viewing' => $this->viewing ? app(\App\Services\Organisation\OrgStructure::class)->path($this->department_id) : null,
+            'application_login' => $this->applicationIdentity() !== null,
             'auth_source' => $this->auth_source ?? 'local',
             // Supervisors this user stands in for today (their duties are in permissions).
             'acting_for' => $this->actingFor()->map(fn (User $u) => ['display_name' => $u->display_name, 'username' => $u->username])->values(),

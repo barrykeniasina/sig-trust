@@ -794,3 +794,9 @@ tr.is-cancelled > td { color: var(--ax-text-subtle); }
 .form-dialog select { width: 100%; text-overflow: ellipsis; }
 .form-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .form-dialog input { width: 100%; }
+
+.outlook-roster { margin: 1rem 0; border: 1px solid var(--ax-border); border-radius: 10px; padding: 1rem; overflow-wrap: anywhere; }
+.outlook-roster .toolbar { margin-top: 1rem; }
+.outlook-roster :is(label, select, input) { min-width: 0; max-width: 100%; }
+.outlook-staff { max-height: 26rem; overflow-y: auto; }
+.outlook-staff .outlook-row > div { flex: 1 1 14rem; }

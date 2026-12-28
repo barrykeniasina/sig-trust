@@ -20,7 +20,7 @@ final class CalendarController extends Controller
             $pilot->configure((bool) $data['enabled'], (int) $data['minutes'], Audit::actorFor($request->user()));
         }
 
-        return $pilot->status();
+        return response()->json($pilot->status())->header('Cache-Control', 'private, no-store');
     }
 
     public function sync(Request $request, CalendarPilot $pilot)
@@ -30,7 +30,7 @@ final class CalendarController extends Controller
         abort_unless($pilot->enabled() && in_array($id, $pilot->ids(), true), 422);
         Audit::record(Audit::actorFor($request->user()), 'calendar.refresh', 'employee:'.$id);
 
-        return ['ok' => $pilot->sync($id, true)] + $pilot->status();
+        return response()->json(['ok' => $pilot->sync($id, true)] + $pilot->status())->header('Cache-Control', 'private, no-store');
     }
 
     public function title(Request $request, string $employeeId, CalendarPilot $pilot)

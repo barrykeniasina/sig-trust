@@ -67,12 +67,20 @@ export function ActivityCell({ employee, calendar, reconciliation }: { employee:
 
 interface Settings {
   ready: boolean; enabled: boolean; minutes: number;
-  staff: { employee_id: string; success: string | null; attempt: string | null; reply_error?: string | null; error: string | null }[];
+  staff: { employee_id: string; name: string; reason: string | null; success: string | null; attempt: string | null; reply_error?: string | null; error: string | null }[];
   ok?: boolean;
 }
 
 export function CalendarAdmin() {
   const [data, setData] = useState<Settings>();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('eligible');
+  const staff = data?.staff ?? [];
+  const eligible = staff.filter(s => !s.reason);
+  const warnings = eligible.filter(s => s.error || s.reply_error);
+  const filtered = (filter === 'eligible' ? eligible : filter === 'warnings' ? warnings :
+    filter === 'excluded' ? staff.filter(s => s.reason) : staff)
+    .filter(s => [s.name,s.employee_id,s.reason,s.error,s.reply_error].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function request(method: 'GET' | 'POST' | 'PUT', body?: Record<string, unknown>) {
@@ -87,11 +95,11 @@ export function CalendarAdmin() {
   }
   useEffect(() => { request('GET'); }, []);
   return <section className="card">
-    <h2>Outlook calendar pilot</h2>
+    <h2>Outlook calendars</h2>
     <Notice kind="error">{error}</Notice>
-    <p>Read calendar availability and scheduled automatic replies for selected officers. Calendar entries do not approve leave or change attendance.</p>
+    <p>When enabled, Workforce reads availability and scheduled automatic replies for active staff with a unique Microsoft link. Changes take effect automatically. Private events appear as Busy.</p>
     {data && <>
-      {!data.ready && <Notice kind="info">Configure the Graph app and ATTENDANCE_OUTLOOK_PILOT employee list on the server first.</Notice>}
+      {!data.ready && <Notice kind="info">Check the Microsoft Graph configuration and tenant before enabling calendar reads.</Notice>}
       <div className="toolbar">
         <label>Read every
           <select disabled={busy} value={data.minutes} onChange={e => request('PUT', { enabled: data.enabled, minutes: Number(e.target.value) })}>
@@ -103,14 +111,34 @@ export function CalendarAdmin() {
         </button>
         <button className="secondary" disabled={busy} onClick={() => request('GET')}>Refresh status</button>
       </div>
-      <strong>{data.enabled && data.ready ? 'Enabled' : 'Off'} · {data.staff.length} selected</strong>
-      {data.staff.map(s => <div key={s.employee_id} className="outlook-row">
-        <strong>{s.employee_id}</strong><span>Last attempt {s.attempt ?? '—'}</span><span>Last success {s.success ?? '—'}</span>
-        {s.reply_error && <span role="alert">{s.reply_error}</span>}
-        {s.error && <span role="alert">{s.error}</span>}
-        <button className="small secondary" disabled={busy || !data.ready || !data.enabled}
-          onClick={() => request('POST', { employee_id: s.employee_id })}>Sync now</button>
-      </div>)}
+
+      <div className="outlook-roster">
+        <strong>{data.enabled ? data.ready ? 'Enabled' : 'Unavailable' : 'Off'} · {eligible.length} eligible · {staff.length-eligible.length} excluded · {warnings.length} with warnings</strong>
+        <div className="toolbar">
+          <label>Show staff
+            <select value={filter} onChange={e=>setFilter(e.target.value)}>
+              <option value="eligible">Eligible ({eligible.length})</option>
+              <option value="excluded">Excluded ({staff.length-eligible.length})</option>
+              <option value="warnings">Read warnings ({warnings.length})</option>
+              <option value="all">All staff ({staff.length})</option>
+            </select>
+          </label>
+          <label>Find staff<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, number or reason"/></label>
+        </div>
+        <div className="outlook-staff">
+          {!filtered.length && <p>No matching staff.</p>}
+          {filtered.map(s => <div key={s.employee_id} className="outlook-row">
+            <div><strong>{s.name}</strong><br/><small>{s.employee_id}</small></div>
+            {s.reason ? <span>{s.reason}</span> : <>
+              <span>Last attempt {s.attempt ?? '—'}</span><span>Last success {s.success ?? '—'}</span>
+              {s.reply_error && <span role="alert">{s.reply_error}</span>}
+              {s.error && <span role="alert">{s.error}</span>}
+              <button className="small secondary" disabled={busy || !data.ready || !data.enabled}
+                onClick={() => request('POST', { employee_id: s.employee_id })}>Sync now</button>
+            </>}
+          </div>)}
+        </div>
+      </div>
     </>}
   </section>;
 }

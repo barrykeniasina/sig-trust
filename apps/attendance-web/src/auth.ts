@@ -25,6 +25,7 @@ export interface User {
   /** The Administrator is viewing as this role: the unit it is for. Nothing can be changed. */
   viewing?: string | null;
   auth_source?: 'local' | 'entra';
+  application_login?: boolean;
   department_id?: number | null;
   /** Supervisors this user stands in for today (their duties are in permissions). */
   acting_for?: { display_name: string; username: string }[];

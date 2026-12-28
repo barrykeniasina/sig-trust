@@ -47,7 +47,7 @@ $oid = '5d0c7a51-8f3e-4c43-9a51-1f3b0c6e2a11';
 $tz = 'Pacific/Guadalcanal';
 $now = Carbon::parse('2026-12-22 10:30', $tz);
 Carbon::setTestNow($now);
-config(['attendance.calendar.pilot' => [$id], 'attendance.mail.tenant_id' => 'fake',
+config(['attendance.entra.tenant_id' => 'fake', 'attendance.mail.tenant_id' => 'fake',
     'attendance.mail.client_id' => 'fake', 'attendance.mail.client_secret' => 'fake',
     'attendance.mail.graph_url' => 'https://graph.example/v1.0', 'attendance.timezone' => $tz,
     'attendance.calendar.driver' => 'off']);
@@ -261,7 +261,12 @@ try {
     $lock->get();
     check('writer runs once per record', app(OutlookCalendar::class)->sync(999999) === 'locked');
     $lock->release();
-    check('reader read only', true);
+    DB::table('employees')->where('employee_id', $id)->update(['entra_object_id'=>'5d0c7a51-8f3e-4c43-9a51-1f3b0c6e2a12']);
+    check('replacement mailbox cannot see previous notices', ! OutlookNotices::forOfficer($id, $now));
+    check('old notice cannot be answered after relinking', refused(404, fn () => OutlookNotices::ownNotice($officer, $away['id'])));
+    DB::table('employees')->where('employee_id', $id)->update(['entra_object_id'=>null]);
+    check('unlink hides the calendar and notices', app(CalendarPilot::class)->view($id, $now) === null
+        && ! OutlookNotices::forOfficer($id, $now));
 } finally {
     DB::rollBack();
     Carbon::setTestNow();

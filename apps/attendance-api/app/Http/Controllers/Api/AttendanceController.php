@@ -50,12 +50,15 @@ class AttendanceController extends Controller
         $rows = $this->summaries->summarise($user->visibleEmployeeIds(), $now, $now,
             $filters['department_id'] ?? null, $filters['site_id'] ?? null, $now);
 
-        if (config('attendance.calendar.pilot') && $user->may('leave_approval', 'update')) {
+        if ($user->may('leave_approval', 'update')) {
             $pilot = app(CalendarPilot::class);
-            foreach ($rows as $index => $row) {
-                $rows[$index]['calendar'] = $pilot->view((string) $row['employee_id'], $now, false, $row['leave'] !== null ? $row['category'] : null);
-            }
             if ($pilot->enabled()) {
+                $eligible = array_fill_keys($pilot->ids(), true);
+                foreach ($rows as $index => $row) {
+                    $id = (string) $row['employee_id'];
+                    $rows[$index]['calendar'] = isset($eligible[$id])
+                        ? $pilot->view($id, $now, false, $row['leave'] !== null ? $row['category'] : null) : null;
+                }
                 $rows = OutlookNotices::attach($rows, $pilot, $user, $now, null);
             }
         }
