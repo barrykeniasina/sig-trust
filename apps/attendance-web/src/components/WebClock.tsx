@@ -35,10 +35,13 @@ function frame(v: HTMLVideoElement): string {
 
 type Step = 'idle' | 'front' | 'turn' | 'sending';
 
+/** Seconds to read the direction and turn the head before the second photo is taken by itself. */
+const TURN_SECONDS = 4;
+
 /**
  * Web clock-in and clock-out with photos (docs/web-clock-and-location.md, phase A): one photo
- * facing the camera, then one with the head turned to the side shown. Recorded as on site,
- * remote (VPN) or unknown network. A photo that is not a clear match still counts and goes to a
+ * facing the camera, then one with the head turned to the side shown. One click: the second is
+ * taken by itself after a countdown. Recorded as on site, remote (VPN) or unknown network. A photo that is not a clear match still counts and goes to a
  * supervisor's photo check. Hidden when web clock-in is not turned on.
  */
 export default function WebClock({ onClocked }: { onClocked: () => void }) {
@@ -46,6 +49,8 @@ export default function WebClock({ onClocked }: { onClocked: () => void }) {
   const [type, setType] = useState<'IN' | 'OUT'>('IN');
   const [step, setStep] = useState<Step>('idle');
   const [front, setFront] = useState('');
+  const [ready, setReady] = useState(false);
+  const [count, setCount] = useState(TURN_SECONDS);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
   const video = useRef<HTMLVideoElement>(null);
@@ -77,6 +82,23 @@ export default function WebClock({ onClocked }: { onClocked: () => void }) {
     }
   }, [step]);
 
+  // The second photo: count down, then take it and send both.
+  useEffect(() => {
+    if (step !== 'turn') return;
+    if (count > 0) {
+      const timer = setTimeout(() => setCount(count - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+    const v = video.current;
+    if (v?.videoWidth && stream.current?.active) {
+      send(front, frame(v));
+    } else {
+      cancel();
+      setError('The camera stopped before the second photo. Please try again.');
+    }
+    // send and cancel only use what this step already has.
+  }, [step, count]);
+
   if (!state?.enabled) return null;
 
   async function begin(t: 'IN' | 'OUT') {
@@ -85,6 +107,7 @@ export default function WebClock({ onClocked }: { onClocked: () => void }) {
     setDone('');
     setError('');
     setFront('');
+    setReady(false);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('This browser cannot use a camera. Use the kiosk or your QR card.');
       return;
@@ -112,10 +135,11 @@ export default function WebClock({ onClocked }: { onClocked: () => void }) {
     const jpeg = frame(v);
     if (step === 'front' && state?.prompt) {
       setFront(jpeg);
+      setCount(TURN_SECONDS);
       setStep('turn');
       return;
     }
-    send(step === 'front' ? jpeg : front, step === 'turn' ? jpeg : null);
+    send(jpeg, null);
   }
 
   async function send(photo: string, turnPhoto: string | null) {
@@ -183,22 +207,32 @@ export default function WebClock({ onClocked }: { onClocked: () => void }) {
           <p className="clock-instruction" role="status">
             {step === 'front' ? (
               <>
-                <strong>1.</strong> Look straight at the camera, then take the photo.
+                Look straight at the camera with your face in the circle, then choose <strong>Take photo</strong>.
+                {state.prompt && ' Then turn your head when asked: the second photo is taken by itself.'}
               </>
             ) : (
               <>
-                <strong>2.</strong> Now turn your head to your <strong>{turnText}</strong>, then take the photo.
+                Turn your head to your <strong>{turnText}</strong> and hold still. The photo is taken by itself.
               </>
             )}
           </p>
           <div className="camera-live">
-            <video ref={video} className="camera-frame mirrored" playsInline muted />
+            <video ref={video} className="camera-frame mirrored" playsInline muted onPlaying={() => setReady(true)} />
             <div className="camera-guide" aria-hidden="true" />
+            {step === 'turn' && (
+              // The picture is mirrored, so the officer's left is on the left of the screen.
+              <div className={`camera-turn camera-turn-${state.prompt?.direction}`} aria-hidden="true">
+                <span>{state.prompt?.direction === 'left' ? '←' : '→'}</span>
+                <strong>{count || ''}</strong>
+              </div>
+            )}
           </div>
           <div className="camera-actions">
-            <button type="button" className="primary" onClick={snap}>
-              Take photo
-            </button>
+            {step === 'front' && (
+              <button type="button" className="primary" disabled={!ready} onClick={snap}>
+                {ready ? 'Take photo' : 'Starting camera…'}
+              </button>
+            )}
             <button type="button" className="secondary" onClick={cancel}>
               Cancel
             </button>

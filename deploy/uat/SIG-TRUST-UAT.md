@@ -609,7 +609,8 @@ if not, run `./uat.sh reminders-schedule`. Failures are in `backups/reminders.lo
 
 **Web clock-in with photos (from 1.1.25).** Officers clock in and out on **My attendance** with two photos
 from the computer's camera: one facing the camera, matched to their HR-confirmed photo, and one with the head
-turned to the side the page asks (left or right, at random). Plan: `docs/web-clock-and-location.md`.
+turned to the side the page asks (left or right, at random). From 1.1.32 the officer chooses **Take photo** once
+and the page takes the second photo by itself after 4 seconds. Plan: `docs/web-clock-and-location.md`.
 
 - **Where it came from:** each web clock-in is recorded as **on site**, **remote** (the VPN: allowed, shown as
   "Remote") or **network not known**, from the address SIG TAMS sees. Put the internal ranges in `uat.env`
@@ -804,6 +805,7 @@ computers.
 | 1.1.0 | One offline file with Docker, `install-server.sh`, the container addresses, one `DOMAIN` | Tested, never installed. Replaced by 1.1.1 |
 | **1.1.1** | A fixed address for each container | **Use this one for each new installation** |
 | **1.1.2-update** | Microsoft accounts without an employee number are linked by email to staff that HR entered (section 9). HR can change a staff email. Optional `email` column in the employee file. The verifier starts again after a backup or restart when `certs/ca.crt` exists. `backup` and `sync` no longer read pasted lines | **Update for 1.1.1** (0.22 GB) |
+| **1.1.32-update** | **Web clock-in with one click:** the officer chooses Take photo once; the page then shows which way to turn the head, counts down 4 seconds and takes the second photo by itself. The face circle is in the middle of the picture on all camera screens. Attendance Corrections names the two web photos. No database change. | Update for 1.1.31 |
 | **1.1.31-update** | Application logos up to 512 KB are accepted by the gateway. Includes the 1.1.29 Outlook changes, My Team day and month availability, SIG Applications, and browser tab titles. Migrations 000200 and 000201 create the empty application catalogue. Follow the [Outlook rollout](#outlook-calendars) before installation. | **Direct update for 1.1.28.** 1.1.29 and 1.1.30 were never installed: skip them |
 | **1.1.29-update** | Outlook availability for active staff with unique Entra links, independent of application access groups. Review [calendar rollout](#outlook-calendars) before upgrading. The existing enable switch carries over. No new database migrations. | **Update for 1.1.28** |
 | **1.1.28-update** | **New address `https://workforce-<domain>`** (was `sigtams-`): read "Moving from sigtams- to workforce-" in section 2 first. The old addresses keep working. **Portal:** menus in groups; **Home**; **Announcements & Circulars** with Manage Notices (email copies go out through `./uat.sh reminders`, up to 25 every 5 minutes); **My Requests**, **My Approvals** with a count, **My Team** with a calendar, and **My Documents**. Web clock-in shows on My Attendance only, not on My Identity. **Offices and teams:** **Add office or team** offers every ministry, division and unit. Migrations 000190 to 000192 | **Update for 1.1.27** |

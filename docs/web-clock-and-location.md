@@ -137,7 +137,7 @@ The server is reachable only inside the SIG network, so every request comes from
 
 - **My attendance:** a "Clock in / Clock out" panel.
   - It shows where the computer counts as (on site, remote, network not known).
-  - Clocking in opens the camera: photo 1 facing the camera, then photo 2 with the head turned to the side shown.
+  - Clocking in opens the camera: photo 1 facing the camera, then photo 2 with the head turned to the side shown. From 1.1.32 the officer chooses **Take photo** once: the page shows the direction, counts down 4 seconds and takes photo 2 by itself.
 - **API:**
   - `GET /attendance/api/v1/me/clock` gives the state, the network type and a one-time head-turn prompt.
   - `POST /attendance/api/v1/me/clock` takes the type, both photos and the prompt id.

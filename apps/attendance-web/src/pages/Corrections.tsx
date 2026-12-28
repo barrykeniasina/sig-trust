@@ -275,7 +275,7 @@ function CardReviews() {
   return (
     <section className="card">
       <h2>
-        Card clock-ins: photo check{' '}
+        Clock-ins: photo check{' '}
         {view === 'needs_review' && items.length > 0 && <span className="badge">{items.length} waiting</span>}
       </h2>
       <div className="toolbar">
@@ -288,8 +288,9 @@ function CardReviews() {
         </label>
       </div>
       <p className="hint">
-        Clock-ins with a printed QR card where the kiosk could not confirm the face. They already count. Compare the photo taken at
-        the kiosk with the approved photo: <strong>Same person</strong> keeps it, <strong>Not them</strong> stops it counting.
+        Clock-ins at the kiosk or on the web that the photo check could not confirm. They already count. Compare the photos taken with
+        the approved photo: <strong>Same person</strong> keeps it, <strong>Not them</strong> stops it counting. On the web, the second photo
+        shows the head turned to one side, which guards against someone holding up a photo.
       </p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{message}</Notice>
@@ -301,7 +302,7 @@ function CardReviews() {
             <thead>
               <tr>
                 <th scope="col">Clock-in</th>
-                <th scope="col">At the kiosk</th>
+                <th scope="col">Photos taken</th>
                 <th scope="col">Approved photo</th>
                 <th scope="col">Details</th>
                 <th scope="col">{view === 'rejected' ? 'Rejected' : 'Decision'}</th>
@@ -322,9 +323,15 @@ function CardReviews() {
                       <small>Photos deleted after 90 days</small>
                     ) : c.channel === 'web' ? (
                       <div className="review-photos">
-                        <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Web clock-in photo, facing the camera" loading="lazy" />
+                        <figure>
+                          <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/photo`} alt="Web clock-in photo, facing the camera" loading="lazy" />
+                          <figcaption>1. Facing the camera</figcaption>
+                        </figure>
                         {c.has_turn_photo && (
-                          <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/turn-photo`} alt={`Web clock-in photo, head turned ${c.prompt ?? ''}`} loading="lazy" />
+                          <figure>
+                            <img className="review-photo" src={`${REVIEW_BASE}/${c.id}/turn-photo`} alt={`Web clock-in photo, asked to turn head ${c.prompt ?? ''}`} loading="lazy" />
+                            <figcaption>2. Asked to turn {c.prompt}</figcaption>
+                          </figure>
                         )}
                       </div>
                     ) : (
