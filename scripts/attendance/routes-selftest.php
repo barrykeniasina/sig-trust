@@ -21,6 +21,11 @@ function check(string $name, bool $ok, string $detail = ''): void
 $routes = app('router')->getRoutes();
 $base = '/attendance/api/v1';
 $expect = [
+    ['GET', '/me/applications', 'SigApplicationController@mine', ['role']],
+    ['GET', '/sig-applications', 'SigApplicationController@index', ['role']],
+    ['GET', '/sig-applications/groups', 'SigApplicationController@groups', ['role']],
+    ['POST', '/sig-applications', 'SigApplicationController@save', ['role']],
+    ['PUT', '/sig-applications/1', 'SigApplicationController@save', ['role']],
     ['GET', '/me/documents', 'MyDocumentController@index', ['role']],
     ['GET', '/me/team', 'MyTeamController@index', ['perm:reports,read']],
     ['GET', '/me/team/today', 'MyTeamController@today', ['perm:reports,read']],

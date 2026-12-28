@@ -119,6 +119,11 @@ Route::prefix('attendance/api')->group(function () {
             Route::get('/reference', [AttendanceController::class, 'reference']);
             Route::get('/email-delivery', [NotificationController::class, 'history']);
             Route::get('/email-delivery/{id}', [NotificationController::class, 'preview'])->whereNumber('id');
+            Route::get('/me/applications', [SigApplicationController::class, 'mine']);
+            Route::get('/sig-applications', [SigApplicationController::class, 'index']);
+            Route::get('/sig-applications/groups', [SigApplicationController::class, 'groups']);
+            Route::post('/sig-applications', [SigApplicationController::class, 'save']);
+            Route::put('/sig-applications/{id}', [SigApplicationController::class, 'save'])->whereNumber('id');
             // The bell: own notifications only.
             Route::get('/notices', [NoticeController::class, 'index']);
             Route::get('/notices/{id}/distribution', [NoticeController::class, 'distribution'])->whereNumber('id');
@@ -204,12 +209,6 @@ Route::prefix('attendance/api')->group(function () {
 
         Route::middleware(['perm:reports,read', 'perm:leave_approval,update', 'in_scope'])
             ->post('/people/{employeeId}/calendar/review', [CalendarController::class, 'review'])->where('employeeId', '[A-Za-z0-9._-]{1,50}');
-
-        Route::get('/me/applications', [SigApplicationController::class, 'mine']);
-        Route::get('/sig-applications', [SigApplicationController::class, 'index']);
-        Route::get('/sig-applications/groups', [SigApplicationController::class, 'groups']);
-        Route::post('/sig-applications', [SigApplicationController::class, 'save']);
-        Route::put('/sig-applications/{id}', [SigApplicationController::class, 'save'])->whereNumber('id');
 
         // Attendance reports
         Route::middleware('perm:reports,read')->group(function () {

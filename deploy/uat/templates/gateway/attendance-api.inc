@@ -16,6 +16,12 @@ location /attendance/api/ {
         client_max_body_size 600k;
         fastcgi_pass $attendance_api;
     }
+    # SIG Applications: an application with its logo, up to 512 KB before encoding (1.1.31).
+    location ~ ^/attendance/api/v1/sig-applications(/[0-9]+)?$ {
+        set $attendance_api attendance-api:9000;
+        client_max_body_size 750k;
+        fastcgi_pass $attendance_api;
+    }
     # Kiosk tablet app: batches of card clock-ins, each with a photo.
     location = /attendance/api/v1/card-clock-ins {
         set $attendance_api attendance-api:9000;

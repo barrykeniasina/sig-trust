@@ -25,6 +25,16 @@ class SigApplicationsTest extends DirectoryTestCase
         DB::table('users')->where('id', 8)->update(['entra_object_id' => self::OID]);
     }
 
+    public function test_application_routes_require_active_session(): void
+    {
+        $this->actingAs(User::find(9));
+        $this->getJson(self::MINE)->assertUnauthorized();
+        $this->getJson(self::ADMIN)->assertUnauthorized();
+        $this->getJson(self::ADMIN.'/groups?q=Grp')->assertUnauthorized();
+        $this->postJson(self::ADMIN, self::APP)->assertUnauthorized();
+        $this->putJson(self::ADMIN.'/1', self::APP)->assertUnauthorized();
+    }
+
     public function test_admin_validation_and_officer_boundaries(): void
     {
         foreach (['http://example.org','https://a:b@example.org','https://example.org/?user=test','javascript:alert(1)'] as $url) {
